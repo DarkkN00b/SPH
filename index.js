@@ -3,17 +3,31 @@
 import {
     FREQUENCIES,
     KINDS,
+    LOOKS_ORDER,
+    PROMPT_STYLES,
+    STYLE_PRESETS,
+    addQualityTags,
     appendPhotoToMessage,
+    buildFallbackPrompt,
+    buildLooksRequest,
     buildNudge,
-    buildPrompt,
+    buildWriterRequest,
     chooseModel,
     chooseOrientation,
+    chooseStyle,
+    dropConflictingTags,
+    ensureTags,
     escapeHtml,
+    formatCastText,
     getDimensions,
+    getPeopleInPicture,
     hasRecentPhoto,
     isAboutCharacter,
+    parseCastText,
     parseDescriptionReply,
+    parseLooksReply,
     parseMarkers,
+    parseWriterReply,
     replaceMarkersInHtml,
 } from './lib.js';
 
@@ -26,7 +40,7 @@ const DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
     autoGenerate: true,
     autoKinds: Object.freeze({ photo: true, selfie: true, screenshot: false }),
-    tags: Object.freeze({ photo: '', selfie: 'selfie, looking at viewer', screenshot: 'phone screenshot, user interface' }),
+    tags: Object.freeze({ photo: '', selfie: 'selfie, looking at viewer', screenshot: '' }),
     maxPerMessage: 3,
     showCaptions: true,
     /** Pick portrait or landscape per picture; off uses Image Generation's width and height */
@@ -37,7 +51,20 @@ const DEFAULT_SETTINGS = Object.freeze({
     model: '',
     /** Per-character model IDs, keyed by avatar file name; empty or missing uses `model` */
     characterModels: Object.freeze({}),
+    /** Model type (prompt style) for pictures; see STYLE_PRESETS */
+    promptStyle: 'illustrious',
+    /** Per-character model types, keyed by avatar file name; empty or missing uses `promptStyle` */
+    characterStyles: Object.freeze({}),
+    /** Have the chat model turn each description into a prompt for the model type */
+    promptWriter: true,
+    /** Use the model type's quality tags and negative instead of Image Generation's common ones */
+    styleQuality: true,
+    /** Tags for every picture, after the quality tags, such as "semi-realistic" */
+    styleTags: '',
 });
+
+/** Old default screenshot tags, which made the model draw a phone screen instead of the photo in it */
+const OLD_SCREENSHOT_TAGS = 'phone screenshot, user interface';
 
 /** Pictures being made right now, as `${chatId}|${messageId}|${markerKey}` */
 const pending = new Set();
@@ -63,6 +90,9 @@ function getSettings() {
                 settings[key][innerKey] ??= innerValue;
             }
         }
+    }
+    if (settings.tags.screenshot === OLD_SCREENSHOT_TAGS) {
+        settings.tags.screenshot = '';
     }
     return settings;
 }
@@ -96,10 +126,14 @@ function renderMarker(marker, photo, isPending, canGenerate) {
 
     if (photo?.url) {
         const url = escapeHtml(photo.url);
+        const tooltip = escapeHtml(photo.prompt ? `Prompt (${STYLE_PRESETS[photo.style]?.label ?? 'unknown type'}): ${photo.prompt}` : `${label}: ${marker.description}`);
         return `<span class="pp-photo pp-ready">`
-            + `<a href="${url}" target="_blank"><img src="${url}" alt="${description}" title="${label}: ${description}"></a>`
+            + `<a href="${url}" target="_blank"><img src="${url}" alt="${description}" title="${tooltip}"></a>`
             + `<span class="pp-bar">${settings.showCaptions ? caption : '<span class="pp-spacer"></span>'}`
-            + (canGenerate ? `<button type="button" class="pp-regen" data-pp-key="${key}" title="Make this picture again (spends a credit)">↻</button>` : '')
+            + (canGenerate
+                ? `<button type="button" class="pp-edit" data-pp-key="${key}" title="See or change the prompt, then make the picture again (spends a credit)">✎</button>`
+                + `<button type="button" class="pp-regen" data-pp-key="${key}" title="Make this picture again with the same prompt (spends a credit)">↻</button>`
+                : '')
             + `</span></span>`;
     }
 
@@ -168,14 +202,18 @@ function refreshAllMessages() {
 }
 
 /**
+ * @typedef {{ url: string, prompt: string, negative: string, style: string, model: string }} Picture
+ */
+
+/**
  * Saves a picture on the message, and on the swipe it was made for if the user has swiped since.
  * @param {any} message
  * @param {number} swipeId Swipe the marker belongs to
  * @param {import('./lib.js').Marker} marker
- * @param {string} url
+ * @param {Picture} picture
  */
-function storePhoto(message, swipeId, marker, url) {
-    const entry = { url, kind: marker.kind, description: marker.description, created: Date.now() };
+function storePhoto(message, swipeId, marker, picture) {
+    const entry = { ...picture, kind: marker.kind, description: marker.description, created: Date.now() };
     const targets = [];
 
     if ((message.swipe_id ?? 0) === swipeId) {
@@ -198,32 +236,116 @@ function storePhoto(message, swipeId, marker, url) {
 }
 
 /**
+ * The looks and avoid list for the character who sent a picture: from their card, or else from
+ * Image Generation's Character-specific prompt prefix.
+ * @param {any} character
+ * @returns {{ looks: string, avoid: string, cast: { name: string, looks: string }[] }}
+ */
+function getLooksForPictures(character) {
+    const card = getCardLooks(character);
+    const sd = getContext().extensionSettings.sd ?? {};
+    const key = String(character?.avatar ?? '').replace(/\.[^/.]+$/, '');
+    return {
+        looks: card.looks || String(sd.character_prompts?.[key] ?? '').trim(),
+        avoid: card.avoid || String(sd.character_negative_prompts?.[key] ?? '').trim(),
+        cast: card.cast,
+    };
+}
+
+/**
+ * Has the chat model turn a photo description into a prompt for the model type.
+ * @returns {Promise<string>} The prompt, or '' if the model didn't write a usable one
+ */
+async function writePrompt(marker, characterName, people, style) {
+    const everyone = [...(people.looks ? [{ name: characterName, looks: people.looks }] : []), ...people.cast.filter(x => x.name !== characterName)];
+    // Scenario cards can list many people; then only send those named, plus the photographer
+    const cast = everyone.length > 8
+        ? everyone.filter(x => x.name === characterName || marker.description.toLowerCase().includes(x.name.toLowerCase()))
+        : everyone;
+    const request = buildWriterRequest({ marker, photographer: characterName, cast, style });
+    try {
+        const reply = await getContext().generateRaw({ systemPrompt: request.systemPrompt, prompt: request.prompt, responseLength: 400 });
+        const prompt = parseWriterReply(reply, style);
+        if (!prompt) {
+            console.warn(LOG_PREFIX, 'The chat model wrote no usable prompt, using the description instead:', reply);
+        }
+        return prompt ?? '';
+    } catch (error) {
+        console.warn(LOG_PREFIX, 'The chat model could not write the prompt, using the description instead', error);
+        return '';
+    }
+}
+
+/**
+ * Works out a picture's prompt, negative prompt and model type.
+ * @param {import('./lib.js').Marker} marker
+ * @param {any} message
+ * @param {{ promptOverride?: string, reusePrompt?: boolean }} [options]
+ *   promptOverride: use this prompt exactly (from the ✎ editor);
+ *   reusePrompt: use the picture's saved prompt if it was written for the same model type (↻)
+ */
+async function preparePicture(marker, message, { promptOverride = '', reusePrompt = false } = {}) {
+    const context = getContext();
+    const settings = getSettings();
+    const character = findCharacter(message)?.character;
+    const characterName = message.name || context.name2;
+    const people = getLooksForPictures(character);
+    const style = chooseStyle(settings.characterStyles[character?.avatar ?? ''] || '', settings.promptStyle);
+    const preset = STYLE_PRESETS[style];
+    const inPicture = getPeopleInPicture(marker, { characterName, looks: people.looks, cast: people.cast });
+    const avoid = isAboutCharacter(marker, characterName) ? people.avoid : '';
+    const finish = (prompt) => ({
+        prompt,
+        negative: [settings.styleQuality ? preset.negative : '', dropConflictingTags(avoid, prompt)].filter(Boolean).join(', '),
+        style,
+    });
+
+    if (promptOverride.trim()) {
+        return finish(promptOverride.trim());
+    }
+    const saved = reusePrompt ? getPhotos(message)[marker.key] : null;
+    if (saved?.prompt && saved.style === style) {
+        return finish(saved.prompt);
+    }
+
+    const kindTags = String(settings.tags[marker.kind] ?? '');
+    let body = settings.promptWriter ? await writePrompt(marker, characterName, people, style) : '';
+    if (body && preset.format !== 'natural') {
+        // Saved looks and the kind's tags always make it in, even if the chat model reworded or dropped some
+        const required = [...inPicture.map(person => person.looks), kindTags].flatMap(text => text.split(',').map(tag => tag.trim()).filter(Boolean));
+        body = ensureTags(body, required);
+    }
+    if (!body) {
+        body = buildFallbackPrompt(marker, { people: inPicture, kindTags, style });
+    }
+
+    return finish(addQualityTags(body, settings.styleQuality ? style : '', settings.styleTags));
+}
+
+/**
  * Asks the Image Generation extension for one picture, without posting it as a message.
  * The picture is saved to the character's gallery.
  * @param {import('./lib.js').Marker} marker
  * @param {any} message
- * @returns {Promise<string>} Picture URL, or '' if none was made
+ * @param {{ promptOverride?: string, reusePrompt?: boolean }} [options]
+ * @returns {Promise<Picture | null>} The picture, or null if none was made
  */
-async function requestPicture(marker, message) {
-    const { SlashCommandParser, name2 } = getContext();
-    const command = SlashCommandParser.commands.imagine ?? SlashCommandParser.commands.sd;
+async function requestPicture(marker, message, options = {}) {
+    const context = getContext();
+    const command = context.SlashCommandParser.commands.imagine ?? context.SlashCommandParser.commands.sd;
     if (!command) {
         toastr.error('Turn on the Image Generation extension first.', TOAST_TITLE);
-        return '';
+        return null;
     }
 
     const settings = getSettings();
     const character = findCharacter(message)?.character;
-    const { looks, avoid } = getCardLooks(character);
-    const characterName = message.name || name2;
-    const prompt = buildPrompt(marker, { characterName, tags: settings.tags, looks });
+    const { prompt, negative, style } = await preparePicture(marker, message, options);
 
-    // extend/edit off: use the description as written, without an LLM rewrite or the prompt editor
+    // extend/edit off: use the prompt as given, without another LLM rewrite or the prompt editor
     const args = { quiet: 'true', extend: 'false', edit: 'false' };
-
-    // Added to Image Generation's common negative prompt
-    if (avoid && isAboutCharacter(marker, characterName)) {
-        args.negative = avoid;
+    if (negative) {
+        args.negative = negative;
     }
 
     let orientation = '';
@@ -246,9 +368,26 @@ async function requestPicture(marker, message) {
         toastr.warning(`The model "${missing}" isn't in Image Generation's model list for its current source, so the model selected there was used.`, TOAST_TITLE);
     }
 
-    console.debug(LOG_PREFIX, 'Prompt:', prompt, 'Model:', model || '(Image Generation\'s)', 'Size:', orientation ? `${args.width}x${args.height} ${orientation}` : '(Image Generation\'s)');
-    const result = await command.callback(args, prompt);
-    return typeof result === 'string' ? result : '';
+    console.debug(LOG_PREFIX, { prompt, negative, style, model: model || '(Image Generation\'s)', size: orientation ? `${args.width}x${args.height} ${orientation}` : '(Image Generation\'s)' });
+
+    // The model type's quality tags replace Image Generation's common prefix and negative for this picture only
+    const sd = context.extensionSettings.sd;
+    const saved = settings.styleQuality && sd ? { prompt_prefix: sd.prompt_prefix, negative_prompt: sd.negative_prompt } : null;
+    if (saved) {
+        sd.prompt_prefix = '';
+        sd.negative_prompt = '';
+    }
+    let result;
+    try {
+        result = await command.callback(args, prompt);
+    } finally {
+        if (saved) {
+            Object.assign(sd, saved);
+        }
+    }
+
+    const url = typeof result === 'string' ? result : '';
+    return url ? { url, prompt, negative, style, model: model || '' } : null;
 }
 
 /**
@@ -280,13 +419,21 @@ function findCharacter(message) {
 
 /**
  * The character's picture settings, saved on their card under data.extensions.phone_photos.
+ * The other people are saved as text ("Name: looks" lines), so a card merge never mixes old and new lists.
  * @param {any} character
- * @returns {{ looks: string, avoid: string, frequency: string }}
+ * @returns {{ looks: string, avoid: string, frequency: string, castText: string, cast: { name: string, looks: string }[] }}
  */
 function getCardLooks(character) {
     const data = character?.data?.extensions?.[MODULE];
     const frequency = FREQUENCIES.includes(data?.frequency) ? data.frequency : 'off';
-    return { looks: String(data?.looks ?? '').trim(), avoid: String(data?.avoid ?? '').trim(), frequency };
+    const castText = Array.isArray(data?.cast) ? formatCastText(data.cast) : String(data?.cast ?? '').trim();
+    return {
+        looks: String(data?.looks ?? '').trim(),
+        avoid: String(data?.avoid ?? '').trim(),
+        frequency,
+        castText,
+        cast: parseCastText(castText),
+    };
 }
 
 /** Looks typed into the panel but not yet saved, tied to the character they were typed for */
@@ -313,6 +460,7 @@ async function saveLooksNow() {
         looks: pendingLooks.looks,
         avoid: pendingLooks.avoid,
         frequency: pendingLooks.frequency,
+        cast: pendingLooks.cast,
     });
 }
 
@@ -328,6 +476,7 @@ function onLooksInput() {
         looks: String($('#pp_looks').val() ?? '').trim(),
         avoid: String($('#pp_avoid').val() ?? '').trim(),
         frequency: FREQUENCIES.includes(String($('#pp_frequency').val())) ? String($('#pp_frequency').val()) : 'off',
+        cast: String($('#pp_cast').val() ?? '').trim(),
     };
     clearTimeout(unsavedLooksTimer);
     unsavedLooksTimer = setTimeout(() => saveLooksNow().catch(error => console.error(LOG_PREFIX, error)), 800);
@@ -389,12 +538,100 @@ async function updateCharacterBlock() {
         return;
     }
 
-    const { looks, avoid, frequency } = getCardLooks(character);
+    const { looks, avoid, frequency, castText } = getCardLooks(character);
     $('#pp_character_title').text(`${character.name}'s pictures`);
     $('#pp_looks').val(looks);
     $('#pp_avoid').val(avoid);
+    $('#pp_cast').val(castText);
     $('#pp_frequency').val(frequency);
+    $('#pp_character_style').val(getSettings().characterStyles[character.avatar] || '');
     updateModelSelects();
+}
+
+/**
+ * The card's lorebook text for the looks writer: its own book, and the lorebook linked to it.
+ * @param {any} character
+ * @returns {Promise<string>}
+ */
+async function getLoreText(character) {
+    const entries = [...(character?.data?.character_book?.entries ?? [])];
+    const linked = character?.data?.extensions?.world;
+    if (linked) {
+        try {
+            const book = await getContext().loadWorldInfo(linked);
+            entries.push(...Object.values(book?.entries ?? {}));
+        } catch (error) {
+            console.warn(LOG_PREFIX, 'Could not read the linked lorebook', linked, error);
+        }
+    }
+    const text = entries
+        .filter(entry => entry && !entry.disable && entry.enabled !== false && String(entry.content ?? '').trim())
+        .map(entry => {
+            const keys = Array.isArray(entry.keys) ? entry.keys : (Array.isArray(entry.key) ? entry.key : []);
+            return `[${entry.comment || keys.join(', ') || 'entry'}] ${String(entry.content).trim()}`;
+        })
+        .join('\n');
+    return text.slice(0, 12000);
+}
+
+/** Has the chat model write the open character's looks, and the other people's, from the card. */
+async function suggestLooks() {
+    const context = getContext();
+    const found = context.groupId ? null : findCharacter();
+    if (!found) {
+        return;
+    }
+    const { character } = found;
+    const hasText = ['#pp_looks', '#pp_avoid', '#pp_cast'].some(id => String($(id).val() ?? '').trim());
+    if (hasText) {
+        const confirmed = await context.callGenericPopup(
+            `Replace ${escapeHtml(character.name)}'s Looks, Avoid and Other people with ones written from the card?`,
+            context.POPUP_TYPE.CONFIRM,
+        );
+        if (confirmed !== context.POPUP_RESULT.AFFIRMATIVE) {
+            return;
+        }
+    }
+
+    const substitute = (text) => context.substituteParams(String(text ?? ''));
+    const request = buildLooksRequest({
+        name: character.name,
+        description: substitute(character.description),
+        personality: substitute(character.personality),
+        scenario: substitute(character.scenario),
+        lore: substitute(await getLoreText(character)),
+    });
+
+    const button = $('#pp_suggest_looks');
+    button.addClass('disabled');
+    const toast = toastr.info(`Reading ${character.name}'s card…`, TOAST_TITLE, { timeOut: 0, extendedTimeOut: 0 });
+    let reply = '';
+    try {
+        reply = await context.generateRaw({ systemPrompt: request.systemPrompt, prompt: request.prompt, responseLength: 800 });
+    } catch (error) {
+        console.error(LOG_PREFIX, 'Looks suggestion failed', error);
+        toastr.error(`The chat model request failed: ${error?.message || error}`, TOAST_TITLE);
+        return;
+    } finally {
+        button.removeClass('disabled');
+        toastr.clear(toast);
+    }
+
+    const suggestion = parseLooksReply(reply);
+    if (!suggestion) {
+        console.warn(LOG_PREFIX, 'Unusable looks suggestion:', reply);
+        toastr.warning('The chat model didn\'t write usable looks. Try again, or write them yourself.', TOAST_TITLE);
+        return;
+    }
+    // Only fill the panel if it still shows the same character
+    if (findCharacter()?.character !== character) {
+        return;
+    }
+    $('#pp_looks').val(suggestion.looks);
+    $('#pp_avoid').val(suggestion.avoid);
+    $('#pp_cast').val(formatCastText(suggestion.cast));
+    onLooksInput();
+    toastr.success('Looks written from the card and saved on it. Check them: anything the card doesn\'t say was chosen by the chat model.', TOAST_TITLE);
 }
 
 const NUDGE_KEY = 'phone_photos_nudge';
@@ -503,12 +740,14 @@ function onChatChanged() {
 /**
  * Makes pictures for a message's markers, one at a time.
  * @param {number} messageId
- * @param {{ keys?: string[] | null, kinds?: Record<string, boolean> | null, limit?: number }} [options]
+ * @param {{ keys?: string[] | null, kinds?: Record<string, boolean> | null, limit?: number, promptOverride?: string, reusePrompt?: boolean }} [options]
  *   keys: only these markers (made again even if they already have a picture);
  *   otherwise every marker without a picture, filtered by kinds and capped at limit.
+ *   promptOverride: use this exact prompt (from the ✎ editor);
+ *   reusePrompt: use each picture's saved prompt (↻).
  * @returns {Promise<number>} How many pictures were attached
  */
-async function generatePhotos(messageId, { keys = null, kinds = null, limit = Infinity } = {}) {
+async function generatePhotos(messageId, { keys = null, kinds = null, limit = Infinity, promptOverride = '', reusePrompt = false } = {}) {
     const context = getContext();
     const message = context.chat[messageId];
     if (!message || message.is_user || message.is_system) {
@@ -540,9 +779,9 @@ async function generatePhotos(messageId, { keys = null, kinds = null, limit = In
         pending.add(pendingKey);
         refreshMessage(messageId, chatId);
 
-        let url = '';
+        let picture = null;
         try {
-            url = await requestPicture(marker, message);
+            picture = await requestPicture(marker, message, { promptOverride, reusePrompt });
         } catch (error) {
             console.error(LOG_PREFIX, 'Picture generation failed', error);
         } finally {
@@ -551,11 +790,11 @@ async function generatePhotos(messageId, { keys = null, kinds = null, limit = In
 
         const current = getContext();
         const messageStillThere = current.getCurrentChatId() === chatId && current.chat[messageId] === message;
-        if (url && messageStillThere) {
-            storePhoto(message, swipeId, marker, url);
+        if (picture && messageStillThere) {
+            storePhoto(message, swipeId, marker, picture);
             await current.saveChat();
             made++;
-        } else if (url) {
+        } else if (picture) {
             toastr.info('The picture is in the character\'s gallery, but the chat changed before it could be attached.', TOAST_TITLE);
         }
 
@@ -598,7 +837,38 @@ function onPictureButtonClick(event) {
     if (!Number.isInteger(messageId) || !key) {
         return;
     }
-    generatePhotos(messageId, { keys: [key] }).catch(error => console.error(LOG_PREFIX, error));
+    // ↻ keeps the prompt and only changes the seed; ✎ is for a new prompt
+    const reusePrompt = button.classList.contains('custom-pp-regen');
+    generatePhotos(messageId, { keys: [key], reusePrompt }).catch(error => console.error(LOG_PREFIX, error));
+}
+
+/**
+ * ✎ on a picture: shows its prompt to change, then makes the picture again with the new prompt.
+ * Clearing the box has the prompt written afresh.
+ */
+async function onEditPromptClick(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    const button = event.currentTarget;
+    const messageId = Number(button.closest('.mes')?.getAttribute('mesid'));
+    const key = button.getAttribute('data-pp-key');
+    const context = getContext();
+    const message = context.chat[messageId];
+    if (!Number.isInteger(messageId) || !key || !message) {
+        return;
+    }
+
+    const photo = getPhotos(message)[key];
+    const typeLabel = STYLE_PRESETS[photo?.style]?.label;
+    const intro = `<h3>Picture prompt</h3><p>${typeLabel ? `Written for ${escapeHtml(typeLabel)}. ` : ''}`
+        + 'Change it and click Make again to make the picture with it (spends a credit). Clear it to have a new prompt written.'
+        + (photo?.negative ? `<br><small>Negative: ${escapeHtml(photo.negative)}</small>` : '')
+        + '</p>';
+    const result = await context.callGenericPopup(intro, context.POPUP_TYPE.INPUT, photo?.prompt ?? '', { rows: 8, wide: true, leftAlign: true, okButton: 'Make again', cancelButton: 'Cancel' });
+    if (result === null || result === false || result === undefined) {
+        return;
+    }
+    await generatePhotos(messageId, { keys: [key], promptOverride: String(result) });
 }
 
 function renderSettings() {
@@ -611,6 +881,7 @@ function renderSettings() {
     const tagFields = KINDS.map(kind => `
         <label for="pp_tags_${kind}"><small>Tags added to ${KIND_LABELS[kind].toLowerCase()}s</small></label>
         <input type="text" id="pp_tags_${kind}" data-kind="${kind}" class="text_pole pp_tags" value="${escapeHtml(settings.tags[kind])}">`).join('');
+    const styleOptions = PROMPT_STYLES.map(style => `<option value="${style}">${escapeHtml(STYLE_PRESETS[style].label)}</option>`).join('');
 
     const html = `
     <div class="phone-photos-settings">
@@ -631,13 +902,36 @@ function renderSettings() {
                 <div class="pp_kinds">${kindCheckboxes}</div>
                 <label for="pp_model"><small>Model for pictures</small></label>
                 <select id="pp_model" class="text_pole"></select>
+                <label for="pp_style"><small>Model type: how prompts are written. Set it to match the model.</small></label>
+                <select id="pp_style" class="text_pole">${styleOptions}</select>
+                <label class="checkbox_label" for="pp_prompt_writer">
+                    <input type="checkbox" id="pp_prompt_writer" ${settings.promptWriter ? 'checked' : ''}>
+                    <span>Have the chat model write each picture's prompt</span>
+                </label>
+                <label class="checkbox_label" for="pp_style_quality">
+                    <input type="checkbox" id="pp_style_quality" ${settings.styleQuality ? 'checked' : ''}>
+                    <span>Use the model type's quality tags and negative prompt instead of Image Generation's common ones</span>
+                </label>
+                <label for="pp_style_tags"><small>Style tags: added to every picture, after the quality tags (e.g. semi-realistic, photorealistic)</small></label>
+                <input type="text" id="pp_style_tags" class="text_pole" value="${escapeHtml(settings.styleTags)}">
                 <div id="pp_character_block" class="pp_character_block">
                     <h4 id="pp_character_title">This character's pictures</h4>
-                    <label for="pp_looks"><small>Looks: added at the start of their selfies, and of pictures that name them</small></label>
-                    <textarea id="pp_looks" class="text_pole textarea_compact" rows="3" placeholder="1girl, adult, chestnut hair, shoulder-length hair, hazel eyes, freckles"></textarea>
+                    <label for="pp_looks"><small>Looks: used for their selfies, and for pictures that name them</small></label>
+                    <textarea id="pp_looks" class="text_pole textarea_compact" rows="3" placeholder="1girl, adult woman, chestnut hair, shoulder-length hair, hazel eyes, freckles, slim, medium breasts"></textarea>
                     <label for="pp_avoid"><small>Avoid: added to the negative prompt for those pictures</small></label>
                     <textarea id="pp_avoid" class="text_pole textarea_compact" rows="2" placeholder="child, aged down"></textarea>
-                    <small class="pp_help">Saved on the character's card, so it travels with it. If Looks is empty, Image Generation's Character-specific prompt prefix is used.</small>
+                    <label for="pp_cast"><small>Other people: one per line, "Name: looks". Used when a picture's description names them.</small></label>
+                    <textarea id="pp_cast" class="text_pole textarea_compact" rows="4" placeholder="Marco: 1boy, adult man, black hair, short hair, brown eyes, stubble, tall, muscular"></textarea>
+                    <div class="pp_buttons">
+                        <div id="pp_suggest_looks" class="menu_button menu_button_icon" title="Have the chat model write Looks, Avoid and Other people from the card's description and lorebook">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i><span>Write from card</span>
+                        </div>
+                    </div>
+                    <small class="pp_help">
+                        Danbooru tags, in this order: ${escapeHtml(LOOKS_ORDER)}. No clothes, so each photo can dress them for the moment.
+                        The same tags in the same order every time keep a person looking the same; for Krea they're turned into sentences.
+                        Saved on the character's card, so they travel with it. If Looks is empty, Image Generation's Character-specific prompt prefix is used.
+                    </small>
                     <label for="pp_frequency"><small>Photo reminders: nudge them to send photos on their own</small></label>
                     <select id="pp_frequency" class="text_pole">
                         <option value="off">Off</option>
@@ -646,6 +940,8 @@ function renderSettings() {
                     </select>
                     <label for="pp_character_model"><small>Model</small></label>
                     <select id="pp_character_model" class="text_pole"></select>
+                    <label for="pp_character_style"><small>Model type</small></label>
+                    <select id="pp_character_style" class="text_pole"><option value="">Same as above</option>${styleOptions}</select>
                 </div>
                 <label for="pp_max"><small>Most pictures made automatically per message</small></label>
                 <input type="number" id="pp_max" class="text_pole" min="0" max="20" step="1" value="${Number(settings.maxPerMessage)}">
@@ -670,9 +966,10 @@ function renderSettings() {
                 </label>
                 ${tagFields}
                 <small class="pp_help">
-                    Uses the source, size and style set in Image Generation, and its model unless one is chosen above.
+                    Uses the source set in Image Generation, and its model unless one is chosen above.
                     The model list is the one Image Generation shows for its current source.
-                    Selfies, and pictures that name the character, start with the character's Looks (open their chat to edit them).
+                    The chat model writes each prompt for the model type from the description and the saved looks; if it can't, the looks and description are used as they are.
+                    Hover a picture to see its prompt; ✎ changes it.
                     <code>/phonephotos</code> makes the missing pictures in the last message.
                 </small>
             </div>
@@ -727,8 +1024,42 @@ function renderSettings() {
             save();
         }
     });
-    $('#pp_looks, #pp_avoid').on('input', onLooksInput);
+    $('#pp_looks, #pp_avoid, #pp_cast').on('input', onLooksInput);
     $('#pp_frequency').on('change', onLooksInput);
+    $('#pp_suggest_looks').on('click', function () {
+        if (!$(this).hasClass('disabled')) {
+            suggestLooks().catch(error => console.error(LOG_PREFIX, error));
+        }
+    });
+    $('#pp_style').val(chooseStyle('', settings.promptStyle)).on('change', function () {
+        settings.promptStyle = chooseStyle('', String($(this).val()));
+        save();
+    });
+    $('#pp_prompt_writer').on('input', function () {
+        settings.promptWriter = !!$(this).prop('checked');
+        save();
+    });
+    $('#pp_style_quality').on('input', function () {
+        settings.styleQuality = !!$(this).prop('checked');
+        save();
+    });
+    $('#pp_style_tags').on('input', function () {
+        settings.styleTags = String($(this).val() ?? '');
+        save();
+    });
+    $('#pp_character_style').on('change', function () {
+        const key = findCharacter()?.character?.avatar;
+        if (!key) {
+            return;
+        }
+        const value = String($(this).val() ?? '');
+        if (STYLE_PRESETS[value]) {
+            settings.characterStyles[key] = value;
+        } else {
+            delete settings.characterStyles[key];
+        }
+        save();
+    });
     $('#pp_character_model').on('change', function () {
         const key = findCharacter()?.character?.avatar;
         if (!key) {
@@ -822,6 +1153,7 @@ jQuery(() => {
     // Set right before each reply's prompt is put together
     context.eventSource.on(context.eventTypes.GENERATION_AFTER_COMMANDS, (type) => updateNudge(type));
     $(document).on('click', '#chat .custom-pp-generate, #chat .custom-pp-regen', onPictureButtonClick);
+    $(document).on('click', '#chat .custom-pp-edit', (event) => onEditPromptClick(event).catch(error => console.error(LOG_PREFIX, error)));
     addMessageButton();
     $(document).on('click', '#chat .pp_send_photo', onSendPhotoClick);
     $('.phone-photos-settings .inline-drawer-toggle').on('click', refreshModelLists);

@@ -11,12 +11,37 @@ the marker is shown as a real picture in the chat, made with whatever source you
 ## How it works
 
 - **Markers:** `[📷 Photo: …]`, `[📷 Selfie: …]` and `[📷 Screenshot: …]` (📸 works too). The kind is not case-sensitive.
-- **New messages:** pictures are made automatically, up to 3 per message by default. Photos and Selfies are on by default; Screenshots are off, because image models draw app screens poorly.
+- **New messages:** pictures are made automatically, up to 3 per message by default. Photos and Selfies are on by default. Screenshots are off, because most are of chats or apps, which image models can't draw; when one shows a photo (a profile picture, say), **Generate** draws just that photo.
 - **Greetings and older messages:** never made automatically, so opening a chat doesn't spend anything. Each of their markers shows a **Generate** button.
-- **Making a picture again:** hover over it and click ↻.
+- **Making a picture again:** hover over it and click ↻ for the same prompt with a new seed, or ✎ to see and change the prompt first. Hovering a picture shows its prompt.
 - **The message text doesn't change:** the model keeps seeing the marker, not an image. Pictures are stored with the message (and the swipe they belong to) and saved to the character's gallery.
-- **Prompts:** the marker's description is used as written. Selfies, and pictures that name the character, start with the character's **Looks**, and add their **Avoid** list to the negative prompt. If Looks is empty, Image Generation's Character-specific prompt prefix is used instead.
-- **Keeping a character consistent:** with a character's chat open, set their **Looks** in the Phone Photos panel. They're saved on the character's card (`data.extensions.phone_photos`), so they stay with the character when you export or share the card. Describe what never changes (hair, eyes, freckles, build), not clothes or hairstyle, which the descriptions cover.
+- **Prompts:** the chat model turns each description into a prompt for your **model type** (one small extra request per picture), using the saved looks of everyone in it. If it can't (it refuses, or the request fails), the looks, the kind's tags and the description are used as they are. Turn **Have the chat model write each picture's prompt** off to always do that.
+- **Who is in a picture:** the character, in their selfies and in pictures that name them; and anyone from **Other people** whose name is in the description. People who aren't listed are drawn from the description alone.
+
+## Keeping people consistent
+
+With a character's chat open, the Phone Photos panel shows their settings, saved on their card (`data.extensions.phone_photos`) so they travel with it when you export or share it:
+
+- **Looks:** Danbooru tags for what never changes, always in this order: people count (`1girl`, `1boy`), `adult woman` / `adult man`, hair colour, length and style, eye colour, skin, face details, build, breast size or physique, tattoos and piercings. No clothes: each photo dresses them for the moment. For tag-based model types, these tags are put at the start of every prompt they're in, in this order, even if the chat model dropped some.
+- **Avoid:** tags for their negative prompt, such as anything that would make them look younger and traits opposite to their looks (`blonde hair` for a brunette). A tag is left out when the picture's prompt asks for it, for example someone else's black hair.
+- **Other people:** one per line, `Name: looks`, for scenario cards and side characters.
+- **Write from card:** the chat model fills in all three from the card's description and lorebook. Check the result: where the card says nothing (eye colour, say), the chat model picks something.
+
+If Looks is empty, Image Generation's Character-specific prompt prefix is used instead.
+
+## Model types
+
+Different model families want different prompts. Set **Model type** to match the model you use; it isn't detected.
+
+| Model type | Prompt | Quality tags added |
+| --- | --- | --- |
+| Illustrious | Danbooru tags | `masterpiece, best quality, amazing quality, very aesthetic, absurdres` |
+| NoobAI | Danbooru tags | `masterpiece, best quality, newest, absurdres, highres` |
+| Pony | Danbooru tags | `score_9, score_8_up, score_7_up` |
+| Anima | Danbooru tags, then one sentence | `masterpiece, best quality` |
+| Krea | 2 to 4 plain sentences; looks are turned into description | none |
+
+Each type also has its own negative prompt. While **Use the model type's quality tags** is on, these replace Image Generation's common prompt prefix and negative prompt for Phone Photos pictures (other images are unaffected). Put style words you want on every picture, such as `semi-realistic`, in **Style tags**.
 
 ## Getting more photos
 
@@ -38,9 +63,10 @@ Find them under **Extensions → Phone Photos**:
 - The most pictures made automatically per message
 - **Portrait or landscape:** picked for each picture (default 832×1216 or 1216×832). Selfies and screenshots are portrait, because phones are held upright. Photos are portrait unless the description sounds like a wide scene: a view, skyline, street, beach, room, dinner table or group. Turn it off to use Image Generation's size.
 - **Model for pictures:** use a different model from the one Image Generation uses, chosen from its list for the current source (for example, your Kyrune models)
-- **[Character]'s pictures:** shown in a one-on-one chat. **Looks** and **Avoid** are saved on the card. **Model** overrides the model above for that character and is saved in your settings, because model names depend on your image source.
+- **Model type**, **Have the chat model write each picture's prompt**, **Use the model type's quality tags** and **Style tags**: see above
+- **[Character]'s pictures:** shown in a one-on-one chat. **Looks**, **Avoid**, **Other people** and **Photo reminders** are saved on the card. **Model** and **Model type** override the ones above for that character and are saved in your settings, because model names depend on your image source.
 - Show the description under each picture
-- Extra tags for each kind (default for selfies: `selfie, looking at viewer`)
+- Extra tags for each kind (default for selfies: `selfie, looking at viewer`), added to every picture of that kind
 
 ## Command
 
@@ -56,5 +82,6 @@ Descriptions that say what can be seen make much better pictures than ones that 
 
 ## Notes
 
-- If you edit a marker's description, its picture no longer matches it. Click **Generate** to make a new one.
+- If you edit a marker's description, its old picture is no longer shown. Click **Generate** to make one for the new description.
+- After changing someone's looks, ↻ still reuses each picture's saved prompt. Use ✎, clear the box and click **Make again** to have a new prompt written with the new looks.
 - Every picture uses your image source's credits or quota.

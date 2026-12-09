@@ -110,6 +110,230 @@ export function mentionsName(text, name) {
 export const FREQUENCIES = ['off', 'sometimes', 'often'];
 
 /**
+ * How each model family wants its prompt: tags, tags plus a sentence, or plain sentences,
+ * and the quality tags it was trained with.
+ */
+export const STYLE_PRESETS = Object.freeze({
+    illustrious: {
+        label: 'Illustrious',
+        format: 'tags',
+        quality: 'masterpiece, best quality, amazing quality, very aesthetic, absurdres',
+        negative: 'lowres, worst quality, bad quality, bad anatomy, bad hands, extra fingers, missing fingers, jpeg artifacts, signature, watermark, username, text',
+    },
+    noob: {
+        label: 'NoobAI',
+        format: 'tags',
+        quality: 'masterpiece, best quality, newest, absurdres, highres',
+        negative: 'worst quality, low quality, old, early, lowres, bad anatomy, bad hands, extra fingers, signature, username, logo, watermark, text',
+    },
+    pony: {
+        label: 'Pony',
+        format: 'tags',
+        quality: 'score_9, score_8_up, score_7_up',
+        negative: 'score_6, score_5, score_4, worst quality, low quality, bad anatomy, bad hands, watermark, text',
+    },
+    anima: {
+        label: 'Anima',
+        format: 'hybrid',
+        quality: 'masterpiece, best quality',
+        negative: 'worst quality, low quality, blurry, jpeg artifacts, bad anatomy, bad hands, watermark, text',
+    },
+    krea: {
+        label: 'Krea (natural language)',
+        format: 'natural',
+        quality: '',
+        negative: '',
+    },
+});
+
+/** Model types the user can pick, in STYLE_PRESETS order */
+export const PROMPT_STYLES = Object.keys(STYLE_PRESETS);
+
+/**
+ * The model type for a picture: the character's own, else the one set for all pictures.
+ * @param {string} characterStyle
+ * @param {string} defaultStyle
+ * @returns {string}
+ */
+export function chooseStyle(characterStyle, defaultStyle) {
+    if (characterStyle && STYLE_PRESETS[characterStyle]) {
+        return characterStyle;
+    }
+    return STYLE_PRESETS[defaultStyle] ? defaultStyle : 'illustrious';
+}
+
+/**
+ * Reads the "other people" box: one person per line, "Name: looks".
+ * @param {string} text
+ * @returns {{ name: string, looks: string }[]}
+ */
+export function parseCastText(text) {
+    return String(text ?? '').split('\n')
+        .map(line => line.trim())
+        .filter(Boolean)
+        .map(line => {
+            const colon = line.indexOf(':');
+            return colon > 0 ? { name: line.slice(0, colon).trim(), looks: line.slice(colon + 1).trim() } : null;
+        })
+        .filter(person => person && person.name && person.looks);
+}
+
+/**
+ * @param {{ name: string, looks: string }[]} cast
+ * @returns {string}
+ */
+export function formatCastText(cast) {
+    return (Array.isArray(cast) ? cast : []).map(person => `${person.name}: ${person.looks}`).join('\n');
+}
+
+/**
+ * The people whose looks a picture needs: the photographer for selfies or when named, and anyone else
+ * from the cast whose name is in the description.
+ * @param {Pick<Marker, 'kind' | 'description'>} marker
+ * @param {{ characterName: string, looks: string, cast: { name: string, looks: string }[] }} people
+ * @returns {{ name: string, looks: string }[]}
+ */
+export function getPeopleInPicture(marker, { characterName, looks, cast }) {
+    const people = [];
+    if (looks && isAboutCharacter(marker, characterName)) {
+        people.push({ name: characterName, looks });
+    }
+    for (const person of cast ?? []) {
+        if (person.name !== characterName && mentionsName(marker.description, person.name)) {
+            people.push(person);
+        }
+    }
+    return people;
+}
+
+/**
+ * Splits a tag prompt into tags.
+ * @param {string} text
+ * @returns {string[]}
+ */
+function splitTags(text) {
+    return String(text ?? '').split(',').map(tag => tag.trim()).filter(Boolean);
+}
+
+/**
+ * Starts a tag prompt with the required tags, in their order, followed by the prompt's other tags.
+ * Saved looks then always make it in, and always in the same place, even if the chat model
+ * reworded, dropped or reordered some.
+ * @param {string} prompt Comma-separated tags (a closing sentence is fine)
+ * @param {string[]} required
+ * @returns {string}
+ */
+export function ensureTags(prompt, required) {
+    const seen = new Set();
+    const result = [];
+    for (const tag of [...required.map(x => String(x).trim()), ...splitTags(prompt)]) {
+        const key = tag.toLowerCase();
+        if (tag && !seen.has(key)) {
+            seen.add(key);
+            result.push(tag);
+        }
+    }
+    return result.join(', ');
+}
+
+/**
+ * The avoid tags that the prompt doesn't ask for. A character's avoid list can clash with someone else
+ * in the same picture (her "black hair" against his), and the prompt should win.
+ * @param {string} avoid Comma-separated tags
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function dropConflictingTags(avoid, prompt) {
+    return splitTags(avoid).filter(tag => !mentionsName(prompt, tag)).join(', ');
+}
+
+/**
+ * Builds the request that asks the chat model to turn a photo description into an image prompt.
+ * @param {{ marker: Pick<Marker, 'kind' | 'description'>, photographer: string, cast: { name: string, looks: string }[], style: string }} options
+ * @returns {{ systemPrompt: string, prompt: string }}
+ */
+export function buildWriterRequest({ marker, photographer, cast, style }) {
+    const format = STYLE_PRESETS[style]?.format ?? 'tags';
+    const formatRules = {
+        tags: 'Write comma-separated Danbooru tags. Start with the people count (1girl, 1boy, 1girl 1boy, 2girls, no humans), '
+            + 'then each person\'s looks, clothes, pose and expression, then the setting, lighting and framing (selfie, upper body, full body, from above, from side).',
+        hybrid: 'Write comma-separated Danbooru tags: the people count first (1girl, 1boy, no humans), then looks, clothes, pose, setting and framing. '
+            + 'End with one short plain sentence describing the scene.',
+        natural: 'Write 2 to 4 plain sentences describing a realistic smartphone photo: who is in it and how they look '
+            + '(turn the cast\'s tag-style looks into natural description), clothes, pose, expression, setting, lighting and camera angle. No tags and no lists.',
+    }[format];
+
+    const systemPrompt = [
+        'You write prompts for an image model from a photo described in a texting roleplay. Reply with the prompt only, with no explanations, quality tags, score tags or artist names.',
+        formatRules,
+        'Everyone is an adult.',
+        'For each person in the photo who is in the cast list, use their looks exactly as given, without dropping or changing any of them. '
+            + 'For anyone else, give their gender, adult age, hair and other visible traits from the description.',
+        `Selfie: ${photographer} takes it of themself, holding the phone at arm's length or in a mirror. `
+            + `Photo: taken by ${photographer}, who is not in it unless the description says so. `
+            + 'Screenshot: show only the photo or picture inside it (such as a profile picture); no phone, no app screen, no text.',
+    ].join('\n');
+
+    const castLines = (cast ?? []).map(person => `- ${person.name}: ${person.looks}`).join('\n');
+    const kindLabel = marker.kind[0].toUpperCase() + marker.kind.slice(1);
+    const prompt = `Cast:\n${castLines || '(none)'}\n\nPhotographer: ${photographer}\nKind: ${kindLabel}\nDescription: ${marker.description}\n\nPrompt:`;
+    return { systemPrompt, prompt };
+}
+
+/**
+ * Reads the chat model's image prompt. Gives null for an empty reply, a refusal or something far too long.
+ * @param {string} reply
+ * @param {string} style
+ * @returns {string | null}
+ */
+export function parseWriterReply(reply, style) {
+    const format = STYLE_PRESETS[style]?.format ?? 'tags';
+    let text = String(reply ?? '').trim().replace(/^```[a-z]*\s*|\s*```$/gi, '').trim();
+    text = text.replace(/^prompt\s*:\s*/i, '').trim();
+    if (format !== 'natural') {
+        // Lines and commas both separate tags; drop the empty ones a trailing comma leaves
+        text = text.split(/[\n,]/).map(tag => tag.trim()).filter(Boolean).join(', ');
+    } else {
+        text = text.replace(/\s*\n\s*/g, ' ');
+    }
+    text = text.replace(/^["'“]|["'”]$/g, '').trim();
+    if (!text || text.length > 1500 || /^(i can(no|')?t|i'm sorry|sorry|i won'?t|i am unable|as an ai)/i.test(text)) {
+        return null;
+    }
+    return text;
+}
+
+/**
+ * The prompt used when the chat model doesn't write one: looks, the kind's tags and the description.
+ * @param {Pick<Marker, 'kind' | 'description'>} marker
+ * @param {{ people: { name: string, looks: string }[], kindTags?: string, style: string }} options
+ * @returns {string}
+ */
+export function buildFallbackPrompt(marker, { people, kindTags = '', style }) {
+    const format = STYLE_PRESETS[style]?.format ?? 'tags';
+    if (format === 'natural') {
+        const looks = people.map(person => `${person.name}: ${person.looks}.`).join(' ');
+        return [`A smartphone photo. ${marker.description}.`, looks].filter(Boolean).join(' ').replace(/\.\./g, '.');
+    }
+    return [...people.map(person => person.looks), kindTags, marker.description]
+        .map(part => String(part).trim().replace(/^,+|,+$/g, '').trim())
+        .filter(Boolean)
+        .join(', ');
+}
+
+/**
+ * Puts the model family's quality tags, then the user's style tags, in front of a prompt.
+ * @param {string} prompt
+ * @param {string} style Model type, or '' for no quality tags
+ * @param {string} [styleTags] Tags for every picture, such as "semi-realistic"
+ * @returns {string}
+ */
+export function addQualityTags(prompt, style, styleTags = '') {
+    const quality = STYLE_PRESETS[style]?.quality ?? '';
+    return [quality, styleTags, prompt].map(part => String(part ?? '').trim().replace(/^,+|,+$/g, '').trim()).filter(Boolean).join(', ');
+}
+
+/**
  * Whether any of the character's last few messages already sent a picture.
  * @param {{ mes?: string, is_user?: boolean, is_system?: boolean }[]} chat
  * @param {number} lookback How many of the character's messages to look at
@@ -255,17 +479,71 @@ export function isAboutCharacter(marker, characterName) {
     return marker.kind === 'selfie' || mentionsName(marker.description, characterName);
 }
 
+/** The order looks are written in, so every picture of a person gets the same tags in the same place */
+export const LOOKS_ORDER = 'people count (1girl or 1boy), adult woman or adult man (mature female or mature male if over 40), '
+    + 'hair colour, hair length, hair style, eye colour, skin tone, face details (freckles, mole, glasses, beard, stubble), '
+    + 'build and height, then for women breast size (small breasts, medium breasts, large breasts or huge breasts) and hips, '
+    + 'for men physique (slim, toned, muscular, broad shoulders), then tattoos, piercings and scars';
+
 /**
- * Builds the image prompt for a marker. Pictures of the character start with their looks, or, if none
- * are saved, with {{charPrefix}}, which Image Generation replaces with its character prompt prefix.
- * @param {Pick<Marker, 'kind' | 'description'>} marker
- * @param {{ characterName?: string, tags?: Record<string, string>, looks?: string }} options
- * @returns {string}
+ * Builds the request that asks the chat model to write looks for a character and the people around them,
+ * from the card's text.
+ * @param {{ name: string, description?: string, personality?: string, scenario?: string, lore?: string }} card
+ * @returns {{ systemPrompt: string, prompt: string }}
  */
-export function buildPrompt(marker, { characterName = '', tags = {}, looks = '' } = {}) {
-    const characterPart = isAboutCharacter(marker, characterName) ? (String(looks).trim() || '{{charPrefix}}') : '';
-    return [characterPart, tags[marker.kind] ?? '', marker.description]
-        .map(part => String(part).trim().replace(/^,+|,+$/g, '').trim())
-        .filter(Boolean)
-        .join(', ');
+export function buildLooksRequest({ name, description = '', personality = '', scenario = '', lore = '' }) {
+    const systemPrompt = [
+        'You turn a roleplay character card into Danbooru tags that an image model uses to draw the same people every time.',
+        'Everyone is an adult. Use only what the text says or clearly implies (age, nationality, job, build); where the text says nothing, choose one plain, specific trait rather than leaving it out.',
+        `Write looks in this order: ${LOOKS_ORDER}.`,
+        'Looks are permanent features only: no clothes, accessories that come off, expressions, poses, places or quality tags.',
+        'Reply in exactly this format and nothing else:',
+        'Looks: <tags for the main character>',
+        'Avoid: <tags the image model must not draw for the main character: anything that makes them look younger, and traits opposite to their looks>',
+        'Other people:',
+        '<Name>: <tags>  (one line for each other recurring person the text describes; write "none" if there are none)',
+    ].join('\n');
+
+    const sections = [
+        ['Main character', name],
+        ['Description', description],
+        ['Personality', personality],
+        ['Scenario', scenario],
+        ['Lorebook', lore],
+    ].filter(([, text]) => String(text ?? '').trim())
+        .map(([title, text]) => `${title}:\n${String(text).trim()}`);
+    return { systemPrompt, prompt: `${sections.join('\n\n')}\n\nTags:` };
+}
+
+/**
+ * Reads the chat model's looks. Gives null if it didn't write any for the main character.
+ * @param {string} reply
+ * @returns {{ looks: string, avoid: string, cast: { name: string, looks: string }[] } | null}
+ */
+export function parseLooksReply(reply) {
+    const lines = String(reply ?? '').replace(/```[a-z]*/gi, '').split('\n')
+        .map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').replace(/\*\*/g, '').trim())
+        .filter(Boolean);
+    let looks = '';
+    let avoid = '';
+    const cast = [];
+    let inCast = false;
+    for (const line of lines) {
+        const match = line.match(/^([^:]{1,60}):\s*(.*)$/);
+        if (!match) {
+            continue;
+        }
+        const label = match[1].trim();
+        const value = match[2].trim().replace(/[.;]+$/, '');
+        if (!inCast && /^looks$/i.test(label)) {
+            looks = value;
+        } else if (!inCast && /^avoid$/i.test(label)) {
+            avoid = value;
+        } else if (/^other people$/i.test(label)) {
+            inCast = true;
+        } else if (inCast && value && !/^none$/i.test(value)) {
+            cast.push({ name: label, looks: value });
+        }
+    }
+    return looks ? { looks, avoid, cast } : null;
 }

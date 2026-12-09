@@ -55,6 +55,7 @@
 }
 
 .mes_text .custom-pp-generate,
+.mes_text .custom-pp-edit,
 .mes_text .custom-pp-regen {
     cursor: pointer;
     border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.3));
@@ -65,11 +66,17 @@
     padding: 0.2em 0.6em;
 }
 
+.mes_text .custom-pp-edit,
 .mes_text .custom-pp-regen {
     opacity: 0.4;
     transition: opacity 0.2s;
 }
 
+.mes_text .custom-pp-edit {
+    margin-right: 0.3em;
+}
+
+.mes_text .custom-pp-photo:hover .custom-pp-edit,
 .mes_text .custom-pp-photo:hover .custom-pp-regen {
     opacity: 0.9;
 }
@@ -104,6 +111,12 @@
 
 .phone-photos-settings .pp_character_block h4 {
     margin: 0 0 0.25em;
+}
+
+.phone-photos-settings .pp_buttons {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 0.25em;
 }
 
 .phone-photos-settings .pp_help {
