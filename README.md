@@ -23,7 +23,7 @@ the marker is shown as a real picture in the chat. The picture's prompt is writt
 The **prompt model** writes each picture's prompt (one small extra request per picture). It gets:
 
 - **How people look:** the character's card description; the lorebook entries (from the card's own book and its linked lorebook) for anyone named in the photo's description or present in the scene; and your persona, when you're in the picture.
-- **What's happening:** the photo's description, [zTracker](https://github.com/Zaakh/SillyTavern-zTracker)'s latest scene notes (time, place, who's there, what they wear, how they're positioned), and the last 6 messages. The description wins where they disagree.
+- **What's happening:** the photo's description, [zTracker](https://github.com/Zaakh/SillyTavern-zTracker)'s latest scene notes (time, place, light, who's there, what they wear, how they're positioned, their faces and the mood), and the last 6 messages. The description wins where they disagree. Notes a camera can't see, such as scent, breathing, cycle, trust or plans, are left out. Everyone whose face is in the picture gets an expression.
 
 So that a person looks the same in every picture, describe what never changes (hair colour and length, eyes, skin, build, chest, tattoos) in their card description or lorebook entry. The prompt model is told to keep those exactly and not to invent body traits that the card and scene don't give.
 

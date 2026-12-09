@@ -231,7 +231,29 @@ export function findTrackerValues(chat, messageId, lookback = 20) {
 }
 
 /** Tracker fields a picture needs most: read first, and shortened rather than left out */
-const VISUAL_KEYS = /time|date|place|location|setting|weather|present|character|people|cloth|outfit|wear|appearance|look|hair|stage|position|pose|object/i;
+const VISUAL_KEYS = /time|date|place|location|setting|scene|weather|light|present|character|people|cloth|outfit|wear|appearance|look|hair|face|expression|mood|stage|position|pose|object/i;
+
+/** Tracker fields a camera can't see (smells, sounds, plans, feelings about the relationship): left out of a picture's notes */
+const UNSEEN_KEYS = /scent|smell|sound|senses|breath|pulse|^condition|hunger|thirst|cycle|sore|orgasm|leaning|craving|desire|^need|agenda|unspoken|^next|trust|affection|memor|learned|agreement|thread|turning|offscreen|^view|relationship|^mind$/i;
+
+/**
+ * An object's fields as "key: value; …", without the ones a camera can't see.
+ * @param {Record<string, any>} item
+ * @param {number} maxField
+ * @returns {string}
+ */
+function describeObject(item, maxField) {
+    return Object.entries(item)
+        .filter(([key, v]) => v !== '' && v !== null && v !== undefined && !UNSEEN_KEYS.test(key))
+        .map(([key, v]) => {
+            if (v && typeof v === 'object' && !Array.isArray(v)) {
+                return `${key}: { ${describeObject(v, maxField)} }`;
+            }
+            const text = Array.isArray(v) ? v.map(x => (x && typeof x === 'object' ? JSON.stringify(x) : x)).join(', ') : v;
+            return `${key}: ${clip(text, maxField)}`;
+        })
+        .join('; ');
+}
 
 /**
  * @param {unknown} value
@@ -247,14 +269,11 @@ function formatTrackerField(value, maxField) {
             if (!item || typeof item !== 'object') {
                 return `\n  - ${clip(item, maxField)}`;
             }
-            const fields = Object.entries(item)
-                .filter(([, v]) => v !== '' && v !== null && v !== undefined)
-                .map(([k, v]) => `${k}: ${clip(typeof v === 'object' ? JSON.stringify(v) : v, maxField)}`);
-            return `\n  - ${fields.join('; ')}`;
+            return `\n  - ${describeObject(item, maxField)}`;
         }).join('');
     }
     if (value && typeof value === 'object') {
-        return clip(Object.entries(value).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join('; '), maxField);
+        return describeObject(value, maxField);
     }
     return clip(value, maxField);
 }
@@ -269,7 +288,8 @@ export function formatTracker(value, { maxLength = 6000, maxField = 400 } = {}) 
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
         return '';
     }
-    const entries = Object.entries(value).filter(([, v]) => v !== '' && v !== null && v !== undefined && !(Array.isArray(v) && !v.length));
+    const entries = Object.entries(value)
+        .filter(([key, v]) => v !== '' && v !== null && v !== undefined && !(Array.isArray(v) && !v.length) && !UNSEEN_KEYS.test(key));
     const visual = entries.filter(([key]) => VISUAL_KEYS.test(key));
     const other = entries.filter(([key]) => !VISUAL_KEYS.test(key));
     const lines = [];
@@ -390,6 +410,8 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         'How people look comes from their character sheet: keep hair colour and length, eye colour, skin, face details (freckles, beard, glasses), build and chest exactly as the sheet says, '
             + 'the same in every photo. Don\'t invent body traits the sheet and the scene don\'t give.',
         'Clothes, place, time of day, lighting, pose and what\'s happening come from the photo description first, then the scene notes and latest messages.',
+        'Give everyone whose face is in the picture an expression: their eyes, mouth and blush (smile, blush, half-closed eyes, open mouth, tongue out, tears, looking at viewer, and so on). '
+            + 'Take it from the photo description first, then their face or expression notes and the mood in the scene notes, then the latest messages.',
         'Only what a camera sees: no sounds, smells, thoughts, feelings or backstory.',
         `Selfie: ${photographer} takes it of themself, at arm's length or in a mirror. Photo: taken by ${photographer}, who isn't in it unless the description says so. `
             + 'Screenshot: show only the picture inside it (such as a profile photo), with no phone, app screen or text.',
