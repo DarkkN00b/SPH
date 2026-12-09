@@ -14,7 +14,7 @@ the marker is shown as a real picture in the chat. The picture's prompt is writt
 - **New messages:** pictures are made automatically, up to 3 per message by default. Photos and Selfies are on by default. Screenshots are off, because most are of chats or apps, which image models can't draw; when one shows a photo (a profile picture, say), **Generate** draws just that photo.
 - **Greetings and older messages:** never made automatically, so opening a chat doesn't spend anything. Each of their markers shows a **Generate** button.
 - **Viewing:** tap a picture to open it over the chat (tap it again to zoom, tap outside to close). Hovering a picture shows its prompt.
-- **Making a picture again:** hover over it and click ↻ for the same prompt with a new seed, or ✎ to see and change the prompt first. Clearing the prompt in ✎ has a new one written.
+- **Making a picture again:** hover over it and click ↻: a new prompt is written from the card and the scene as they are now, then the picture is made. To keep the prompt instead, click ✎: it opens the saved prompt, which you can change or leave as it is, then **Make again**.
 - **While a picture is being made**, it shows what's happening and for how long: *Writing the prompt*, then *Waiting in Kyrune's queue* and *Drawing the picture*. When remaking one, the old picture stays, dimmed, until the new one is ready. If it fails, a message says why.
 - **The message text doesn't change:** the model keeps seeing the marker, not an image. Pictures are stored with the message (and the swipe they belong to) and saved to the character's gallery.
 
@@ -85,5 +85,4 @@ Descriptions that say what can be seen make much better pictures than ones that 
 ## Notes
 
 - If you edit a marker's description, its old picture is no longer shown. Click **Generate** to make one for the new description.
-- ↻ reuses a picture's saved prompt. After changing a card, use ✎, clear the box and click **Make again** to have a new prompt written.
 - Every picture uses your image source's credits or quota, and the prompt model's.

@@ -223,7 +223,7 @@ function renderMarker(marker, photo, job, canGenerate) {
             + `<span class="pp-bar">${settings.showCaptions ? caption : '<span class="pp-spacer"></span>'}`
             + (canGenerate && !isPending
                 ? `<button type="button" class="pp-edit" data-pp-key="${key}" title="See or change the prompt, then make the picture again (spends a credit)">✎</button>`
-                + `<button type="button" class="pp-regen" data-pp-key="${key}" title="Make this picture again with the same prompt (spends a credit)">↻</button>`
+                + `<button type="button" class="pp-regen" data-pp-key="${key}" title="Make this picture again, with a new prompt written from the scene as it is now (spends a credit)">↻</button>`
                 : '')
             + `</span></span>`;
     }
@@ -443,12 +443,11 @@ async function writePrompt(marker, message, style) {
  * Works out a picture's prompt, negative prompt and model type.
  * @param {import('./lib.js').Marker} marker
  * @param {any} message
- * @param {{ promptOverride?: string, reusePrompt?: boolean, onStage?: (stage: string) => void }} [options]
- *   promptOverride: use this prompt exactly (from the ✎ editor);
- *   reusePrompt: use the picture's saved prompt if it was written for the same model type (↻);
+ * @param {{ promptOverride?: string, onStage?: (stage: string) => void }} [options]
+ *   promptOverride: use this prompt exactly (from the ✎ editor); otherwise a new one is written;
  *   onStage: told what's happening, for the status line
  */
-async function preparePicture(marker, message, { promptOverride = '', reusePrompt = false, onStage = () => {} } = {}) {
+async function preparePicture(marker, message, { promptOverride = '', onStage = () => {} } = {}) {
     const settings = getSettings();
     const character = findCharacter(message)?.character;
     const style = chooseStyle(settings.characterStyles[character?.avatar ?? ''] || '', settings.promptStyle);
@@ -458,10 +457,6 @@ async function preparePicture(marker, message, { promptOverride = '', reusePromp
 
     if (promptOverride.trim()) {
         return finish(promptOverride.trim());
-    }
-    const saved = reusePrompt ? getPhotos(message)[marker.key] : null;
-    if (saved?.prompt && saved.style === style) {
-        return finish(saved.prompt);
     }
 
     const kindTags = String(settings.tags[marker.kind] ?? '');
@@ -657,7 +652,7 @@ async function makeWithImageGeneration({ command, prompt, negative, model, size 
  * Makes one picture for a marker. The picture is saved to the character's gallery.
  * @param {import('./lib.js').Marker} marker
  * @param {any} message
- * @param {{ promptOverride?: string, reusePrompt?: boolean, onStage?: (stage: string) => void }} [options]
+ * @param {{ promptOverride?: string, onStage?: (stage: string) => void }} [options]
  * @returns {Promise<Picture | null>} The picture, or null if none was made
  */
 async function requestPicture(marker, message, options = {}) {
@@ -933,14 +928,13 @@ function onChatChanged() {
 /**
  * Makes pictures for a message's markers, one at a time.
  * @param {number} messageId
- * @param {{ keys?: string[] | null, kinds?: Record<string, boolean> | null, limit?: number, promptOverride?: string, reusePrompt?: boolean }} [options]
+ * @param {{ keys?: string[] | null, kinds?: Record<string, boolean> | null, limit?: number, promptOverride?: string }} [options]
  *   keys: only these markers (made again even if they already have a picture);
  *   otherwise every marker without a picture, filtered by kinds and capped at limit.
- *   promptOverride: use this exact prompt (from the ✎ editor);
- *   reusePrompt: use each picture's saved prompt (↻).
+ *   promptOverride: use this exact prompt (from the ✎ editor); otherwise a new prompt is written.
  * @returns {Promise<number>} How many pictures were attached
  */
-async function generatePhotos(messageId, { keys = null, kinds = null, limit = Infinity, promptOverride = '', reusePrompt = false } = {}) {
+async function generatePhotos(messageId, { keys = null, kinds = null, limit = Infinity, promptOverride = '' } = {}) {
     const context = getContext();
     const message = context.chat[messageId];
     if (!message || message.is_user || message.is_system) {
@@ -973,7 +967,7 @@ async function generatePhotos(messageId, { keys = null, kinds = null, limit = In
 
         let picture = null;
         try {
-            picture = await requestPicture(marker, message, { promptOverride, reusePrompt, onStage: stage => setStage(job, stage) });
+            picture = await requestPicture(marker, message, { promptOverride, onStage: stage => setStage(job, stage) });
         } catch (error) {
             console.error(LOG_PREFIX, 'Picture generation failed', error);
             toastr.error(`The ${KIND_LABELS[marker.kind].toLowerCase()} wasn't made: ${error?.message || error}`, TOAST_TITLE);
@@ -1030,9 +1024,8 @@ function onPictureButtonClick(event) {
     if (!Number.isInteger(messageId) || !key) {
         return;
     }
-    // ↻ keeps the prompt and only changes the seed; ✎ is for a new prompt
-    const reusePrompt = button.classList.contains('custom-pp-regen');
-    generatePhotos(messageId, { keys: [key], reusePrompt }).catch(error => console.error(LOG_PREFIX, error));
+    // Generate and ↻ write a new prompt from the scene as it is now; ✎ is for keeping or changing the saved one
+    generatePhotos(messageId, { keys: [key] }).catch(error => console.error(LOG_PREFIX, error));
 }
 
 /**
@@ -1098,7 +1091,7 @@ async function onEditPromptClick(event) {
     const photo = getPhotos(message)[key];
     const typeLabel = STYLE_PRESETS[photo?.style]?.label;
     const intro = `<h3>Picture prompt</h3><p>${typeLabel ? `Written for ${escapeHtml(typeLabel)}. ` : ''}`
-        + 'Change it and click Make again to make the picture with it (spends a credit). Clear it to have a new prompt written.'
+        + 'Click Make again to make a new picture with this prompt, as it is or changed (spends a credit). Clear it to have a new prompt written, as ↻ does.'
         + (photo?.negative ? `<br><small>Negative: ${escapeHtml(photo.negative)}</small>` : '')
         + '</p>';
     const result = await context.callGenericPopup(intro, context.POPUP_TYPE.INPUT, photo?.prompt ?? '', { rows: 8, wide: true, leftAlign: true, okButton: 'Make again', cancelButton: 'Cancel' });
