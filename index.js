@@ -23,6 +23,8 @@ import {
     findLatestOutfit,
     findLoreEntries,
     splitAtMarker,
+    takeIntentLine,
+    textSentWith,
     findMissingTrackerNotes,
     findTrackerOutfit,
     findTrackerValues,
@@ -50,6 +52,7 @@ import {
     parseWriterReply,
     ratePicture,
     replaceMarkersInHtml,
+    splitUndressedLooks,
     takeOutfitLines,
     takeRatingLine,
 } from './lib.js';
@@ -121,7 +124,7 @@ const DEFAULT_SETTINGS = Object.freeze({
 /** Old default screenshot tags, which made the model draw a phone screen instead of the photo in it */
 const OLD_SCREENSHOT_TAGS = 'phone screenshot, user interface';
 /** How much of each source the prompt writer gets */
-const LIMITS = { card: 3000, lore: 1000, persona: 1500, message: 700, photoMessage: 1500, recentMessages: 6, sentPhotoMessage: 4000 };
+const LIMITS = { card: 3000, lore: 1000, persona: 1500, message: 700, photoMessage: 1500, recentMessages: 6, sentPhotoMessage: 4000, sentWith: 400 };
 
 /** Answer limits for the prompt model. Generous, because a reasoning model's thinking counts toward them */
 const ANSWER_TOKENS = { prompt: 2000, description: 1000, base: 1000 };
@@ -175,7 +178,27 @@ function getSettings() {
     if (settings.tags.screenshot === OLD_SCREENSHOT_TAGS) {
         settings.tags.screenshot = '';
     }
+    moveUndressedLooks(settings.basePrompts);
     return settings;
+}
+
+/**
+ * Base prompts written before they had an Undressed line held those looks in the base prompt: moves them
+ * there, once for each model type.
+ * @param {Record<string, { prompts?: Record<string, string>, undressed?: Record<string, string> }>} basePrompts
+ */
+function moveUndressedLooks(basePrompts) {
+    for (const entry of Object.values(basePrompts ?? {})) {
+        for (const [style, prompt] of Object.entries(entry?.prompts ?? {})) {
+            if (typeof entry.undressed?.[style] === 'string' || typeof prompt !== 'string' || STYLE_PRESETS[style]?.format === 'natural') {
+                continue;
+            }
+            const split = splitUndressedLooks(prompt);
+            entry.prompts[style] = split.dressed;
+            entry.undressed ??= {};
+            entry.undressed[style] = split.undressed;
+        }
+    }
 }
 
 /**
@@ -251,7 +274,7 @@ function setStage(job, stage) {
 /**
  * HTML shown in place of one marker. Class names get a `custom-` prefix from SillyTavern's sanitizer.
  * @param {import('./lib.js').Marker} marker
- * @param {{ url: string, prompt?: string, style?: string } | undefined} photo
+ * @param {{ url: string, prompt?: string, style?: string, intent?: string } | undefined} photo
  * @param {Job | undefined} job Set while the picture is being made
  * @param {boolean} canGenerate
  */
@@ -266,7 +289,8 @@ function renderMarker(marker, photo, job, canGenerate) {
 
     if (photo?.url) {
         const url = escapeHtml(photo.url);
-        const tooltip = escapeHtml(photo.prompt ? `Prompt (${STYLE_PRESETS[photo.style]?.label ?? 'unknown type'}): ${photo.prompt}` : `${label}: ${marker.description}`);
+        const about = photo.prompt ? `Prompt (${STYLE_PRESETS[photo.style]?.label ?? 'unknown type'}): ${photo.prompt}` : `${label}: ${marker.description}`;
+        const tooltip = escapeHtml(photo.intent ? `Why it was sent: ${photo.intent}\n\n${about}` : about);
         // While it's being made again, the old picture stays, dimmed, under what's happening
         const overlay = isPending
             ? `<span class="pp-overlay"><span class="pp-overlay-title"><i class="fa-solid fa-camera fa-beat-fade"></i> Making it again</span>${status}</span>`
@@ -348,8 +372,9 @@ function refreshAllMessages() {
 }
 
 /**
- * @typedef {{ url: string, prompt: string, negative: string, style: string, model: string, outfits?: Record<string, string> }} Picture
- *   outfits: what each added character in it wears, by avatar; the next picture of them starts from it
+ * @typedef {{ url: string, prompt: string, negative: string, style: string, model: string, outfits?: Record<string, string>, intent?: string }} Picture
+ *   outfits: what each added character in it wears, by avatar; the next picture of them starts from it;
+ *   intent: why it was sent, as the prompt writer saw it
  */
 
 /**
@@ -504,7 +529,10 @@ async function getScene(marker, message) {
         .map(entry => `${entry.name}: ${entry === message ? upToPhoto : clip(entry.mes, LIMITS.message)}`)
         .join('\n\n');
 
-    return { characterName, sheets, tracker, trackerWhen: moment.when, recent };
+    // What they write right after it isn't in the photo, but often says why they send it
+    const sentWith = textSentWith(moment.after, LIMITS.sentWith);
+
+    return { characterName, sheets, tracker, trackerWhen: moment.when, recent, sentWith };
 }
 
 /**
@@ -516,13 +544,14 @@ async function getScene(marker, message) {
  * @param {import('./lib.js').Marker | null} marker null: a photo added at the end of the message
  * @param {any} message
  * @param {number} messageId
- * @returns {{ before: string, when: 'latest' | 'before' | 'after', tracker: ReturnType<typeof findTrackerValues> }}
+ * @returns {{ before: string, after: string, when: 'latest' | 'before' | 'after', tracker: ReturnType<typeof findTrackerValues> }}
+ *   before: the message up to the photo; after: the rest of it
  */
 function getPhotoMoment(marker, message, messageId) {
     const { before, after } = marker ? splitAtMarker(message.mes, marker.key) : { before: String(message.mes ?? ''), after: '' };
     const latest = () => findSceneTracker(messageId);
     if (!after) {
-        return { before, when: 'latest', tracker: latest() };
+        return { before, after, when: 'latest', tracker: latest() };
     }
     // Notes that run after each reply describe a moment; a body sheet run once holds for the whole chat
     const settings = getSettings();
@@ -532,10 +561,10 @@ function getPhotoMoment(marker, message, messageId) {
     }
     const earlier = messageId > 0 ? findSceneTracker(messageId - 1) : null;
     if (earlier?.values.some(entry => momentIds.has(entry.id))) {
-        return { before, when: 'before', tracker: earlier };
+        return { before, after, when: 'before', tracker: earlier };
     }
     const later = latest();
-    return { before, when: later ? 'after' : 'latest', tracker: later };
+    return { before, after, when: later ? 'after' : 'latest', tracker: later };
 }
 
 /**
@@ -545,15 +574,20 @@ function getPhotoMoment(marker, message, messageId) {
  * @param {any} message
  * @param {string} style
  * @param {PictureBase[]} [bases]
- * @returns {Promise<{ prompt: string, outfits: Record<string, string>, rating: string }>} prompt '' if the model didn't
- *   write a usable one; outfits by name; rating: the writer's rating line, '' when it gave none
+ * @returns {Promise<{ prompt: string, outfits: Record<string, string>, rating: string, intent: string }>} prompt '' if the
+ *   model didn't write a usable one; outfits by name; rating: the writer's rating line, '' when it gave none;
+ *   intent: why the photo is sent, as the writer saw it
  */
 async function writePrompt(marker, message, style, bases = []) {
     const scene = await getScene(marker, message);
-    const request = buildWriterRequest({ marker, photographer: scene.characterName, sheets: scene.sheets, tracker: scene.tracker, trackerWhen: scene.trackerWhen, recent: scene.recent, style, bases });
+    const request = buildWriterRequest({
+        marker, photographer: scene.characterName, sheets: scene.sheets, tracker: scene.tracker, trackerWhen: scene.trackerWhen,
+        recent: scene.recent, sentWith: scene.sentWith, style, bases,
+    });
     try {
         const reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.prompt);
-        const rated = takeRatingLine(reply);
+        const why = takeIntentLine(reply);
+        const rated = takeRatingLine(why.text);
         const { text, outfits } = takeOutfitLines(rated.text, bases.map(base => base.name));
         const prompt = parseWriterReply(text, style);
         if (!prompt) {
@@ -564,11 +598,11 @@ async function writePrompt(marker, message, style, bases = []) {
         for (const [name, outfit] of Object.entries(outfits)) {
             cleanOutfits[name] = parseWriterReply(outfit, style) ?? '';
         }
-        return { prompt: prompt ?? '', outfits: cleanOutfits, rating: rated.rating };
+        return { prompt: prompt ?? '', outfits: cleanOutfits, rating: rated.rating, intent: why.intent };
     } catch (error) {
         console.warn(LOG_PREFIX, 'The prompt model could not write the prompt, using the description instead', error);
         warnOnce('writer-failed', `The prompt model failed (${error?.cause?.message || error?.message || error}), so the description was used as the prompt.`);
-        return { prompt: '', outfits: {}, rating: '' };
+        return { prompt: '', outfits: {}, rating: '', intent: '' };
     }
 }
 
@@ -601,10 +635,11 @@ function getCardText(character) {
 }
 
 /**
- * Has the prompt model write a card's base prompt for a model type, and saves it.
+ * Has the prompt model write a card's base prompt for a model type, with what only shows undressed, and
+ * saves them.
  * @param {any} character
  * @param {string} style
- * @returns {Promise<string>} '' when the card has no single character
+ * @returns {Promise<string>} the base prompt; '' when the card has no single character
  */
 function writeBasePrompt(character, style) {
     const key = `${character.avatar}|${style}`;
@@ -614,8 +649,8 @@ function writeBasePrompt(character, style) {
     const job = (async () => {
         const request = buildBasePromptRequest({ name: character.name, text: getCardText(character), style });
         const reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.base);
-        const prompt = parseBasePromptReply(reply, style);
-        if (prompt === null) {
+        const written = parseBasePromptReply(reply, style);
+        if (written === null) {
             console.warn(LOG_PREFIX, 'Unusable base prompt:', reply);
             throw new Error('the prompt model didn\'t write a usable base prompt');
         }
@@ -623,10 +658,12 @@ function writeBasePrompt(character, style) {
         // Removed while it was being written: nothing to save
         if (entry) {
             entry.prompts ??= {};
-            entry.prompts[style] = prompt;
+            entry.prompts[style] = written.base;
+            entry.undressed ??= {};
+            entry.undressed[style] = written.undressed;
             getContext().saveSettingsDebounced();
         }
-        return prompt;
+        return written.base;
     })().finally(() => {
         writingBase.delete(key);
         renderCards();
@@ -692,7 +729,7 @@ async function getPictureBases(marker, message, style, onStage) {
             const last = findLatestOutfit(chat, messageId, avatar, { excludeKey: marker.key, start: getStartOutfit(avatar) });
             const tracked = findTrackerOutfit(trackerValues, getNameVariants(character.name));
             const outfit = tracked && (!last || tracked.messageId >= last.messageId) ? tracked.outfit : last?.outfit ?? '';
-            bases.push({ avatar, name: character.name, prompt: prompt.trim(), outfit });
+            bases.push({ avatar, name: character.name, prompt: prompt.trim(), undressed: String(entry.undressed?.[style] ?? '').trim(), outfit });
         }
     }
     return bases;
@@ -705,8 +742,8 @@ async function getPictureBases(marker, message, style, onStage) {
  * @param {{ promptOverride?: string, onStage?: (stage: string) => void }} [options]
  *   promptOverride: use this prompt exactly (from the ✎ editor); otherwise a new one is written;
  *   onStage: told what's happening, for the status line
- * @returns {Promise<{ prompt: string, negative: string, style: string, outfits?: Record<string, string> }>}
- *   outfits: by avatar, saved with the picture so the next one starts from them
+ * @returns {Promise<{ prompt: string, negative: string, style: string, outfits?: Record<string, string>, intent?: string }>}
+ *   outfits: by avatar, saved with the picture so the next one starts from them; intent: why the photo is sent
  */
 async function preparePicture(marker, message, { promptOverride = '', onStage = () => {} } = {}) {
     const settings = getSettings();
@@ -719,28 +756,31 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
      * @param {string} prompt
      * @param {Record<string, string> | undefined} outfits
      * @param {string[]} [avoid] More for the negative: no phone in an arm's-length selfie, nothing beyond the rating
+     * @param {string} [intent]
      */
-    const finish = (prompt, outfits, avoid = []) => {
+    const finish = (prompt, outfits, avoid = [], intent = '') => {
         // Keep the hair as the prompt says: brown hair keeps red and orange out of the picture
         const guards = tagModel ? getLookGuards(prompt).join(', ') : '';
         const negative = [settings.styleQuality ? styleTags.negative.trim().replace(/,+$/, '') : '', guards, ...avoid, SAFETY_NEGATIVE].filter(Boolean).join(', ');
-        return { prompt, negative, style, ...(outfits && Object.keys(outfits).length ? { outfits } : {}) };
+        return { prompt, negative, style, ...(outfits && Object.keys(outfits).length ? { outfits } : {}), ...(intent ? { intent } : {}) };
     };
 
     if (promptOverride.trim()) {
-        // The same picture made again from its saved prompt, word for word: it keeps the outfits saved with it
+        // The same picture made again from its saved prompt, word for word: it keeps the outfits and reason saved with it
         const prompt = promptOverride.trim();
         const avoid = tagModel ? fixSelfiePhone(prompt, marker).negative : [];
         if (tagModel && settings.ratingTags) {
             avoid.push(ratePicture(prompt, { style }).negative);
         }
-        return finish(prompt, getPhotos(message)[marker.key]?.outfits, avoid);
+        const saved = getPhotos(message)[marker.key];
+        return finish(prompt, saved?.outfits, avoid, String(saved?.intent ?? ''));
     }
 
     const kindTags = String(settings.tags[marker.kind] ?? '');
     const bases = await getPictureBases(marker, message, style, onStage);
     let body = '';
     let writerRating = '';
+    let intent = '';
     /** Outfits that go into this picture, by avatar */
     const wearing = {};
     if (settings.promptWriter) {
@@ -748,6 +788,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         const reply = await writePrompt(marker, message, style, bases);
         body = reply.prompt;
         writerRating = reply.rating;
+        intent = body ? reply.intent : '';
         // Without a new outfit line, what they wore last carries over
         for (const base of bases) {
             wearing[base.avatar] = body ? (reply.outfits[base.name] || base.outfit) : '';
@@ -770,8 +811,9 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     const avoid = [];
     let rating = '';
     if (tagModel) {
-        // Each base prompt and outfit goes in word for word, so the character looks and dresses the same from picture to picture
-        body = mergeBasePrompts(body, bases.map(base => [base.prompt, wearing[base.avatar]].filter(Boolean).join(', ')));
+        // Each base prompt and outfit goes in word for word, so the character looks and dresses the same from picture to
+        // picture, and what only shows undressed when the picture shows it
+        body = mergeBasePrompts(body, bases.map(base => ({ looks: base.prompt, undressed: base.undressed, outfit: wearing[base.avatar] })));
         body = ensureTags(body, kindTags.split(',').map(tag => tag.trim()).filter(Boolean));
         // The writer still slips in words like chestnut hair, which tag models draw orange
         body = fixLookTags(body);
@@ -789,7 +831,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     } else if (bases.length && !written) {
         body = [...bases.map(base => base.prompt), body].join(' ');
     }
-    return finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating), outfits, avoid);
+    return finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating), outfits, avoid, intent);
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -990,7 +1032,7 @@ async function requestPicture(marker, message, options = {}) {
 
     const character = findCharacter(message)?.character;
     const characterName = message.name || context.name2;
-    const { prompt, negative, style, outfits } = await preparePicture(marker, message, { ...options, onStage });
+    const { prompt, negative, style, outfits, intent } = await preparePicture(marker, message, { ...options, onStage });
     const orientation = settings.autoOrientation ? chooseOrientation(marker) : '';
     const size = orientation ? getDimensions(orientation, settings.size) : null;
     const model = await pickModel(character);
@@ -1005,7 +1047,7 @@ async function requestPicture(marker, message, options = {}) {
         onStage('Drawing the picture…');
         url = await makeWithImageGeneration({ command, prompt, negative, model, size });
     }
-    return url ? { url, prompt, negative, style, model, ...(outfits ? { outfits } : {}) } : null;
+    return url ? { url, prompt, negative, style, model, ...(outfits ? { outfits } : {}), ...(intent ? { intent } : {}) } : null;
 }
 
 /**
@@ -1206,6 +1248,19 @@ function renderCards() {
                 entry.prompts[style] = String($(this).val() ?? '');
                 getContext().saveSettingsDebounced();
             });
+        // Natural-language prompts describe a person in sentences: no separate list of what shows undressed
+        const undressed = STYLE_PRESETS[style].format === 'natural' ? [] : [
+            $('<small class="pp_card_label"></small>').text('Undressed: added only when a picture shows that part'),
+            $('<textarea class="text_pole textarea_compact pp_card_undressed" rows="2"></textarea>')
+                .val(writing ? '' : entry.undressed?.[style] ?? '')
+                .attr('placeholder', 'Genitals, pubic hair, nipples, and piercings or tattoos there. Empty: the picture decides.')
+                .prop('disabled', writing)
+                .on('input', function () {
+                    entry.undressed ??= {};
+                    entry.undressed[style] = String($(this).val() ?? '');
+                    getContext().saveSettingsDebounced();
+                }),
+        ];
         const outfit = renderOutfit(avatar);
         const again = $('<div class="menu_button"></div>').text(writing ? 'Writing…' : 'Write again')
             .attr('title', 'Write the base prompt again from the card')
@@ -1229,6 +1284,7 @@ function renderCards() {
             $('<div class="pp_card_row"></div>').append(...cardLabel(avatar, character?.name ?? entry.name ?? avatar),
                 $('<small class="pp_card_type"></small>').text(STYLE_PRESETS[style].label)),
             textarea,
+            ...undressed,
             ...outfit,
             $('<div class="pp_buttons"></div>').append(again, remove),
         ));
@@ -1968,6 +2024,7 @@ async function onEditPromptClick(event) {
     const typeLabel = STYLE_PRESETS[photo?.style]?.label;
     const intro = `<h3>Picture prompt</h3><p>${typeLabel ? `Written for ${escapeHtml(typeLabel)}. ` : ''}`
         + 'Click Make again to make a new picture with this prompt, as it is or changed (spends a credit). Clear it to have a new prompt written, as ↻ does.'
+        + (photo?.intent ? `<br><small>Why it was sent: ${escapeHtml(photo.intent)}</small>` : '')
         + (photo?.negative ? `<br><small>Negative: ${escapeHtml(photo.negative)}</small>` : '')
         + '</p>';
     const result = await context.callGenericPopup(intro, context.POPUP_TYPE.INPUT, photo?.prompt ?? '', { rows: 8, wide: true, leftAlign: true, okButton: 'Make again', cancelButton: 'Cancel' });

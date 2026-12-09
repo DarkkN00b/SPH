@@ -103,6 +103,30 @@ export function splitAtMarker(text, markerKey) {
 }
 
 /**
+ * The words texted right after a photo, which often say why it was sent ("Like it? 😏"): up to their next
+ * text (its time stamp) or photo, without narration, since what they do next (*she peels the dress off*)
+ * isn't in the photo.
+ * @param {string} after The message after the photo (see splitAtMarker)
+ * @param {number} max
+ * @returns {string} '' when no words follow
+ */
+export function textSentWith(after, max) {
+    let source = String(after ?? '');
+    const next = source.search(new RegExp(MARKER.source, 'iu'));
+    if (next >= 0) {
+        source = source.slice(0, next);
+    }
+    // A time stamp right after the photo starts the text sent with it; the next one starts another
+    source = source.replace(new RegExp(`^(?:\\s*${TIME_STAMP.source})+`), '');
+    const stamp = source.search(new RegExp(TIME_STAMP.source));
+    if (stamp >= 0) {
+        source = source.slice(0, stamp);
+    }
+    const text = source.replace(/(?<![*\w])\*(?!\*)[^*\n]+\*(?!\*)/g, ' ').replace(/\s+/g, ' ').trim();
+    return /[\p{L}\p{N}]/u.test(text) ? clip(text, max) : '';
+}
+
+/**
  * Replaces each photo marker in rendered message HTML with what render returns.
  * @param {string} html Rendered message HTML
  * @param {(marker: Marker, original: string) => string} render
@@ -328,6 +352,27 @@ export function takeRatingLine(reply) {
         rest.push(line);
     }
     return { text: rest.join('\n'), rating };
+}
+
+/**
+ * Takes the "Why: …" line out of the prompt writer's reply: why the photo is sent.
+ * @param {string} reply
+ * @returns {{ text: string, intent: string }} intent: '' when there's none
+ */
+export function takeIntentLine(reply) {
+    let intent = '';
+    let found = false;
+    const rest = [];
+    for (const line of String(reply ?? '').split('\n')) {
+        const match = !found && line.replace(/[*_]{1,3}/g, '').trim().match(/^(?:why|intent(?:ion)?|purpose|reason)\s*:\s*(.*)$/i);
+        if (match) {
+            found = true;
+            intent = clip(match[1].replace(/^["'“]|["'”]$/g, ''), 300);
+            continue;
+        }
+        rest.push(line);
+    }
+    return { text: rest.join('\n'), intent };
 }
 
 /** Tags that put a phone in the picture */
@@ -747,41 +792,56 @@ export function getLookGuards(prompt) {
  * @returns {{ systemPrompt: string, prompt: string }}
  */
 export function buildBasePromptRequest({ name, text, style }) {
-    const format = STYLE_PRESETS[style]?.format ?? 'tags';
-    const tagRule = 'Write comma-separated Danbooru tags: first 1girl, 1boy or 1other, then hair colour, hair length and hairstyle, eye colour, '
-        + 'face details (freckles, mole, glasses, beard), skin, build, chest, and permanent marks (tattoos, piercings, scars) with where they are. ' + DANBOORU_WORDS;
-    const formatRule = format === 'natural'
-        ? 'Write one or two plain sentences on how they look: hair, eyes, face, skin, build, chest and permanent marks such as tattoos. No tags and no lists.'
-        : tagRule;
+    const natural = (STYLE_PRESETS[style]?.format ?? 'tags') === 'natural';
+    const formatRules = natural
+        ? ['Write one or two plain sentences on how they look: hair, eyes, face, skin, build, chest and permanent marks such as tattoos. No tags and no lists.',
+            'Reply with the base prompt only: no explanations, quality tags or artist names.']
+        : ['Reply with two lines and nothing else: no explanations, quality tags or artist names.',
+            'Base: comma-separated Danbooru tags for how they look dressed: first 1girl, 1boy or 1other, then hair colour, hair length and hairstyle, eye colour, '
+                + 'face details (freckles, mole, glasses, beard), skin, build, chest size, and permanent marks that show when dressed (tattoos, piercings, scars) with where they are. '
+                + DANBOORU_WORDS,
+            'Undressed: Danbooru tags for what only shows undressed, used only in pictures that show it: genitals and pubic hair (shaved pussy, pubic hair, large penis), '
+                + 'nipples and areolae (puffy nipples, large areolae), and piercings or tattoos there (nipple piercing, pubic tattoo). NONE when the card says nothing about them.'];
     const systemPrompt = [
         'You write the base prompt an image model uses for one character in every picture of them: only how they always look.',
-        formatRule,
+        ...formatRules,
         'They are an adult; describe them as an adult.',
         'Take it only from the character card. Leave out clothes, pose, expression, place, mood and anything else that changes from scene to scene, '
             + 'and don\'t invent traits the card doesn\'t give.',
         'If the card is a scenario or describes several people rather than one character, reply NONE.',
-        'Reply with the base prompt only: no explanations, quality tags or artist names.',
     ].join('\n');
-    return { systemPrompt, prompt: `Character card: ${name}\n\n${String(text ?? '').trim()}\n\nBase prompt:` };
+    return { systemPrompt, prompt: `Character card: ${name}\n\n${String(text ?? '').trim()}\n\n${natural ? 'Base prompt:' : 'Base:'}` };
 }
 
 /**
- * Reads the prompt model's base prompt. Gives '' when the card has no single character (NONE), and null
- * for an empty reply, a refusal or something far too long.
+ * Reads the prompt model's base prompt: the Base line, and for tag models the Undressed line. Undressed looks
+ * that slip into the Base line are moved to it, and a reply without labels counts as the Base line.
  * @param {string} reply
  * @param {string} style
- * @returns {string | null}
+ * @returns {{ base: string, undressed: string } | null} both '' when the card has no single character (NONE);
+ *   null for an empty reply, a refusal or something far too long
  */
 export function parseBasePromptReply(reply, style) {
-    const text = String(reply ?? '').trim().replace(/^```[a-z]*\s*|\s*```$/gi, '').trim().replace(/^base prompt\s*:\s*/i, '');
+    const text = String(reply ?? '').trim().replace(/^```[a-z]*\s*|\s*```$/gi, '').trim()
+        // **Base:** and **Undressed**: as plain labels
+        .replace(/^([ \t]*)[*_]{1,3}\s*(base(?: prompt)?|undressed)\s*[*_]{0,3}\s*:\s*[*_]{0,3}/gim, '$1$2: ')
+        .replace(/^base(?: prompt)?\s*:\s*/i, '');
     if (/^["'“*]*none\b/i.test(text)) {
-        return '';
+        return { base: '', undressed: '' };
     }
-    const prompt = parseWriterReply(text, style);
+    if (STYLE_PRESETS[style]?.format === 'natural') {
+        const prompt = parseWriterReply(text, style);
+        return prompt === null || prompt.length > 800 ? null : { base: prompt, undressed: '' };
+    }
+    const [basePart, undressedPart = ''] = text.split(/^\s*undressed\s*:\s*/im);
+    const prompt = parseWriterReply(basePart, style);
     if (prompt === null || prompt.length > 800) {
         return null;
     }
-    return STYLE_PRESETS[style]?.format === 'natural' ? prompt : fixLookTags(prompt);
+    const split = splitUndressedLooks(fixLookTags(prompt));
+    const written = /^["'“*]*none\b/i.test(undressedPart.trim()) ? '' : parseWriterReply(undressedPart, style) ?? '';
+    const undressed = [...new Set([...splitTags(written), ...splitTags(split.undressed)])].join(', ');
+    return { base: split.dressed, undressed: undressed.length > 400 ? '' : undressed };
 }
 
 /** Words before a name that don't name anyone on their own */
@@ -870,19 +930,58 @@ export function withoutUndressedLooks(prompt, shown = '') {
 }
 
 /**
- * Puts the base prompts of the people in a picture into its tag prompt: the count tags first, then each
- * base prompt word for word, then the writer's scene tags. When every person in the picture has a base
- * prompt, the writer's own hair colour, hair length, eye colour and chest tags are dropped where a base
- * prompt gives them, so a slip like "long hair" can't contradict the card. Looks that only show undressed
- * stay out unless the picture shows that part.
+ * Splits a tag base prompt into how they look dressed and what only shows undressed.
  * @param {string} prompt
- * @param {string[]} bases Each person's base prompt, with their outfit
+ * @returns {{ dressed: string, undressed: string }}
+ */
+export function splitUndressedLooks(prompt) {
+    const tags = splitTags(prompt);
+    return {
+        dressed: tags.filter(tag => !undressedPart(tag)).join(', '),
+        undressed: tags.filter(tag => undressedPart(tag)).join(', '),
+    };
+}
+
+/**
+ * The undressed looks a picture shows: each one when the picture shows its part (topless the chest,
+ * bottomless the rest, nude both), and those on no particular part (tan lines) when it shows either.
+ * @param {string} undressed
+ * @param {string} shown The rest of the picture's tags
+ * @returns {string[]}
+ */
+function showUndressedLooks(undressed, shown) {
+    const showsAny = SHOWS_PART.lower.test(shown) || SHOWS_PART.upper.test(shown);
+    return splitTags(undressed).filter(tag => {
+        const part = undressedPart(tag);
+        return part ? SHOWS_PART[part].test(shown) : showsAny;
+    });
+}
+
+/**
+ * @typedef {{ looks: string, undressed?: string, outfit?: string }} PictureBase
+ *   looks: the base prompt; undressed: what only shows undressed; outfit: what they wear in this picture
+ */
+
+/**
+ * Puts the base prompts of the people in a picture into its tag prompt: the count tags first, then each
+ * base prompt word for word, with the undressed looks the picture shows and the outfit, then the writer's
+ * scene tags. When every person in the picture has a base prompt, the writer's own hair colour, hair
+ * length, eye colour and chest tags are dropped where a base prompt gives them, so a slip like "long hair"
+ * can't contradict the card. Undressed looks typed into a base prompt are held back the same way.
+ * @param {string} prompt
+ * @param {(PictureBase | string)[]} bases A string is a base prompt with nothing else
  * @returns {string}
  */
 export function mergeBasePrompts(prompt, bases) {
     const tags = splitTags(prompt);
-    const shown = [...tags, ...bases.flatMap(base => splitTags(base)).filter(tag => !undressedPart(tag))].join(', ');
-    const baseTags = bases.flatMap(base => splitTags(withoutUndressedLooks(base, shown)));
+    const given = bases.map(base => (typeof base === 'string' ? { looks: base } : base));
+    // What the picture shows: the writer's tags and the outfits, not the looks that wait to be shown
+    const shown = [...tags, ...given.flatMap(base => [...splitTags(base.looks).filter(tag => !undressedPart(tag)), ...splitTags(base.outfit ?? '')])].join(', ');
+    const baseTags = given.flatMap(base => [
+        ...splitTags(withoutUndressedLooks(base.looks, shown)),
+        ...showUndressedLooks(base.undressed ?? '', shown),
+        ...splitTags(base.outfit ?? ''),
+    ]);
     if (!baseTags.length) {
         return tags.join(', ');
     }
@@ -913,17 +1012,19 @@ const TRACKER_HEADINGS = {
  *   tracker?: string,
  *   trackerWhen?: 'latest' | 'before' | 'after',
  *   recent?: string,
+ *   sentWith?: string,
  *   style: string,
  *   bases?: { name: string, prompt: string, outfit?: string }[],
  * }} options sheets: what the cards, lorebook and persona say about people and places;
  *   tracker: zTracker's scene notes; trackerWhen: the latest ones, ones from before the message the photo is in (the
  *   message goes on after the photo), or ones from after the photo (there are no earlier ones);
  *   recent: the latest messages, the last one ending where the photo is sent;
+ *   sentWith: what the message says right after the photo, which often tells why it's sent;
  *   bases: base prompts of added cards' characters in the picture, put into the prompt word for word,
  *   with the outfit from their last picture in this chat; the reply then starts with an Outfit line for each
  * @returns {{ systemPrompt: string, prompt: string }}
  */
-export function buildWriterRequest({ marker, photographer, sheets = [], tracker = '', trackerWhen = 'latest', recent = '', style, bases = [] }) {
+export function buildWriterRequest({ marker, photographer, sheets = [], tracker = '', trackerWhen = 'latest', recent = '', sentWith = '', style, bases = [] }) {
     const format = STYLE_PRESETS[style]?.format ?? 'tags';
     const formatRules = {
         tags: 'Write comma-separated Danbooru tags: the people count first (1girl, 1boy, 1girl 1boy, no humans), then for each person their hair, eyes, face, skin and body, '
@@ -948,12 +1049,18 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
     const baseNames = bases.map(base => base.name).join(' and ');
     // Tag models need a rating tag to draw nudity and sex as asked; it's added from this line (see ratePicture)
     const rated = format !== 'natural';
-    const ratingRule = !rated ? '' : 'Start your reply with a line "Rating: " and one word for how much the picture shows: '
+    // Knowing why the photo is sent keeps a goodnight selfie from turning into something else, and the other way round
+    const whyRule = `Start your reply with a line "Why: " and one short sentence on why ${photographer} sends this photo and what they want the one getting it to see `
+        + '(to show off a new dress, to prove where they are, to tease, to say good morning), from the latest messages, what they write with it and the description. '
+        + 'Make the picture for that reason: what it\'s meant to show is in frame and in focus, and the framing, pose and expression suit it. '
+        + 'A photo about something else (the view, a meal, a goodnight hello) is framed on that, and needn\'t show more of their body than that takes, whatever they wear.'
+        + (rated || bases.length ? '' : ' Then write "Prompt: " and the prompt.');
+    const ratingRule = !rated ? '' : 'After the Why line, write a line "Rating: " and one word for how much the picture shows: '
         + 'general (nothing sexual and no more skin than in public), sensitive (underwear, swimwear, cleavage or a suggestive pose), '
         + 'questionable (bare breasts or nipples, or nudity with the genitals out of view) or explicit (genitals in view, sex or cum). '
         + 'Leave rating tags (general, sensitive, nsfw, explicit) out of the prompt: they are added from this line.'
         + (bases.length ? '' : ' Then write "Prompt: " and the prompt.');
-    const outfitLines = `${rated ? 'After the Rating line, write' : 'Start your reply with'} one line per person: ${bases.map(base => `"Outfit ${base.name}: "`).join(', ')} and `
+    const outfitLines = `After the ${rated ? 'Rating' : 'Why'} line, write one line per person: ${bases.map(base => `"Outfit ${base.name}: "`).join(', ')} and `
         + (format === 'natural' ? 'a short list of' : 'the tags for')
         + ' everything they are wearing right now and how it\'s worn (black dress, dress pulled up, bra pull, high heels; nude when they wear nothing). '
         + 'Start from their outfit so far, when given, and change only what the photo description, scene notes or latest messages say changed. ';
@@ -965,7 +1072,8 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
             + 'and everything else in the picture.';
 
     const systemPrompt = [
-        'You write the prompt an image model uses to draw a photo sent in a texting roleplay. Reply with the prompt only: no explanations, quality tags, score tags or artist names.',
+        'You write the prompt an image model uses to draw a photo sent in a texting roleplay. Reply with the lines asked for below and the prompt: '
+            + 'no other explanations, quality tags, score tags or artist names.',
         formatRules,
         'Everyone is an adult; describe them as adults.',
         'How people look comes from their character sheet: keep hair colour and length, eye colour, skin, face details (freckles, beard, glasses), build and chest exactly as the sheet says, '
@@ -980,6 +1088,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         `Selfie: ${photographer} takes it of themself, at arm's length or in a mirror. Photo: taken by ${photographer}, who isn't in it unless the description says so. `
             + 'Screenshot: show only the picture inside it (such as a profile photo), with no phone, app screen or text.',
         viewRules,
+        whyRule,
         ratingRule,
         baseRule,
     ].filter(Boolean).join('\n');
@@ -1001,8 +1110,12 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
     if (recent) {
         sections.push(`Latest messages (the last one ends where the photo is sent: nothing after it is in the photo):\n${recent}`);
     }
+    if (sentWith) {
+        sections.push(`What ${photographer} writes right after sending it (not in the photo, but it can tell why they send it):\n${sentWith}`);
+    }
     sections.push(`The photo:\nKind: ${kindLabel}\nTaken by: ${photographer}\nDescription: ${marker.description}`);
-    return { systemPrompt, prompt: `${sections.join('\n\n')}\n\nPrompt:` };
+    const replyLines = ['Why: …', rated ? 'Rating: …' : '', ...bases.map(base => `Outfit ${base.name}: …`), 'Prompt: …'].filter(Boolean);
+    return { systemPrompt, prompt: `${sections.join('\n\n')}\n\nReply with these lines:\n${replyLines.join('\n')}` };
 }
 
 /**
