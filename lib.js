@@ -361,6 +361,34 @@ export function clip(text, max) {
 }
 
 /**
+ * A zTracker module's notes on a message, when they were written for the swipe shown. SillyTavern starts a
+ * new swipe with a copy of the one it came from, zTracker's notes included, so a swipe zTracker didn't run
+ * on carries notes about another text: those count as none. Notes are the swipe's own unless an earlier
+ * swipe with a different text has the very same ones.
+ * @param {any} message
+ * @param {string} id Module id
+ * @returns {Record<string, any> | null}
+ */
+export function getOwnTrackerValue(message, id) {
+    const value = message?.extra?.zTracker?.byId?.[id]?.value;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return null;
+    }
+    const swipes = Array.isArray(message.swipes) ? message.swipes : [];
+    const info = Array.isArray(message.swipe_info) ? message.swipe_info : [];
+    const current = Number(message.swipe_id) || 0;
+    const text = String(swipes[current] ?? message.mes ?? '');
+    const notes = JSON.stringify(value);
+    for (let i = 0; i < Math.min(current, info.length); i++) {
+        const earlier = info[i]?.extra?.zTracker?.byId?.[id]?.value;
+        if (earlier && String(swipes[i] ?? '') !== text && JSON.stringify(earlier) === notes) {
+            return null;
+        }
+    }
+    return value;
+}
+
+/**
  * The latest notes each zTracker module saved at or before messageId. Notes from a module that runs after
  * every reply count only within lookback messages; a module run by hand (such as a body sheet) counts from
  * any distance. Given modules, only those are read, so a module that's off or deleted is ignored.
@@ -386,9 +414,11 @@ export function findTrackerValues(chat, messageId, options = {}) {
             continue;
         }
         // zTracker 2 keeps one record per module under byId; older versions kept a single value
-        const records = data.byId && typeof data.byId === 'object' ? Object.entries(data.byId) : [['tracker', data]];
+        const byId = data.byId && typeof data.byId === 'object';
+        const records = byId ? Object.entries(data.byId) : [['tracker', data]];
         for (const [id, record] of records) {
-            const value = record?.value;
+            // Notes a swipe only copied from another one are about another text
+            const value = byId ? getOwnTrackerValue(chat[i], id) : record?.value;
             if (found.has(id) || !value || typeof value !== 'object' || Array.isArray(value)) {
                 continue;
             }
@@ -459,16 +489,17 @@ export function getTrackerModules(zTrackerSettings) {
  */
 
 /**
- * The modules that should have written notes on a character's message by themselves but haven't: zTracker
- * failed, was stopped, or never ran there. A picture made without them would follow the message before.
- * @param {{ extra?: any } | undefined} message
+ * The modules that should have written notes on a character's message by themselves but have none of their
+ * own there: zTracker failed, was stopped, never ran there, or didn't run on this swipe (whose notes were
+ * copied from another). A picture made without them would follow another moment.
+ * @param {any} message
  * @param {number} messageId
  * @param {TrackerModule[]} modules The modules whose notes pictures use
  * @returns {TrackerModule[]}
  */
 export function findMissingTrackerNotes(message, messageId, modules) {
     return modules.filter(module => module.auto && module.direction !== 'inputs' && messageId >= module.skipFirst
-        && !message?.extra?.zTracker?.byId?.[module.id]?.value);
+        && !getOwnTrackerValue(message, module.id));
 }
 
 /** Tracker fields a picture needs most: read first, and shortened rather than left out */
@@ -802,18 +833,56 @@ function countPeople(tags) {
     return total;
 }
 
+/** Looks a base prompt may hold that only show undressed, by the part of the body they're on */
+const UNDRESSED_LOOKS = {
+    lower: /\b(?:pussy|vulva|vagina|labia|clitoris|pubic hair|pubic tattoo|penis|testicles|scrotum|foreskin|anus)\b/i,
+    upper: /\b(?:nipples?|areolae?|nipple piercings?)\b/i,
+};
+
+/** Tags that show those parts */
+const SHOWS_PART = {
+    lower: new RegExp(`\\b(?:nude|naked)\\b(?!\\s+(?:${NOT_NUDE})\\b)|\\b(?:bottomless|no panties|pussy|vulva|vagina|penis|panties aside|panty pull|pants pull|clothing aside|crotchless|sex|vaginal|anal)\\b`, 'i'),
+    upper: new RegExp(`\\b(?:nude|naked)\\b(?!\\s+(?:${NOT_NUDE})\\b)|\\b(?:topless(?! male)|nipples?|areolae?|bare breasts|breasts out|exposed breasts|nipple slip|bra lift|bra pull)\\b`, 'i'),
+};
+
+/**
+ * Which part of the body a base prompt's tag describes when it only shows undressed.
+ * @param {string} tag
+ * @returns {'lower' | 'upper' | ''}
+ */
+function undressedPart(tag) {
+    return UNDRESSED_LOOKS.lower.test(tag) ? 'lower' : UNDRESSED_LOOKS.upper.test(tag) ? 'upper' : '';
+}
+
+/**
+ * A tag base prompt without the looks that only show undressed (genitals, nipples, pubic hair), unless
+ * `shown`, the rest of the picture's tags, shows that part. A card's "shaved pussy" would otherwise
+ * undress every picture of them, and earn it an explicit rating.
+ * @param {string} prompt
+ * @param {string} [shown]
+ * @returns {string}
+ */
+export function withoutUndressedLooks(prompt, shown = '') {
+    return splitTags(prompt).filter(tag => {
+        const part = undressedPart(tag);
+        return !part || SHOWS_PART[part].test(shown);
+    }).join(', ');
+}
+
 /**
  * Puts the base prompts of the people in a picture into its tag prompt: the count tags first, then each
  * base prompt word for word, then the writer's scene tags. When every person in the picture has a base
  * prompt, the writer's own hair colour, hair length, eye colour and chest tags are dropped where a base
- * prompt gives them, so a slip like "long hair" can't contradict the card.
+ * prompt gives them, so a slip like "long hair" can't contradict the card. Looks that only show undressed
+ * stay out unless the picture shows that part.
  * @param {string} prompt
- * @param {string[]} bases
+ * @param {string[]} bases Each person's base prompt, with their outfit
  * @returns {string}
  */
 export function mergeBasePrompts(prompt, bases) {
     const tags = splitTags(prompt);
-    const baseTags = bases.flatMap(base => splitTags(base));
+    const shown = [...tags, ...bases.flatMap(base => splitTags(base)).filter(tag => !undressedPart(tag))].join(', ');
+    const baseTags = bases.flatMap(base => splitTags(withoutUndressedLooks(base, shown)));
     if (!baseTags.length) {
         return tags.join(', ');
     }
@@ -921,7 +990,9 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         sections.push(`Character sheets:\n\n${sheets.map(sheet => `## ${sheet.name}\n${String(sheet.text).trim()}`).join('\n\n')}`);
     }
     if (bases.length) {
-        const describe = base => `## ${base.name}\n${base.prompt}${base.outfit ? `\nOutfit so far: ${base.outfit}` : ''}`;
+        // Looks that only show undressed would read as nudity, so the writer doesn't see them
+        const looks = base => (format === 'natural' ? base.prompt : withoutUndressedLooks(base.prompt));
+        const describe = base => `## ${base.name}\n${looks(base)}${base.outfit ? `\nOutfit so far: ${base.outfit}` : ''}`;
         sections.push(`Base prompts:\n\n${bases.map(describe).join('\n\n')}`);
     }
     if (tracker) {

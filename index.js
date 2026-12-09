@@ -32,6 +32,7 @@ import {
     getDimensions,
     getLookGuards,
     getNameVariants,
+    getOwnTrackerValue,
     getStyleTags,
     getTrackerModules,
     getTrackerNames,
@@ -1317,7 +1318,7 @@ function renderTrackerModules() {
         renderTrackerModules();
     });
     box.append(
-        $('<label for="pp_photo_module">').append($('<small>').text('Run before each picture, if the message has no notes from it yet (a photo module with Auto off in zTracker):')),
+        $('<label for="pp_photo_module">').append($('<small>').text('Run before each picture, when the message has no notes of its own from it (a module with Auto off in zTracker, so it runs only for pictures):')),
         select,
     );
     box.show();
@@ -1653,30 +1654,43 @@ async function waitForTracker(messageId, chatId, { justArrived = false, onStage 
 }
 
 /**
- * Runs the zTracker module chosen under "Run before each picture" on a message that has no notes from it
- * yet, through zTracker's /ztracker-generate command. A module kept off zTracker's after-each-reply run
- * then costs a call only for messages with pictures.
+ * The zTracker modules to run on a message before its pictures, in zTracker's order so each can read the
+ * ones before it: the module chosen under "Run before each picture", and those that run by themselves
+ * after replies but have no notes of their own there (zTracker failed, was stopped, didn't run there, or
+ * the swipe only carries another swipe's notes).
+ * @param {number} messageId
+ * @returns {{ modules: import('./lib.js').TrackerModule[], problem: string }} problem: why none can run
+ */
+function findModulesToRun(messageId) {
+    const settings = getSettings();
+    if (!settings.useTracker || !isTrackerOn()) {
+        return { modules: [], problem: '' };
+    }
+    const all = getTrackerModules(getContext().extensionSettings.zTracker) ?? [];
+    const message = getContext().chat[messageId];
+    if (settings.photoModule && !all.some(module => module.id === settings.photoModule)) {
+        return {
+            modules: [],
+            problem: `The zTracker module "${settings.photoModule}" set to run before each picture is off or deleted in zTracker. Switch it on, or set Run before each picture to None.`,
+        };
+    }
+    const missing = new Set(findMissingTrackerNotes(message, messageId, getPictureModules()).map(module => module.id));
+    const modules = all.filter(module => missing.has(module.id) || (module.id === settings.photoModule && !getOwnTrackerValue(message, module.id)));
+    return { modules, problem: '' };
+}
+
+/**
+ * Has zTracker write a module's notes on a message, through its /ztracker-generate command.
+ * @param {import('./lib.js').TrackerModule} module
  * @param {number} messageId
  * @param {string} chatId
  * @param {(stage: string) => void} onStage
- * @returns {Promise<string | null>} null when its notes are there (or none is chosen); '' when the chat changed;
- *   otherwise why it didn't run
+ * @returns {Promise<string | null>} null when it wrote them; '' when the chat changed; otherwise why not
  */
-async function runPhotoModule(messageId, chatId, onStage) {
-    const settings = getSettings();
+async function runTrackerModule(module, messageId, chatId, onStage) {
     const context = getContext();
-    const id = settings.photoModule;
-    if (!settings.useTracker || !id || !isTrackerOn()) {
-        return null;
-    }
-    const module = getTrackerModules(context.extensionSettings.zTracker)?.find(x => x.id === id);
-    if (!module) {
-        return `The zTracker module "${id}" set to run before each picture is off or deleted in zTracker. Switch it on, or set Run before each picture to None.`;
-    }
-    const hasNotes = () => !!getContext().chat[messageId]?.extra?.zTracker?.byId?.[id]?.value;
-    if (hasNotes()) {
-        return null;
-    }
+    const id = module.id;
+    const hasNotes = () => !!getOwnTrackerValue(getContext().chat[messageId], id);
     // Module ids are made of letters, digits and dashes; anything else can't be put into a command safely
     if (!/^[\w-]+$/.test(id)) {
         return `zTracker's ${module.name} has an id ("${id}") that can't be run from Phone Photos.`;
@@ -1709,8 +1723,8 @@ async function runPhotoModule(messageId, chatId, onStage) {
 
 /**
  * Makes sure a message's zTracker notes are there before a picture's prompt is written from them: waits
- * while zTracker works, runs the photo module, then checks that every module that runs after replies wrote
- * notes on this message. Without them the picture would follow an older moment, so none is made.
+ * while zTracker works, then has it write the notes the message still lacks (see findModulesToRun).
+ * Without them the picture would follow another moment, so if that fails none is made.
  * @param {number} messageId
  * @param {string} chatId
  * @param {{ justArrived?: boolean, onStage?: (stage: string) => void }} [options]
@@ -1724,15 +1738,15 @@ async function checkTracker(messageId, chatId, options = {}) {
     if (waited === 'busy') {
         return `zTracker was still writing notes for this message after ${TRACKER_WAIT.max / 60000} minutes, so no picture was made. Try again once it's done.`;
     }
-    const ran = await runPhotoModule(messageId, chatId, options.onStage ?? (() => {}));
-    if (ran !== null) {
-        return ran && `${ran.replace(/\.$/, '')}. No picture was made.`;
+    const { modules, problem } = findModulesToRun(messageId);
+    if (problem) {
+        return `${problem.replace(/\.$/, '')}. No picture was made.`;
     }
-    const missing = findMissingTrackerNotes(getContext().chat[messageId], messageId, getPictureModules());
-    if (missing.length) {
-        const names = missing.map(module => module.name).join(' and ');
-        return `zTracker has no ${names} notes on this message (it failed, was stopped, or didn't run there), so no picture was made. `
-            + 'Run zTracker on the message, then try again.';
+    for (const module of modules) {
+        const ran = await runTrackerModule(module, messageId, chatId, options.onStage ?? (() => {}));
+        if (ran !== null) {
+            return ran && `${ran.replace(/\.$/, '')}. No picture was made.`;
+        }
     }
     return null;
 }
