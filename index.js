@@ -127,10 +127,14 @@ function renderMarker(marker, photo, isPending, canGenerate) {
     if (photo?.url) {
         const url = escapeHtml(photo.url);
         const tooltip = escapeHtml(photo.prompt ? `Prompt (${STYLE_PRESETS[photo.style]?.label ?? 'unknown type'}): ${photo.prompt}` : `${label}: ${marker.description}`);
-        return `<span class="pp-photo pp-ready">`
-            + `<a href="${url}" target="_blank"><img src="${url}" alt="${description}" title="${tooltip}"></a>`
+        // While it's being made again, the old picture stays, dimmed, under a progress label
+        const overlay = isPending
+            ? `<span class="pp-overlay"><i class="fa-solid fa-camera fa-beat-fade"></i> Making it again…</span>`
+            : '';
+        return `<span class="pp-photo pp-ready${isPending ? ' pp-busy' : ''}">`
+            + `<span class="pp-frame"><img class="pp-img" src="${url}" alt="${description}" title="${tooltip}" data-pp-key="${key}">${overlay}</span>`
             + `<span class="pp-bar">${settings.showCaptions ? caption : '<span class="pp-spacer"></span>'}`
-            + (canGenerate
+            + (canGenerate && !isPending
                 ? `<button type="button" class="pp-edit" data-pp-key="${key}" title="See or change the prompt, then make the picture again (spends a credit)">✎</button>`
                 + `<button type="button" class="pp-regen" data-pp-key="${key}" title="Make this picture again with the same prompt (spends a credit)">↻</button>`
                 : '')
@@ -843,6 +847,50 @@ function onPictureButtonClick(event) {
 }
 
 /**
+ * Tapping a picture opens it in SillyTavern's image viewer, over the chat. Tap again to zoom; tap outside to close.
+ * @param {JQuery.ClickEvent} event
+ */
+function onPictureClick(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    const image = event.currentTarget;
+    if (image.closest('.custom-pp-busy')) {
+        return;
+    }
+    const context = getContext();
+    const messageId = Number(image.closest('.mes')?.getAttribute('mesid'));
+    const photo = getPhotos(context.chat[messageId])[image.getAttribute('data-pp-key') ?? ''];
+
+    const enlarged = document.createElement('img');
+    enlarged.src = image.getAttribute('src') ?? '';
+    enlarged.alt = image.getAttribute('alt') ?? '';
+    enlarged.classList.add('img_enlarged');
+    const holder = document.createElement('div');
+    holder.classList.add('img_enlarged_holder');
+    holder.append(enlarged);
+    const container = document.createElement('div');
+    container.classList.add('img_enlarged_container');
+    container.append(holder);
+    if (photo?.description) {
+        const caption = document.createElement('div');
+        caption.classList.add('pp_viewer_caption');
+        caption.textContent = `📷 ${KIND_LABELS[photo.kind] ?? 'Photo'}: ${photo.description}`;
+        caption.addEventListener('click', e => e.stopPropagation());
+        container.append(caption);
+    }
+    enlarged.addEventListener('click', (e) => {
+        enlarged.classList.toggle('zoomed');
+        e.stopPropagation();
+    });
+
+    const popup = new context.Popup(container, context.POPUP_TYPE.DISPLAY, '', { large: true, transparent: true, animation: 'fast' });
+    popup.dlg.style.width = 'unset';
+    popup.dlg.style.height = 'unset';
+    popup.dlg.addEventListener('click', () => popup.completeCancelled());
+    popup.show();
+}
+
+/**
  * ✎ on a picture: shows its prompt to change, then makes the picture again with the new prompt.
  * Clearing the box has the prompt written afresh.
  */
@@ -1153,6 +1201,7 @@ jQuery(() => {
     // Set right before each reply's prompt is put together
     context.eventSource.on(context.eventTypes.GENERATION_AFTER_COMMANDS, (type) => updateNudge(type));
     $(document).on('click', '#chat .custom-pp-generate, #chat .custom-pp-regen', onPictureButtonClick);
+    $(document).on('click', '#chat .custom-pp-img', onPictureClick);
     $(document).on('click', '#chat .custom-pp-edit', (event) => onEditPromptClick(event).catch(error => console.error(LOG_PREFIX, error)));
     addMessageButton();
     $(document).on('click', '#chat .pp_send_photo', onSendPhotoClick);
