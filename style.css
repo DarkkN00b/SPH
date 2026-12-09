@@ -164,6 +164,25 @@
     margin: 0 0 0.25em;
 }
 
+.phone-photos-settings h4 {
+    margin: 0.75em 0 0.25em;
+}
+
+.phone-photos-settings .pp_key_row {
+    display: flex;
+    gap: 0.5em;
+    align-items: center;
+}
+
+.phone-photos-settings .pp_key_row input {
+    flex: 1;
+}
+
+.phone-photos-settings .pp_error {
+    color: var(--warning, #e57373);
+    opacity: 1;
+}
+
 .phone-photos-settings .pp_buttons {
     display: flex;
     justify-content: flex-end;

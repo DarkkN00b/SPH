@@ -162,49 +162,8 @@ export function chooseStyle(characterStyle, defaultStyle) {
     return STYLE_PRESETS[defaultStyle] ? defaultStyle : 'illustrious';
 }
 
-/**
- * Reads the "other people" box: one person per line, "Name: looks".
- * @param {string} text
- * @returns {{ name: string, looks: string }[]}
- */
-export function parseCastText(text) {
-    return String(text ?? '').split('\n')
-        .map(line => line.trim())
-        .filter(Boolean)
-        .map(line => {
-            const colon = line.indexOf(':');
-            return colon > 0 ? { name: line.slice(0, colon).trim(), looks: line.slice(colon + 1).trim() } : null;
-        })
-        .filter(person => person && person.name && person.looks);
-}
-
-/**
- * @param {{ name: string, looks: string }[]} cast
- * @returns {string}
- */
-export function formatCastText(cast) {
-    return (Array.isArray(cast) ? cast : []).map(person => `${person.name}: ${person.looks}`).join('\n');
-}
-
-/**
- * The people whose looks a picture needs: the photographer for selfies or when named, and anyone else
- * from the cast whose name is in the description.
- * @param {Pick<Marker, 'kind' | 'description'>} marker
- * @param {{ characterName: string, looks: string, cast: { name: string, looks: string }[] }} people
- * @returns {{ name: string, looks: string }[]}
- */
-export function getPeopleInPicture(marker, { characterName, looks, cast }) {
-    const people = [];
-    if (looks && isAboutCharacter(marker, characterName)) {
-        people.push({ name: characterName, looks });
-    }
-    for (const person of cast ?? []) {
-        if (person.name !== characterName && mentionsName(marker.description, person.name)) {
-            people.push(person);
-        }
-    }
-    return people;
-}
+/** Added to every picture's negative prompt, whatever the card or scene says */
+export const SAFETY_NEGATIVE = 'child, loli, shota, aged down';
 
 /**
  * Splits a tag prompt into tags.
@@ -217,8 +176,6 @@ function splitTags(text) {
 
 /**
  * Starts a tag prompt with the required tags, in their order, followed by the prompt's other tags.
- * Saved looks then always make it in, and always in the same place, even if the chat model
- * reworded, dropped or reordered some.
  * @param {string} prompt Comma-separated tags (a closing sentence is fine)
  * @param {string[]} required
  * @returns {string}
@@ -237,47 +194,205 @@ export function ensureTags(prompt, required) {
 }
 
 /**
- * The avoid tags that the prompt doesn't ask for. A character's avoid list can clash with someone else
- * in the same picture (her "black hair" against his), and the prompt should win.
- * @param {string} avoid Comma-separated tags
- * @param {string} prompt
+ * Shortens text to a length, marking the cut.
+ * @param {unknown} text
+ * @param {number} max
  * @returns {string}
  */
-export function dropConflictingTags(avoid, prompt) {
-    return splitTags(avoid).filter(tag => !mentionsName(prompt, tag)).join(', ');
+export function clip(text, max) {
+    const value = String(text ?? '').replace(/[ \t]+/g, ' ').trim();
+    return value.length > max ? `${value.slice(0, Math.max(0, max - 1)).trimEnd()}…` : value;
 }
 
 /**
- * Builds the request that asks the chat model to turn a photo description into an image prompt.
- * @param {{ marker: Pick<Marker, 'kind' | 'description'>, photographer: string, cast: { name: string, looks: string }[], style: string }} options
+ * The scene notes zTracker saved on the latest message at or before messageId, one entry per tracker module.
+ * @param {{ extra?: any }[]} chat
+ * @param {number} messageId
+ * @param {number} [lookback] How many messages back to look for notes
+ * @returns {{ messageId: number, values: { id: string, value: Record<string, any> }[] } | null}
+ */
+export function findTrackerValues(chat, messageId, lookback = 20) {
+    const start = Math.min(Number(messageId), chat.length - 1);
+    for (let i = start; i >= 0 && i > start - lookback; i--) {
+        const data = chat[i]?.extra?.zTracker;
+        if (!data || typeof data !== 'object') {
+            continue;
+        }
+        // zTracker 2 keeps one record per module under byId; older versions kept a single value
+        const records = data.byId && typeof data.byId === 'object' ? Object.entries(data.byId) : [['tracker', data]];
+        const values = records
+            .map(([id, record]) => ({ id, value: record?.value }))
+            .filter(entry => entry.value && typeof entry.value === 'object' && !Array.isArray(entry.value));
+        if (values.length) {
+            return { messageId: i, values };
+        }
+    }
+    return null;
+}
+
+/** Tracker fields a picture needs most: read first, and shortened rather than left out */
+const VISUAL_KEYS = /time|date|place|location|setting|weather|present|character|people|cloth|outfit|wear|appearance|look|hair|stage|position|pose|object/i;
+
+/**
+ * @param {unknown} value
+ * @param {number} maxField
+ * @returns {string}
+ */
+function formatTrackerField(value, maxField) {
+    if (Array.isArray(value)) {
+        if (value.every(item => !item || typeof item !== 'object')) {
+            return clip(value.filter(item => item !== null && item !== '').join(', '), maxField);
+        }
+        return value.map((item) => {
+            if (!item || typeof item !== 'object') {
+                return `\n  - ${clip(item, maxField)}`;
+            }
+            const fields = Object.entries(item)
+                .filter(([, v]) => v !== '' && v !== null && v !== undefined)
+                .map(([k, v]) => `${k}: ${clip(typeof v === 'object' ? JSON.stringify(v) : v, maxField)}`);
+            return `\n  - ${fields.join('; ')}`;
+        }).join('');
+    }
+    if (value && typeof value === 'object') {
+        return clip(Object.entries(value).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : v}`).join('; '), maxField);
+    }
+    return clip(value, maxField);
+}
+
+/**
+ * Turns a tracker module's value into short "field: value" lines, visual fields first.
+ * @param {Record<string, any>} value
+ * @param {{ maxLength?: number, maxField?: number }} [limits]
+ * @returns {string}
+ */
+export function formatTracker(value, { maxLength = 6000, maxField = 400 } = {}) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+        return '';
+    }
+    const entries = Object.entries(value).filter(([, v]) => v !== '' && v !== null && v !== undefined && !(Array.isArray(v) && !v.length));
+    const visual = entries.filter(([key]) => VISUAL_KEYS.test(key));
+    const other = entries.filter(([key]) => !VISUAL_KEYS.test(key));
+    const lines = [];
+    let length = 0;
+    for (const [key, field] of [...visual, ...other]) {
+        let line = `${key}: ${formatTrackerField(field, maxField)}`;
+        const room = maxLength - length;
+        if (line.length > room) {
+            if (!VISUAL_KEYS.test(key) || room < 80) {
+                continue;
+            }
+            line = clip(line, room);
+        }
+        lines.push(line);
+        length += line.length + 1;
+    }
+    return lines.join('\n');
+}
+
+/**
+ * The names a tracker lists as present or as characters.
+ * @param {{ value: Record<string, any> }[]} values
+ * @returns {string[]}
+ */
+export function getTrackerNames(values) {
+    const names = new Set();
+    for (const { value } of values ?? []) {
+        for (const [key, field] of Object.entries(value ?? {})) {
+            if (!Array.isArray(field) || !/present|character|people/i.test(key)) {
+                continue;
+            }
+            for (const item of field) {
+                const name = typeof item === 'string' ? item : item?.name;
+                if (typeof name === 'string' && name.trim()) {
+                    names.add(name.trim());
+                }
+            }
+        }
+    }
+    return [...names];
+}
+
+/**
+ * @typedef {{ keys?: string[], key?: string[], comment?: string, content?: string, disable?: boolean, enabled?: boolean }} LoreEntry
+ */
+
+/**
+ * The lorebook entries that a picture's description or the people in the scene trigger: an entry counts
+ * when one of its keys is named in the description, or names someone present.
+ * @param {LoreEntry[]} entries
+ * @param {{ description: string, names?: string[], max?: number }} options
+ * @returns {{ title: string, content: string }[]}
+ */
+export function findLoreEntries(entries, { description, names = [], max = 5 }) {
+    const found = [];
+    for (const entry of entries ?? []) {
+        if (!entry || entry.disable || entry.enabled === false || !String(entry.content ?? '').trim()) {
+            continue;
+        }
+        const keys = (Array.isArray(entry.keys) ? entry.keys : (Array.isArray(entry.key) ? entry.key : []))
+            .map(key => String(key).trim())
+            .filter(key => key.length > 1 && !key.startsWith('/'));
+        const hit = keys.some(key => mentionsName(description, key) || names.some(name => mentionsName(name, key) || mentionsName(key, name)));
+        if (hit) {
+            found.push({ title: String(entry.comment || keys[0] || 'Lorebook'), content: String(entry.content).trim() });
+        }
+        if (found.length >= max) {
+            break;
+        }
+    }
+    return found;
+}
+
+/**
+ * Builds the request that asks the chat model to write a picture's prompt, from what the cards and the
+ * scene say about it.
+ * @param {{
+ *   marker: Pick<Marker, 'kind' | 'description'>,
+ *   photographer: string,
+ *   sheets?: { name: string, text: string }[],
+ *   tracker?: string,
+ *   recent?: string,
+ *   style: string,
+ * }} options sheets: what the cards, lorebook and persona say about people and places;
+ *   tracker: zTracker's latest scene notes; recent: the latest messages
  * @returns {{ systemPrompt: string, prompt: string }}
  */
-export function buildWriterRequest({ marker, photographer, cast, style }) {
+export function buildWriterRequest({ marker, photographer, sheets = [], tracker = '', recent = '', style }) {
     const format = STYLE_PRESETS[style]?.format ?? 'tags';
     const formatRules = {
-        tags: 'Write comma-separated Danbooru tags. Start with the people count (1girl, 1boy, 1girl 1boy, 2girls, no humans), '
-            + 'then each person\'s looks, clothes, pose and expression, then the setting, lighting and framing (selfie, upper body, full body, from above, from side).',
-        hybrid: 'Write comma-separated Danbooru tags: the people count first (1girl, 1boy, no humans), then looks, clothes, pose, setting and framing. '
+        tags: 'Write comma-separated Danbooru tags: the people count first (1girl, 1boy, 1girl 1boy, no humans), then for each person their hair, eyes, face, skin and body, '
+            + 'then clothes, pose and expression, then the place, lighting and framing (selfie, mirror selfie, upper body, full body, from above, pov).',
+        hybrid: 'Write comma-separated Danbooru tags: the people count first (1girl, 1boy, no humans), then each person\'s hair, eyes, face, skin and body, clothes, pose, place and framing. '
             + 'End with one short plain sentence describing the scene.',
-        natural: 'Write 2 to 4 plain sentences describing a realistic smartphone photo: who is in it and how they look '
-            + '(turn the cast\'s tag-style looks into natural description), clothes, pose, expression, setting, lighting and camera angle. No tags and no lists.',
+        natural: 'Write 2 to 4 plain sentences describing a realistic smartphone photo: who is in it and how they look, their clothes, pose and expression, '
+            + 'the place, lighting and camera angle. No tags and no lists.',
     }[format];
 
     const systemPrompt = [
-        'You write prompts for an image model from a photo described in a texting roleplay. Reply with the prompt only, with no explanations, quality tags, score tags or artist names.',
+        'You write the prompt an image model uses to draw a photo sent in a texting roleplay. Reply with the prompt only: no explanations, quality tags, score tags or artist names.',
         formatRules,
-        'Everyone is an adult.',
-        'For each person in the photo who is in the cast list, use their looks exactly as given, without dropping or changing any of them. '
-            + 'For anyone else, give their gender, adult age, hair and other visible traits from the description.',
-        `Selfie: ${photographer} takes it of themself, holding the phone at arm's length or in a mirror. `
-            + `Photo: taken by ${photographer}, who is not in it unless the description says so. `
-            + 'Screenshot: show only the photo or picture inside it (such as a profile picture); no phone, no app screen, no text.',
+        'Everyone is an adult; describe them as adults.',
+        'How people look comes from their character sheet: keep hair colour and length, eye colour, skin, face details (freckles, beard, glasses), build and chest exactly as the sheet says, '
+            + 'the same in every photo. Don\'t invent body traits the sheet and the scene don\'t give.',
+        'Clothes, place, time of day, lighting, pose and what\'s happening come from the photo description first, then the scene notes and latest messages.',
+        'Only what a camera sees: no sounds, smells, thoughts, feelings or backstory.',
+        `Selfie: ${photographer} takes it of themself, at arm's length or in a mirror. Photo: taken by ${photographer}, who isn't in it unless the description says so. `
+            + 'Screenshot: show only the picture inside it (such as a profile photo), with no phone, app screen or text.',
     ].join('\n');
 
-    const castLines = (cast ?? []).map(person => `- ${person.name}: ${person.looks}`).join('\n');
     const kindLabel = marker.kind[0].toUpperCase() + marker.kind.slice(1);
-    const prompt = `Cast:\n${castLines || '(none)'}\n\nPhotographer: ${photographer}\nKind: ${kindLabel}\nDescription: ${marker.description}\n\nPrompt:`;
-    return { systemPrompt, prompt };
+    const sections = [];
+    if (sheets.length) {
+        sections.push(`Character sheets:\n\n${sheets.map(sheet => `## ${sheet.name}\n${String(sheet.text).trim()}`).join('\n\n')}`);
+    }
+    if (tracker) {
+        sections.push(`Scene notes (latest):\n${tracker}`);
+    }
+    if (recent) {
+        sections.push(`Latest messages:\n${recent}`);
+    }
+    sections.push(`The photo:\nKind: ${kindLabel}\nTaken by: ${photographer}\nDescription: ${marker.description}`);
+    return { systemPrompt, prompt: `${sections.join('\n\n')}\n\nPrompt:` };
 }
 
 /**
@@ -304,18 +419,17 @@ export function parseWriterReply(reply, style) {
 }
 
 /**
- * The prompt used when the chat model doesn't write one: looks, the kind's tags and the description.
+ * The prompt used when the chat model doesn't write one: the kind's tags and the description.
  * @param {Pick<Marker, 'kind' | 'description'>} marker
- * @param {{ people: { name: string, looks: string }[], kindTags?: string, style: string }} options
+ * @param {{ kindTags?: string, style: string }} options
  * @returns {string}
  */
-export function buildFallbackPrompt(marker, { people, kindTags = '', style }) {
+export function buildFallbackPrompt(marker, { kindTags = '', style }) {
     const format = STYLE_PRESETS[style]?.format ?? 'tags';
     if (format === 'natural') {
-        const looks = people.map(person => `${person.name}: ${person.looks}.`).join(' ');
-        return [`A smartphone photo. ${marker.description}.`, looks].filter(Boolean).join(' ').replace(/\.\./g, '.');
+        return `A smartphone photo. ${marker.description.replace(/\.*$/, '')}.`;
     }
-    return [...people.map(person => person.looks), kindTags, marker.description]
+    return [kindTags, marker.description]
         .map(part => String(part).trim().replace(/^,+|,+$/g, '').trim())
         .filter(Boolean)
         .join(', ');
@@ -479,71 +593,39 @@ export function isAboutCharacter(marker, characterName) {
     return marker.kind === 'selfie' || mentionsName(marker.description, characterName);
 }
 
-/** The order looks are written in, so every picture of a person gets the same tags in the same place */
-export const LOOKS_ORDER = 'people count (1girl or 1boy), adult woman or adult man (mature female or mature male if over 40), '
-    + 'hair colour, hair length, hair style, eye colour, skin tone, face details (freckles, mole, glasses, beard, stubble), '
-    + 'build and height, then for women breast size (small breasts, medium breasts, large breasts or huge breasts) and hips, '
-    + 'for men physique (slim, toned, muscular, broad shoulders), then tattoos, piercings and scars';
+/** kyrune.red: the same account and API as kyrune.com, without kyrune.com's content filter */
+export const KYRUNE_ORIGIN = 'https://kyrune.red';
 
 /**
- * Builds the request that asks the chat model to write looks for a character and the people around them,
- * from the card's text.
- * @param {{ name: string, description?: string, personality?: string, scenario?: string, lore?: string }} card
- * @returns {{ systemPrompt: string, prompt: string }}
+ * Works out a picture's file format from its first bytes, falling back to what the source reported.
+ * @param {string} base64 Picture data in base64
+ * @param {string} [fallback] Format reported by the source
+ * @returns {string} File extension
  */
-export function buildLooksRequest({ name, description = '', personality = '', scenario = '', lore = '' }) {
-    const systemPrompt = [
-        'You turn a roleplay character card into Danbooru tags that an image model uses to draw the same people every time.',
-        'Everyone is an adult. Use only what the text says or clearly implies (age, nationality, job, build); where the text says nothing, choose one plain, specific trait rather than leaving it out.',
-        `Write looks in this order: ${LOOKS_ORDER}.`,
-        'Looks are permanent features only: no clothes, accessories that come off, expressions, poses, places or quality tags.',
-        'Reply in exactly this format and nothing else:',
-        'Looks: <tags for the main character>',
-        'Avoid: <tags the image model must not draw for the main character: anything that makes them look younger, and traits opposite to their looks>',
-        'Other people:',
-        '<Name>: <tags>  (one line for each other recurring person the text describes; write "none" if there are none)',
-    ].join('\n');
-
-    const sections = [
-        ['Main character', name],
-        ['Description', description],
-        ['Personality', personality],
-        ['Scenario', scenario],
-        ['Lorebook', lore],
-    ].filter(([, text]) => String(text ?? '').trim())
-        .map(([title, text]) => `${title}:\n${String(text).trim()}`);
-    return { systemPrompt, prompt: `${sections.join('\n\n')}\n\nTags:` };
+export function getImageFormat(base64, fallback) {
+    if (base64.startsWith('iVBORw0KGgo')) return 'png';
+    if (base64.startsWith('/9j/')) return 'jpg';
+    if (base64.startsWith('UklGR')) return 'webp';
+    const reported = String(fallback || '').toLowerCase().replace('jpeg', 'jpg');
+    return ['png', 'jpg', 'webp'].includes(reported) ? reported : 'png';
 }
 
 /**
- * Reads the chat model's looks. Gives null if it didn't write any for the main character.
- * @param {string} reply
- * @returns {{ looks: string, avoid: string, cast: { name: string, looks: string }[] } | null}
+ * A readable message from a Kyrune error response (RFC 9457 problem or { error, message }).
+ * @param {string} text Response body
+ * @param {number} status HTTP status
+ * @param {string} [statusText]
+ * @returns {string}
  */
-export function parseLooksReply(reply) {
-    const lines = String(reply ?? '').replace(/```[a-z]*/gi, '').split('\n')
-        .map(line => line.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').replace(/\*\*/g, '').trim())
-        .filter(Boolean);
-    let looks = '';
-    let avoid = '';
-    const cast = [];
-    let inCast = false;
-    for (const line of lines) {
-        const match = line.match(/^([^:]{1,60}):\s*(.*)$/);
-        if (!match) {
-            continue;
-        }
-        const label = match[1].trim();
-        const value = match[2].trim().replace(/[.;]+$/, '');
-        if (!inCast && /^looks$/i.test(label)) {
-            looks = value;
-        } else if (!inCast && /^avoid$/i.test(label)) {
-            avoid = value;
-        } else if (/^other people$/i.test(label)) {
-            inCast = true;
-        } else if (inCast && value && !/^none$/i.test(value)) {
-            cast.push({ name: label, looks: value });
-        }
+export function readKyruneError(text, status, statusText = '') {
+    let data = null;
+    try {
+        data = JSON.parse(text);
+    } catch {
+        // Not JSON; use the text
     }
-    return looks ? { looks, avoid, cast } : null;
+    const message = data?.detail || data?.message || data?.title || data?.error || String(text ?? '').slice(0, 300) || statusText || `HTTP ${status}`;
+    const details = [data?.code, data?.permission].filter(Boolean).join(': ');
+    const hint = status === 401 ? ' Check the Kyrune key in Phone Photos settings.' : '';
+    return `Kyrune: ${message}${details ? ` (${details})` : ''}.${hint}`.replace(/\.\./g, '.');
 }

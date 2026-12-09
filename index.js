@@ -1,40 +1,42 @@
-// Phone Photos: turns [📷 Photo: …] and [📷 Selfie: …] markers in character messages into real pictures,
-// made with whatever source is selected in SillyTavern's Image Generation extension.
+// Phone Photos: turns [📷 Photo: …], [📷 Selfie: …] and [📷 Screenshot: …] markers in character messages into
+// real pictures. The prompt is written from the character cards and the scene; the picture is made with Kyrune
+// (built in) or with whatever source is selected in SillyTavern's Image Generation extension.
 import {
     FREQUENCIES,
     KINDS,
-    LOOKS_ORDER,
     PROMPT_STYLES,
+    SAFETY_NEGATIVE,
     STYLE_PRESETS,
     addQualityTags,
     appendPhotoToMessage,
     buildFallbackPrompt,
-    buildLooksRequest,
     buildNudge,
     buildWriterRequest,
     chooseModel,
     chooseOrientation,
     chooseStyle,
-    dropConflictingTags,
+    clip,
     ensureTags,
     escapeHtml,
-    formatCastText,
+    findLoreEntries,
+    findTrackerValues,
+    formatTracker,
     getDimensions,
-    getPeopleInPicture,
+    getTrackerNames,
     hasRecentPhoto,
-    isAboutCharacter,
-    parseCastText,
+    mentionsName,
     parseDescriptionReply,
-    parseLooksReply,
     parseMarkers,
     parseWriterReply,
     replaceMarkersInHtml,
 } from './lib.js';
+import { generateKyruneImage, listKyruneModels } from './kyrune.js';
 
 const MODULE = 'phone_photos';
 const LOG_PREFIX = '[Phone Photos]';
 const TOAST_TITLE = 'Phone Photos';
 const KIND_LABELS = { photo: 'Photo', selfie: 'Selfie', screenshot: 'Screenshot' };
+const SOURCES = { imagegen: 'Image Generation (its current source)', kyrune: 'Kyrune' };
 
 const DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
@@ -47,7 +49,11 @@ const DEFAULT_SETTINGS = Object.freeze({
     autoOrientation: true,
     /** Sides of the picture in pixels; portrait is short × long, landscape long × short */
     size: Object.freeze({ long: 1216, short: 832 }),
-    /** Model ID for pictures; empty uses the model selected in Image Generation */
+    /** Where pictures are made: 'kyrune', or 'imagegen' for Image Generation's current source */
+    source: 'imagegen',
+    /** Kyrune API key, used only when source is 'kyrune' */
+    kyruneKey: '',
+    /** Model ID for pictures; empty uses Image Generation's model, or Kyrune's default */
     model: '',
     /** Per-character model IDs, keyed by avatar file name; empty or missing uses `model` */
     characterModels: Object.freeze({}),
@@ -55,8 +61,12 @@ const DEFAULT_SETTINGS = Object.freeze({
     promptStyle: 'illustrious',
     /** Per-character model types, keyed by avatar file name; empty or missing uses `promptStyle` */
     characterStyles: Object.freeze({}),
-    /** Have the chat model turn each description into a prompt for the model type */
+    /** Have a chat model write each picture's prompt from the cards and the scene */
     promptWriter: true,
+    /** Connection profile that writes prompts and photo descriptions; empty uses the chat's connection */
+    promptProfile: '',
+    /** Give the prompt writer zTracker's scene notes, when the chat has them */
+    useTracker: true,
     /** Use the model type's quality tags and negative instead of Image Generation's common ones */
     styleQuality: true,
     /** Tags for every picture, after the quality tags, such as "semi-realistic" */
@@ -65,6 +75,67 @@ const DEFAULT_SETTINGS = Object.freeze({
 
 /** Old default screenshot tags, which made the model draw a phone screen instead of the photo in it */
 const OLD_SCREENSHOT_TAGS = 'phone screenshot, user interface';
+/** How much of each source the prompt writer gets */
+const LIMITS = { card: 3000, lore: 1000, persona: 1500, message: 700, recentMessages: 6 };
+
+/** Warnings already shown this session, so each shows once */
+const warned = new Set();
+
+function getContext() {
+    return SillyTavern.getContext();
+}
+
+/**
+ * @param {string} id
+ * @param {string} text
+ */
+function warnOnce(id, text) {
+    if (!warned.has(id)) {
+        warned.add(id);
+        toastr.warning(text, TOAST_TITLE);
+    }
+}
+
+function getSettings() {
+    const { extensionSettings } = getContext();
+    if (!extensionSettings[MODULE] || typeof extensionSettings[MODULE] !== 'object') {
+        extensionSettings[MODULE] = structuredClone(DEFAULT_SETTINGS);
+    }
+    const settings = extensionSettings[MODULE];
+    // Before Kyrune was built in, it was a source in Image Generation; keep using it and its model
+    if (settings.source === undefined && extensionSettings.sd?.source === 'kyrune') {
+        settings.source = 'kyrune';
+        settings.model ||= String(extensionSettings.sd.model ?? '');
+    }
+    for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
+        if (settings[key] === undefined) {
+            settings[key] = structuredClone(value);
+        } else if (value && typeof value === 'object') {
+            for (const [innerKey, innerValue] of Object.entries(value)) {
+                settings[key][innerKey] ??= innerValue;
+            }
+        }
+    }
+    if (!SOURCES[settings.source]) {
+        settings.source = 'imagegen';
+    }
+    if (settings.tags.screenshot === OLD_SCREENSHOT_TAGS) {
+        settings.tags.screenshot = '';
+    }
+    return settings;
+}
+
+/**
+ * @param {any} message Chat message
+ * @returns {Record<string, Picture & { kind: string, description: string, created: number }>}
+ */
+function getPhotos(message) {
+    const photos = message?.extra?.phone_photos;
+    return photos && typeof photos === 'object' ? photos : {};
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Pictures being made, and what they're waiting on
 
 /**
  * A picture being made: what it's doing now, and since when.
@@ -75,6 +146,10 @@ const OLD_SCREENSHOT_TAGS = 'phone screenshot, user interface';
 const pending = new Map();
 let nextJobId = 1;
 let statusTimer = null;
+
+function getPendingKey(chatId, messageId, markerKey) {
+    return `${chatId}|${messageId}|${markerKey}`;
+}
 
 /** @param {Job} job */
 function formatStatus(job) {
@@ -117,51 +192,13 @@ function setStage(job, stage) {
     showStatus(job);
 }
 
-/** Models already warned about this session, so the warning shows once */
-const warnedModels = new Set();
-
-function getContext() {
-    return SillyTavern.getContext();
-}
-
-function getSettings() {
-    const { extensionSettings } = getContext();
-    if (!extensionSettings[MODULE] || typeof extensionSettings[MODULE] !== 'object') {
-        extensionSettings[MODULE] = structuredClone(DEFAULT_SETTINGS);
-    }
-    const settings = extensionSettings[MODULE];
-    for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
-        if (settings[key] === undefined) {
-            settings[key] = structuredClone(value);
-        } else if (value && typeof value === 'object') {
-            for (const [innerKey, innerValue] of Object.entries(value)) {
-                settings[key][innerKey] ??= innerValue;
-            }
-        }
-    }
-    if (settings.tags.screenshot === OLD_SCREENSHOT_TAGS) {
-        settings.tags.screenshot = '';
-    }
-    return settings;
-}
-
-/**
- * @param {any} message Chat message
- * @returns {Record<string, { url: string, kind: string, description: string, created: number }>}
- */
-function getPhotos(message) {
-    const photos = message?.extra?.phone_photos;
-    return photos && typeof photos === 'object' ? photos : {};
-}
-
-function getPendingKey(chatId, messageId, markerKey) {
-    return `${chatId}|${messageId}|${markerKey}`;
-}
+// ---------------------------------------------------------------------------------------------------------
+// Showing pictures in messages
 
 /**
  * HTML shown in place of one marker. Class names get a `custom-` prefix from SillyTavern's sanitizer.
  * @param {import('./lib.js').Marker} marker
- * @param {{ url: string } | undefined} photo
+ * @param {{ url: string, prompt?: string, style?: string } | undefined} photo
  * @param {Job | undefined} job Set while the picture is being made
  * @param {boolean} canGenerate
  */
@@ -291,43 +328,113 @@ function storePhoto(message, swipeId, marker, picture) {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// The chat model that writes prompts and photo descriptions
+
 /**
- * The looks and avoid list for the character who sent a picture: from their card, or else from
- * Image Generation's Character-specific prompt prefix.
- * @param {any} character
- * @returns {{ looks: string, avoid: string, cast: { name: string, looks: string }[] }}
+ * Sends a one-off request to the connection profile chosen for prompts, or else to the chat's connection.
+ * @param {string} systemPrompt
+ * @param {string} prompt
+ * @param {number} maxTokens
+ * @returns {Promise<string>}
  */
-function getLooksForPictures(character) {
-    const card = getCardLooks(character);
-    const sd = getContext().extensionSettings.sd ?? {};
-    const key = String(character?.avatar ?? '').replace(/\.[^/.]+$/, '');
-    return {
-        looks: card.looks || String(sd.character_prompts?.[key] ?? '').trim(),
-        avoid: card.avoid || String(sd.character_negative_prompts?.[key] ?? '').trim(),
-        cast: card.cast,
-    };
+async function askPromptModel(systemPrompt, prompt, maxTokens) {
+    const context = getContext();
+    const profileId = getSettings().promptProfile;
+    const service = context.ConnectionManagerRequestService;
+    if (profileId && service) {
+        const exists = (context.extensionSettings.connectionManager?.profiles ?? []).some(profile => profile.id === profileId);
+        if (exists && !context.extensionSettings.disabledExtensions?.includes('connection-manager')) {
+            const messages = [{ role: 'system', content: systemPrompt }, { role: 'user', content: prompt }];
+            // Chat completion profiles take the messages; text completion ones get them in their instruct format
+            const request = service.constructPrompt(messages, profileId);
+            const result = await service.sendRequest(profileId, request, maxTokens);
+            return typeof result === 'string' ? result : String(result?.content ?? '');
+        }
+        warnOnce('missing-profile', 'The connection profile chosen for prompts isn\'t available, so the chat\'s connection was used.');
+    }
+    return context.generateRaw({ systemPrompt, prompt, responseLength: maxTokens });
 }
 
 /**
- * Has the chat model turn a photo description into a prompt for the model type.
+ * The lorebook entries a card can use: its own book, and the lorebook linked to it.
+ * @param {any} character
+ * @returns {Promise<import('./lib.js').LoreEntry[]>}
+ */
+async function getLoreEntries(character) {
+    const entries = [...(character?.data?.character_book?.entries ?? [])];
+    const linked = character?.data?.extensions?.world;
+    if (linked) {
+        try {
+            const book = await getContext().loadWorldInfo(linked);
+            entries.push(...Object.values(book?.entries ?? {}));
+        } catch (error) {
+            console.warn(LOG_PREFIX, 'Could not read the linked lorebook', linked, error);
+        }
+    }
+    return entries;
+}
+
+/**
+ * What the prompt writer knows about a picture: how the people look (from the cards, lorebook and persona)
+ * and what's happening (zTracker's scene notes and the latest messages).
+ * @param {import('./lib.js').Marker | null} marker
+ * @param {any} message
+ */
+async function getScene(marker, message) {
+    const context = getContext();
+    const settings = getSettings();
+    const character = findCharacter(message)?.character;
+    const characterName = message.name || context.name2;
+    const userName = context.name1;
+    const messageId = context.chat.indexOf(message);
+    const substitute = (text) => context.substituteParams(String(text ?? ''));
+
+    const trackerFound = settings.useTracker ? findTrackerValues(context.chat, messageId) : null;
+    const tracker = trackerFound
+        ? trackerFound.values.map(entry => (trackerFound.values.length > 1 ? `[${entry.id}]\n` : '') + formatTracker(entry.value)).join('\n\n')
+        : '';
+    const present = trackerFound ? getTrackerNames(trackerFound.values) : [];
+
+    const sheets = [];
+    if (character?.description) {
+        sheets.push({ name: `${characterName} (sends the photo)`, text: clip(substitute(character.description), LIMITS.card) });
+    }
+    const description = marker?.description ?? '';
+    const lore = findLoreEntries(await getLoreEntries(character), { description, names: present.filter(name => name !== characterName) });
+    for (const entry of lore) {
+        sheets.push({ name: entry.title, text: clip(substitute(entry.content), LIMITS.lore) });
+    }
+    const persona = String(context.powerUserSettings?.persona_description ?? '').trim();
+    if (persona && (mentionsName(description, userName) || present.includes(userName))) {
+        sheets.push({ name: `${userName} (the user)`, text: clip(substitute(persona), LIMITS.persona) });
+    }
+
+    const recent = context.chat.slice(Math.max(0, messageId - LIMITS.recentMessages + 1), messageId + 1)
+        .filter(entry => entry && !entry.is_system)
+        .map(entry => `${entry.name}: ${clip(entry.mes, LIMITS.message)}`)
+        .join('\n\n');
+
+    return { characterName, sheets, tracker, recent };
+}
+
+/**
+ * Has the prompt model turn a photo into a prompt for the model type.
  * @returns {Promise<string>} The prompt, or '' if the model didn't write a usable one
  */
-async function writePrompt(marker, characterName, people, style) {
-    const everyone = [...(people.looks ? [{ name: characterName, looks: people.looks }] : []), ...people.cast.filter(x => x.name !== characterName)];
-    // Scenario cards can list many people; then only send those named, plus the photographer
-    const cast = everyone.length > 8
-        ? everyone.filter(x => x.name === characterName || marker.description.toLowerCase().includes(x.name.toLowerCase()))
-        : everyone;
-    const request = buildWriterRequest({ marker, photographer: characterName, cast, style });
+async function writePrompt(marker, message, style) {
+    const scene = await getScene(marker, message);
+    const request = buildWriterRequest({ marker, photographer: scene.characterName, sheets: scene.sheets, tracker: scene.tracker, recent: scene.recent, style });
     try {
-        const reply = await getContext().generateRaw({ systemPrompt: request.systemPrompt, prompt: request.prompt, responseLength: 400 });
+        const reply = await askPromptModel(request.systemPrompt, request.prompt, 800);
         const prompt = parseWriterReply(reply, style);
         if (!prompt) {
-            console.warn(LOG_PREFIX, 'The chat model wrote no usable prompt, using the description instead:', reply);
+            console.warn(LOG_PREFIX, 'The prompt model wrote no usable prompt, using the description instead:', reply);
         }
         return prompt ?? '';
     } catch (error) {
-        console.warn(LOG_PREFIX, 'The chat model could not write the prompt, using the description instead', error);
+        console.warn(LOG_PREFIX, 'The prompt model could not write the prompt, using the description instead', error);
+        warnOnce('writer-failed', `The prompt model failed (${error?.cause?.message || error?.message || error}), so the description was used as the prompt.`);
         return '';
     }
 }
@@ -342,20 +449,12 @@ async function writePrompt(marker, characterName, people, style) {
  *   onStage: told what's happening, for the status line
  */
 async function preparePicture(marker, message, { promptOverride = '', reusePrompt = false, onStage = () => {} } = {}) {
-    const context = getContext();
     const settings = getSettings();
     const character = findCharacter(message)?.character;
-    const characterName = message.name || context.name2;
-    const people = getLooksForPictures(character);
     const style = chooseStyle(settings.characterStyles[character?.avatar ?? ''] || '', settings.promptStyle);
     const preset = STYLE_PRESETS[style];
-    const inPicture = getPeopleInPicture(marker, { characterName, looks: people.looks, cast: people.cast });
-    const avoid = isAboutCharacter(marker, characterName) ? people.avoid : '';
-    const finish = (prompt) => ({
-        prompt,
-        negative: [settings.styleQuality ? preset.negative : '', dropConflictingTags(avoid, prompt)].filter(Boolean).join(', '),
-        style,
-    });
+    const negative = [settings.styleQuality ? preset.negative : '', SAFETY_NEGATIVE].filter(Boolean).join(', ');
+    const finish = (prompt) => ({ prompt, negative, style });
 
     if (promptOverride.trim()) {
         return finish(promptOverride.trim());
@@ -369,67 +468,173 @@ async function preparePicture(marker, message, { promptOverride = '', reusePromp
     let body = '';
     if (settings.promptWriter) {
         onStage('Writing the prompt…');
-        body = await writePrompt(marker, characterName, people, style);
+        body = await writePrompt(marker, message, style);
     }
     if (body && preset.format !== 'natural') {
-        // Saved looks and the kind's tags always make it in, even if the chat model reworded or dropped some
-        const required = [...inPicture.map(person => person.looks), kindTags].flatMap(text => text.split(',').map(tag => tag.trim()).filter(Boolean));
-        body = ensureTags(body, required);
+        body = ensureTags(body, kindTags.split(',').map(tag => tag.trim()).filter(Boolean));
     }
     if (!body) {
-        body = buildFallbackPrompt(marker, { people: inPicture, kindTags, style });
+        body = buildFallbackPrompt(marker, { kindTags, style });
     }
-
     return finish(addQualityTags(body, settings.styleQuality ? style : '', settings.styleTags));
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// Picture sources and models
+
+/** Kyrune's models for the saved key; null until loaded */
+let kyruneModels = null;
+let kyruneModelsKey = '';
+let kyruneModelsLoading = null;
+
 /**
- * Asks the Image Generation extension for one picture, without posting it as a message.
- * The picture is saved to the character's gallery.
- * @param {import('./lib.js').Marker} marker
- * @param {any} message
- * @param {{ promptOverride?: string, reusePrompt?: boolean, onStage?: (stage: string) => void }} [options]
- * @returns {Promise<Picture | null>} The picture, or null if none was made
+ * Loads Kyrune's model list for the saved key, once per key unless forced.
+ * @param {boolean} [force]
+ * @returns {Promise<{ value: string, text: string }[]>}
  */
-async function requestPicture(marker, message, options = {}) {
-    const context = getContext();
-    const command = context.SlashCommandParser.commands.imagine ?? context.SlashCommandParser.commands.sd;
-    if (!command) {
-        toastr.error('Turn on the Image Generation extension first.', TOAST_TITLE);
-        return null;
+async function loadKyruneModels(force = false) {
+    const key = getSettings().kyruneKey.trim();
+    if (!key) {
+        kyruneModels = null;
+        kyruneModelsKey = '';
+        setKyruneStatus('Paste your Kyrune key.');
+        return [];
     }
+    if (!force && kyruneModels && kyruneModelsKey === key) {
+        return kyruneModels;
+    }
+    kyruneModelsLoading ??= listKyruneModels(key)
+        .then((models) => {
+            kyruneModels = models;
+            kyruneModelsKey = key;
+            setKyruneStatus(`Connected: ${models.length} models.`);
+            return models;
+        })
+        .catch((error) => {
+            kyruneModels = null;
+            setKyruneStatus(error?.message || String(error), true);
+            throw error;
+        })
+        .finally(() => {
+            kyruneModelsLoading = null;
+        });
+    return kyruneModelsLoading;
+}
 
+/**
+ * @param {string} text
+ * @param {boolean} [isError]
+ */
+function setKyruneStatus(text, isError = false) {
+    $('#pp_kyrune_status').text(text).toggleClass('pp_error', isError);
+}
+
+/**
+ * Models offered by the picture source.
+ * @returns {{ value: string, text: string }[]}
+ */
+function getAvailableModels() {
+    if (getSettings().source === 'kyrune') {
+        return kyruneModels ?? [];
+    }
+    return Array.from(document.querySelectorAll('#sd_model option'))
+        .map(option => ({ value: option.getAttribute('value') ?? '', text: option.textContent?.trim() ?? '' }))
+        .filter(option => option.value);
+}
+
+/**
+ * The model for a character's pictures: theirs, else the one set for all pictures, if the source has it.
+ * @param {any} character
+ * @returns {Promise<string>} Model ID, or '' for the source's own choice
+ */
+async function pickModel(character) {
     const settings = getSettings();
-    const character = findCharacter(message)?.character;
-    const { prompt, negative, style } = await preparePicture(marker, message, options);
+    const characterModel = settings.characterModels[character?.avatar ?? ''] || '';
+    const wanted = characterModel || settings.model;
+    if (!wanted) {
+        return '';
+    }
+    if (settings.source === 'kyrune') {
+        await loadKyruneModels().catch(() => null);
+        // Without the list, let Kyrune itself say if the model is wrong
+        if (!kyruneModels) {
+            return wanted;
+        }
+    }
+    const { model, missing } = chooseModel({ characterModel, defaultModel: settings.model, available: getAvailableModels().map(x => x.value) });
+    if (missing) {
+        const sourceName = settings.source === 'kyrune' ? 'Kyrune\'s model list' : 'Image Generation\'s model list for its current source';
+        warnOnce(`model:${missing}`, `The model "${missing}" isn't in ${sourceName}, so the default model was used.`);
+    }
+    return model;
+}
 
+/**
+ * Saves a picture to the character's folder in the gallery, as Image Generation does.
+ * @param {string} image Base64 data
+ * @param {string} format File extension
+ * @param {string} characterName
+ * @returns {Promise<string>} The picture's address
+ */
+async function saveToGallery(image, format, characterName) {
+    const context = getContext();
+    const response = await fetch('/api/images/upload', {
+        method: 'POST',
+        headers: context.getRequestHeaders(),
+        body: JSON.stringify({
+            image,
+            format,
+            ch_name: characterName,
+            filename: `${characterName}_${context.humanizedDateTime()}_${Math.random().toString(36).slice(2, 6)}`.replace(/\./g, '_'),
+        }),
+    });
+    if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data?.error || `Saving the picture failed (HTTP ${response.status})`);
+    }
+    return (await response.json()).path;
+}
+
+/**
+ * Makes one picture with Kyrune and saves it to the gallery.
+ */
+async function makeWithKyrune({ prompt, negative, model, width, height, characterName, onStage }) {
+    const settings = getSettings();
+    onStage('Sending to Kyrune…');
+    const result = await generateKyruneImage({
+        key: settings.kyruneKey.trim(),
+        prompt,
+        negative,
+        model,
+        width,
+        height,
+        onStatus: status => onStage(status === 'queued' ? 'Waiting in Kyrune\'s queue…' : 'Drawing the picture…'),
+    });
+    if ('url' in result) {
+        return result.url;
+    }
+    onStage('Saving…');
+    return saveToGallery(result.image, result.format, characterName);
+}
+
+/**
+ * Makes one picture with the Image Generation extension's /imagine command, without posting it as a message.
+ */
+async function makeWithImageGeneration({ command, prompt, negative, model, size }) {
+    const context = getContext();
+    const settings = getSettings();
     // extend/edit off: use the prompt as given, without another LLM rewrite or the prompt editor
     const args = { quiet: 'true', extend: 'false', edit: 'false' };
     if (negative) {
         args.negative = negative;
     }
-
-    let orientation = '';
-    if (settings.autoOrientation) {
-        orientation = chooseOrientation(marker);
-        const { width, height } = getDimensions(orientation, settings.size);
-        args.width = String(width);
-        args.height = String(height);
+    if (size) {
+        args.width = String(size.width);
+        args.height = String(size.height);
     }
-
-    const { model, missing } = chooseModel({
-        characterModel: settings.characterModels[character?.avatar ?? ''] || '',
-        defaultModel: settings.model,
-        available: getAvailableModels().map(x => x.value),
-    });
     if (model) {
         args.model = model;
-    } else if (missing && !warnedModels.has(missing)) {
-        warnedModels.add(missing);
-        toastr.warning(`The model "${missing}" isn't in Image Generation's model list for its current source, so the model selected there was used.`, TOAST_TITLE);
     }
-
-    console.debug(LOG_PREFIX, { prompt, negative, style, model: model || '(Image Generation\'s)', size: orientation ? `${args.width}x${args.height} ${orientation}` : '(Image Generation\'s)' });
 
     // The model type's quality tags replace Image Generation's common prefix and negative for this picture only
     const sd = context.extensionSettings.sd;
@@ -438,28 +643,56 @@ async function requestPicture(marker, message, options = {}) {
         sd.prompt_prefix = '';
         sd.negative_prompt = '';
     }
-    options.onStage?.('Drawing the picture…');
-    let result;
     try {
-        result = await command.callback(args, prompt);
+        const result = await command.callback(args, prompt);
+        return typeof result === 'string' ? result : '';
     } finally {
         if (saved) {
             Object.assign(sd, saved);
         }
     }
-
-    const url = typeof result === 'string' ? result : '';
-    return url ? { url, prompt, negative, style, model: model || '' } : null;
 }
 
 /**
- * Models offered by the Image Generation extension for its current source.
- * @returns {{ value: string, text: string }[]}
+ * Makes one picture for a marker. The picture is saved to the character's gallery.
+ * @param {import('./lib.js').Marker} marker
+ * @param {any} message
+ * @param {{ promptOverride?: string, reusePrompt?: boolean, onStage?: (stage: string) => void }} [options]
+ * @returns {Promise<Picture | null>} The picture, or null if none was made
  */
-function getAvailableModels() {
-    return Array.from(document.querySelectorAll('#sd_model option'))
-        .map(option => ({ value: option.getAttribute('value') ?? '', text: option.textContent?.trim() ?? '' }))
-        .filter(option => option.value);
+async function requestPicture(marker, message, options = {}) {
+    const context = getContext();
+    const settings = getSettings();
+    const onStage = options.onStage ?? (() => {});
+    const useKyrune = settings.source === 'kyrune';
+    const command = context.SlashCommandParser.commands.imagine ?? context.SlashCommandParser.commands.sd;
+    if (useKyrune && !settings.kyruneKey.trim()) {
+        toastr.error('Paste your Kyrune key in Phone Photos settings first.', TOAST_TITLE);
+        return null;
+    }
+    if (!useKyrune && !command) {
+        toastr.error('Turn on the Image Generation extension, or choose Kyrune as the picture source.', TOAST_TITLE);
+        return null;
+    }
+
+    const character = findCharacter(message)?.character;
+    const characterName = message.name || context.name2;
+    const { prompt, negative, style } = await preparePicture(marker, message, { ...options, onStage });
+    const orientation = settings.autoOrientation ? chooseOrientation(marker) : '';
+    const size = orientation ? getDimensions(orientation, settings.size) : null;
+    const model = await pickModel(character);
+    console.debug(LOG_PREFIX, { source: settings.source, prompt, negative, style, model: model || '(default)', size: size ? `${size.width}x${size.height} ${orientation}` : '(Image Generation\'s)' });
+
+    let url = '';
+    if (useKyrune) {
+        const sd = context.extensionSettings.sd;
+        const { width, height } = size ?? { width: Number(sd?.width) || settings.size.short, height: Number(sd?.height) || settings.size.long };
+        url = await makeWithKyrune({ prompt, negative, model, width, height, characterName, onStage });
+    } else {
+        onStage('Drawing the picture…');
+        url = await makeWithImageGeneration({ command, prompt, negative, model, size });
+    }
+    return url ? { url, prompt, negative, style, model } : null;
 }
 
 /**
@@ -479,69 +712,48 @@ function findCharacter(message) {
     return null;
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// Per-character settings
+
 /**
- * The character's picture settings, saved on their card under data.extensions.phone_photos.
- * The other people are saved as text ("Name: looks" lines), so a card merge never mixes old and new lists.
+ * How often the character is reminded to send photos, saved on their card under data.extensions.phone_photos.
  * @param {any} character
- * @returns {{ looks: string, avoid: string, frequency: string, castText: string, cast: { name: string, looks: string }[] }}
+ * @returns {string}
  */
-function getCardLooks(character) {
-    const data = character?.data?.extensions?.[MODULE];
-    const frequency = FREQUENCIES.includes(data?.frequency) ? data.frequency : 'off';
-    const castText = Array.isArray(data?.cast) ? formatCastText(data.cast) : String(data?.cast ?? '').trim();
-    return {
-        looks: String(data?.looks ?? '').trim(),
-        avoid: String(data?.avoid ?? '').trim(),
-        frequency,
-        castText,
-        cast: parseCastText(castText),
-    };
+function getCardFrequency(character) {
+    const frequency = character?.data?.extensions?.[MODULE]?.frequency;
+    return FREQUENCIES.includes(frequency) ? frequency : 'off';
 }
 
-/** Looks typed into the panel but not yet saved, tied to the character they were typed for */
-let unsavedLooks = null;
-let unsavedLooksTimer = null;
+/** A reminder setting chosen in the panel but not yet saved, tied to the character it was chosen for */
+let unsavedFrequency = null;
 
-async function saveLooksNow() {
-    clearTimeout(unsavedLooksTimer);
-    const pendingLooks = unsavedLooks;
-    unsavedLooks = null;
-    if (!pendingLooks) {
+async function saveFrequencyNow() {
+    const pendingChange = unsavedFrequency;
+    unsavedFrequency = null;
+    if (!pendingChange) {
         return;
     }
     const { characters, writeExtensionField } = getContext();
-    const character = characters[pendingLooks.index];
+    const character = characters[pendingChange.index];
     // The character list can change order; only write if it is still the same character
-    if (!character || character.avatar !== pendingLooks.avatar) {
-        console.warn(LOG_PREFIX, 'Character changed before their looks were saved', pendingLooks.avatar);
+    if (!character || character.avatar !== pendingChange.avatar) {
+        console.warn(LOG_PREFIX, 'Character changed before their setting was saved', pendingChange.avatar);
         return;
     }
     const existing = character.data?.extensions?.[MODULE] ?? {};
-    await writeExtensionField(pendingLooks.index, MODULE, {
-        ...existing,
-        looks: pendingLooks.looks,
-        avoid: pendingLooks.avoid,
-        frequency: pendingLooks.frequency,
-        cast: pendingLooks.cast,
-    });
+    await writeExtensionField(pendingChange.index, MODULE, { ...existing, frequency: pendingChange.frequency });
 }
 
-function onLooksInput() {
+function onFrequencyChange() {
     const { characterId, characters } = getContext();
     const character = characters[characterId];
     if (!character) {
         return;
     }
-    unsavedLooks = {
-        index: Number(characterId),
-        avatar: character.avatar,
-        looks: String($('#pp_looks').val() ?? '').trim(),
-        avoid: String($('#pp_avoid').val() ?? '').trim(),
-        frequency: FREQUENCIES.includes(String($('#pp_frequency').val())) ? String($('#pp_frequency').val()) : 'off',
-        cast: String($('#pp_cast').val() ?? '').trim(),
-    };
-    clearTimeout(unsavedLooksTimer);
-    unsavedLooksTimer = setTimeout(() => saveLooksNow().catch(error => console.error(LOG_PREFIX, error)), 800);
+    const value = String($('#pp_frequency').val());
+    unsavedFrequency = { index: Number(characterId), avatar: character.avatar, frequency: FREQUENCIES.includes(value) ? value : 'off' };
+    saveFrequencyNow().catch(error => console.error(LOG_PREFIX, error));
 }
 
 /**
@@ -565,10 +777,15 @@ function fillModelSelect(select, firstLabel, selected) {
 let watchingSdModels = false;
 
 /**
- * Refreshes the model dropdowns, and starts following Image Generation's model list once it exists
+ * Refreshes the model dropdowns: Kyrune's list, or Image Generation's, which is followed once it exists
  * (it reloads when its source or key changes).
  */
 function refreshModelLists() {
+    if (getSettings().source === 'kyrune') {
+        loadKyruneModels().catch(() => null).finally(updateModelSelects);
+        updateModelSelects();
+        return;
+    }
     const sdModelSelect = document.getElementById('sd_model');
     if (sdModelSelect && !watchingSdModels) {
         new MutationObserver(() => updateModelSelects()).observe(sdModelSelect, { childList: true });
@@ -580,7 +797,8 @@ function refreshModelLists() {
 function updateModelSelects() {
     const settings = getSettings();
     const { characters, characterId, groupId } = getContext();
-    fillModelSelect($('#pp_model'), 'Same as Image Generation', settings.model);
+    const defaultLabel = settings.source === 'kyrune' ? 'Kyrune\'s default' : 'Same as Image Generation';
+    fillModelSelect($('#pp_model'), defaultLabel, settings.model);
 
     const character = groupId ? null : characters[characterId];
     if (character) {
@@ -588,10 +806,10 @@ function updateModelSelects() {
     }
 }
 
-/** Shows the open character's looks and model, or hides that part in group chats and with no character. */
+/** Shows the open character's settings, or hides that part in group chats and with no character. */
 async function updateCharacterBlock() {
-    // Save what was typed for the previous character before showing the next one
-    await saveLooksNow();
+    // Save what was chosen for the previous character before showing the next one
+    await saveFrequencyNow();
 
     const { characters, characterId, groupId } = getContext();
     const character = groupId ? null : characters[characterId];
@@ -600,101 +818,14 @@ async function updateCharacterBlock() {
         return;
     }
 
-    const { looks, avoid, frequency, castText } = getCardLooks(character);
     $('#pp_character_title').text(`${character.name}'s pictures`);
-    $('#pp_looks').val(looks);
-    $('#pp_avoid').val(avoid);
-    $('#pp_cast').val(castText);
-    $('#pp_frequency').val(frequency);
+    $('#pp_frequency').val(getCardFrequency(character));
     $('#pp_character_style').val(getSettings().characterStyles[character.avatar] || '');
     updateModelSelects();
 }
 
-/**
- * The card's lorebook text for the looks writer: its own book, and the lorebook linked to it.
- * @param {any} character
- * @returns {Promise<string>}
- */
-async function getLoreText(character) {
-    const entries = [...(character?.data?.character_book?.entries ?? [])];
-    const linked = character?.data?.extensions?.world;
-    if (linked) {
-        try {
-            const book = await getContext().loadWorldInfo(linked);
-            entries.push(...Object.values(book?.entries ?? {}));
-        } catch (error) {
-            console.warn(LOG_PREFIX, 'Could not read the linked lorebook', linked, error);
-        }
-    }
-    const text = entries
-        .filter(entry => entry && !entry.disable && entry.enabled !== false && String(entry.content ?? '').trim())
-        .map(entry => {
-            const keys = Array.isArray(entry.keys) ? entry.keys : (Array.isArray(entry.key) ? entry.key : []);
-            return `[${entry.comment || keys.join(', ') || 'entry'}] ${String(entry.content).trim()}`;
-        })
-        .join('\n');
-    return text.slice(0, 12000);
-}
-
-/** Has the chat model write the open character's looks, and the other people's, from the card. */
-async function suggestLooks() {
-    const context = getContext();
-    const found = context.groupId ? null : findCharacter();
-    if (!found) {
-        return;
-    }
-    const { character } = found;
-    const hasText = ['#pp_looks', '#pp_avoid', '#pp_cast'].some(id => String($(id).val() ?? '').trim());
-    if (hasText) {
-        const confirmed = await context.callGenericPopup(
-            `Replace ${escapeHtml(character.name)}'s Looks, Avoid and Other people with ones written from the card?`,
-            context.POPUP_TYPE.CONFIRM,
-        );
-        if (confirmed !== context.POPUP_RESULT.AFFIRMATIVE) {
-            return;
-        }
-    }
-
-    const substitute = (text) => context.substituteParams(String(text ?? ''));
-    const request = buildLooksRequest({
-        name: character.name,
-        description: substitute(character.description),
-        personality: substitute(character.personality),
-        scenario: substitute(character.scenario),
-        lore: substitute(await getLoreText(character)),
-    });
-
-    const button = $('#pp_suggest_looks');
-    button.addClass('disabled');
-    const toast = toastr.info(`Reading ${character.name}'s card…`, TOAST_TITLE, { timeOut: 0, extendedTimeOut: 0 });
-    let reply = '';
-    try {
-        reply = await context.generateRaw({ systemPrompt: request.systemPrompt, prompt: request.prompt, responseLength: 800 });
-    } catch (error) {
-        console.error(LOG_PREFIX, 'Looks suggestion failed', error);
-        toastr.error(`The chat model request failed: ${error?.message || error}`, TOAST_TITLE);
-        return;
-    } finally {
-        button.removeClass('disabled');
-        toastr.clear(toast);
-    }
-
-    const suggestion = parseLooksReply(reply);
-    if (!suggestion) {
-        console.warn(LOG_PREFIX, 'Unusable looks suggestion:', reply);
-        toastr.warning('The chat model didn\'t write usable looks. Try again, or write them yourself.', TOAST_TITLE);
-        return;
-    }
-    // Only fill the panel if it still shows the same character
-    if (findCharacter()?.character !== character) {
-        return;
-    }
-    $('#pp_looks').val(suggestion.looks);
-    $('#pp_avoid').val(suggestion.avoid);
-    $('#pp_cast').val(formatCastText(suggestion.cast));
-    onLooksInput();
-    toastr.success('Looks written from the card and saved on it. Check them: anything the card doesn\'t say was chosen by the chat model.', TOAST_TITLE);
-}
+// ---------------------------------------------------------------------------------------------------------
+// Photo reminders and the camera button
 
 const NUDGE_KEY = 'phone_photos_nudge';
 const PROMPT_IN_CHAT = 1; // extension_prompt_types.IN_CHAT
@@ -712,8 +843,7 @@ function updateNudge(type) {
     const character = context.groupId ? null : context.characters[context.characterId];
     // No reminder for background requests, for writing as the user, or in group chats
     const skip = !settings.enabled || !character || type === 'quiet' || type === 'impersonate';
-    const { frequency } = getCardLooks(character);
-    const text = skip ? '' : buildNudge(frequency, {
+    const text = skip ? '' : buildNudge(getCardFrequency(character), {
         characterName: character.name,
         userName: context.name1,
         recentPhoto: hasRecentPhoto(context.chat, NUDGE_LOOKBACK),
@@ -725,7 +855,7 @@ function updateNudge(type) {
 const sendingPhoto = new Set();
 
 /**
- * Has the character send a photo from the moment of one of their messages: the chat model writes the
+ * Has the character send a photo from the moment of one of their messages: the prompt model writes the
  * description, it's added to the message as a marker (so the story knows), and the picture is made.
  * @param {number} messageId
  */
@@ -741,37 +871,35 @@ async function sendPhotoForMessage(messageId) {
     }
 
     const chatId = context.getCurrentChatId();
-    const characterName = message.name || context.name2;
-    const recent = context.chat.slice(Math.max(0, messageId - 7), messageId + 1)
-        .filter(x => !x.is_system)
-        .map(x => `${x.name}: ${String(x.mes).slice(0, 800)}`)
-        .join('\n\n');
-
     sendingPhoto.add(messageId);
-    const toast = toastr.info(`${characterName} is taking a photo…`, TOAST_TITLE, { timeOut: 0, extendedTimeOut: 0 });
+    let toast = null;
     let reply = '';
     try {
-        reply = await context.generateRaw({
-            systemPrompt: 'You write the photo a character sends in a texting roleplay. Reply with one line only: '
-                + '[📷 Selfie: description] when the character photographs themself, or [📷 Photo: description] otherwise. '
-                + 'The description says only what can be seen (clothes, place, pose, expression, framing) in one or two sentences, '
-                + 'and fits the latest messages. No other text.',
-            prompt: `Latest messages:\n\n${recent}\n\nThe photo ${characterName} sends now:`,
-            responseLength: 200,
-        });
+        const scene = await getScene(null, message);
+        toast = toastr.info(`${scene.characterName} is taking a photo…`, TOAST_TITLE, { timeOut: 0, extendedTimeOut: 0 });
+        reply = await askPromptModel(
+            'You write the photo a character sends in a texting roleplay. Reply with one line only: '
+            + '[📷 Selfie: description] when the character photographs themself, or [📷 Photo: description] otherwise. '
+            + 'The description says only what can be seen (clothes, place, pose, expression, framing) in one or two sentences, '
+            + 'and fits the scene notes and the latest messages. No other text.',
+            `${scene.tracker ? `Scene notes (latest):\n${scene.tracker}\n\n` : ''}Latest messages:\n\n${scene.recent}\n\nThe photo ${scene.characterName} sends now:`,
+            300,
+        );
     } catch (error) {
         console.error(LOG_PREFIX, 'Photo description failed', error);
-        toastr.error(`The chat model request failed: ${error?.message || error}`, TOAST_TITLE);
+        toastr.error(`The prompt model request failed: ${error?.cause?.message || error?.message || error}`, TOAST_TITLE);
         return;
     } finally {
         sendingPhoto.delete(messageId);
-        toastr.clear(toast);
+        if (toast) {
+            toastr.clear(toast);
+        }
     }
 
     const photo = parseDescriptionReply(reply);
     if (!photo) {
         console.warn(LOG_PREFIX, 'Unusable photo description:', reply);
-        toastr.warning('The chat model didn\'t write a usable photo description. Try again.', TOAST_TITLE);
+        toastr.warning('The prompt model didn\'t write a usable photo description. Try again.', TOAST_TITLE);
         return;
     }
 
@@ -798,6 +926,9 @@ function onChatChanged() {
     updateNudge();
     updateCharacterBlock().catch(error => console.error(LOG_PREFIX, error));
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// Making pictures
 
 /**
  * Makes pictures for a message's markers, one at a time.
@@ -838,7 +969,6 @@ async function generatePhotos(messageId, { keys = null, kinds = null, limit = In
             continue;
         }
         const job = startJob(pendingKey);
-
         refreshMessage(messageId, chatId);
 
         let picture = null;
@@ -978,6 +1108,15 @@ async function onEditPromptClick(event) {
     await generatePhotos(messageId, { keys: [key], promptOverride: String(result) });
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// Settings panel
+
+function updateSourceBlock() {
+    const isKyrune = getSettings().source === 'kyrune';
+    $('#pp_kyrune_block').toggle(isKyrune);
+    $('#pp_imagegen_help').toggle(!isKyrune);
+}
+
 function renderSettings() {
     const settings = getSettings();
     const kindCheckboxes = KINDS.map(kind => `
@@ -989,6 +1128,7 @@ function renderSettings() {
         <label for="pp_tags_${kind}"><small>Tags added to ${KIND_LABELS[kind].toLowerCase()}s</small></label>
         <input type="text" id="pp_tags_${kind}" data-kind="${kind}" class="text_pole pp_tags" value="${escapeHtml(settings.tags[kind])}">`).join('');
     const styleOptions = PROMPT_STYLES.map(style => `<option value="${style}">${escapeHtml(STYLE_PRESETS[style].label)}</option>`).join('');
+    const sourceOptions = Object.entries(SOURCES).map(([value, label]) => `<option value="${value}">${escapeHtml(label)}</option>`).join('');
 
     const html = `
     <div class="phone-photos-settings">
@@ -1007,39 +1147,51 @@ function renderSettings() {
                     <span>Make pictures automatically for new messages</span>
                 </label>
                 <div class="pp_kinds">${kindCheckboxes}</div>
-                <label for="pp_model"><small>Model for pictures</small></label>
+
+                <h4>Pictures</h4>
+                <label for="pp_source"><small>Picture source</small></label>
+                <select id="pp_source" class="text_pole">${sourceOptions}</select>
+                <div id="pp_kyrune_block">
+                    <label for="pp_kyrune_key"><small>Kyrune key</small></label>
+                    <div class="pp_key_row">
+                        <input type="password" id="pp_kyrune_key" class="text_pole" autocomplete="off" placeholder="kyr_…" value="${escapeHtml(settings.kyruneKey)}">
+                        <div id="pp_kyrune_refresh" class="menu_button fa-solid fa-rotate" title="Reload Kyrune's model list"></div>
+                    </div>
+                    <small id="pp_kyrune_status" class="pp_help"></small>
+                    <small class="pp_help">Saved in your SillyTavern settings and sent only to kyrune.red.</small>
+                </div>
+                <label for="pp_model"><small>Model</small></label>
                 <select id="pp_model" class="text_pole"></select>
                 <label for="pp_style"><small>Model type: how prompts are written. Set it to match the model.</small></label>
                 <select id="pp_style" class="text_pole">${styleOptions}</select>
-                <label class="checkbox_label" for="pp_prompt_writer">
-                    <input type="checkbox" id="pp_prompt_writer" ${settings.promptWriter ? 'checked' : ''}>
-                    <span>Have the chat model write each picture's prompt</span>
-                </label>
                 <label class="checkbox_label" for="pp_style_quality">
                     <input type="checkbox" id="pp_style_quality" ${settings.styleQuality ? 'checked' : ''}>
-                    <span>Use the model type's quality tags and negative prompt instead of Image Generation's common ones</span>
+                    <span>Use the model type's quality tags and negative prompt</span>
                 </label>
                 <label for="pp_style_tags"><small>Style tags: added to every picture, after the quality tags (e.g. semi-realistic, photorealistic)</small></label>
                 <input type="text" id="pp_style_tags" class="text_pole" value="${escapeHtml(settings.styleTags)}">
+                <small id="pp_imagegen_help" class="pp_help">Uses Image Generation's current source and settings. With the quality tags on, they replace its common prompt prefix and negative prompt for these pictures.</small>
+
+                <h4>Prompts</h4>
+                <label class="checkbox_label" for="pp_prompt_writer">
+                    <input type="checkbox" id="pp_prompt_writer" ${settings.promptWriter ? 'checked' : ''}>
+                    <span>Write each picture's prompt from the cards and the scene</span>
+                </label>
+                <label for="pp_prompt_profile"><small>Prompt model: the connection that writes prompts and photo descriptions</small></label>
+                <select id="pp_prompt_profile" class="text_pole"></select>
+                <label class="checkbox_label" for="pp_use_tracker">
+                    <input type="checkbox" id="pp_use_tracker" ${settings.useTracker ? 'checked' : ''}>
+                    <span>Use zTracker's scene notes</span>
+                </label>
+                <small class="pp_help">
+                    How people look comes from the character's card, the lorebook entries for anyone named or present, and your persona.
+                    Clothes, place, time and pose come from the photo's description, zTracker's latest notes and the last ${LIMITS.recentMessages} messages.
+                    Put anything that must stay the same in every picture (hair, eyes, build, chest, tattoos) in the card's description or the person's lorebook entry.
+                </small>
+
                 <div id="pp_character_block" class="pp_character_block">
                     <h4 id="pp_character_title">This character's pictures</h4>
-                    <label for="pp_looks"><small>Looks: used for their selfies, and for pictures that name them</small></label>
-                    <textarea id="pp_looks" class="text_pole textarea_compact" rows="3" placeholder="1girl, adult woman, chestnut hair, shoulder-length hair, hazel eyes, freckles, slim, medium breasts"></textarea>
-                    <label for="pp_avoid"><small>Avoid: added to the negative prompt for those pictures</small></label>
-                    <textarea id="pp_avoid" class="text_pole textarea_compact" rows="2" placeholder="child, aged down"></textarea>
-                    <label for="pp_cast"><small>Other people: one per line, "Name: looks". Used when a picture's description names them.</small></label>
-                    <textarea id="pp_cast" class="text_pole textarea_compact" rows="4" placeholder="Marco: 1boy, adult man, black hair, short hair, brown eyes, stubble, tall, muscular"></textarea>
-                    <div class="pp_buttons">
-                        <div id="pp_suggest_looks" class="menu_button menu_button_icon" title="Have the chat model write Looks, Avoid and Other people from the card's description and lorebook">
-                            <i class="fa-solid fa-wand-magic-sparkles"></i><span>Write from card</span>
-                        </div>
-                    </div>
-                    <small class="pp_help">
-                        Danbooru tags, in this order: ${escapeHtml(LOOKS_ORDER)}. No clothes, so each photo can dress them for the moment.
-                        The same tags in the same order every time keep a person looking the same; for Krea they're turned into sentences.
-                        Saved on the character's card, so they travel with it. If Looks is empty, Image Generation's Character-specific prompt prefix is used.
-                    </small>
-                    <label for="pp_frequency"><small>Photo reminders: nudge them to send photos on their own</small></label>
+                    <label for="pp_frequency"><small>Photo reminders: nudge them to send photos on their own (saved on the card)</small></label>
                     <select id="pp_frequency" class="text_pole">
                         <option value="off">Off</option>
                         <option value="sometimes">Sometimes: when none of their last ${NUDGE_LOOKBACK} messages had one</option>
@@ -1050,6 +1202,8 @@ function renderSettings() {
                     <label for="pp_character_style"><small>Model type</small></label>
                     <select id="pp_character_style" class="text_pole"><option value="">Same as above</option>${styleOptions}</select>
                 </div>
+
+                <h4>Layout</h4>
                 <label for="pp_max"><small>Most pictures made automatically per message</small></label>
                 <input type="number" id="pp_max" class="text_pole" min="0" max="20" step="1" value="${Number(settings.maxPerMessage)}">
                 <label class="checkbox_label" for="pp_auto_orientation">
@@ -1072,13 +1226,7 @@ function renderSettings() {
                     <span>Show the description under each picture</span>
                 </label>
                 ${tagFields}
-                <small class="pp_help">
-                    Uses the source set in Image Generation, and its model unless one is chosen above.
-                    The model list is the one Image Generation shows for its current source.
-                    The chat model writes each prompt for the model type from the description and the saved looks; if it can't, the looks and description are used as they are.
-                    Hover a picture to see its prompt; ✎ changes it.
-                    <code>/phonephotos</code> makes the missing pictures in the last message.
-                </small>
+                <small class="pp_help"><code>/phonephotos</code> makes the missing pictures in the last message; <code>/sendphoto</code> has the character send one.</small>
             </div>
         </div>
     </div>`;
@@ -1113,10 +1261,58 @@ function renderSettings() {
         settings.tags[$(this).data('kind')] = String($(this).val());
         save();
     });
+
+    $('#pp_source').val(settings.source).on('change', function () {
+        settings.source = SOURCES[String($(this).val())] ? String($(this).val()) : 'imagegen';
+        save();
+        updateSourceBlock();
+        refreshModelLists();
+    });
+    updateSourceBlock();
+    let keyTimer = null;
+    $('#pp_kyrune_key').on('input', function () {
+        settings.kyruneKey = String($(this).val() ?? '').trim();
+        save();
+        clearTimeout(keyTimer);
+        keyTimer = setTimeout(() => loadKyruneModels(true).catch(() => null).finally(updateModelSelects), 800);
+    });
+    $('#pp_kyrune_refresh').on('click', () => loadKyruneModels(true).catch(() => null).finally(updateModelSelects));
     $('#pp_model').on('change', function () {
         settings.model = String($(this).val() ?? '');
         save();
     });
+    $('#pp_style').val(chooseStyle('', settings.promptStyle)).on('change', function () {
+        settings.promptStyle = chooseStyle('', String($(this).val()));
+        save();
+    });
+    $('#pp_style_quality').on('input', function () {
+        settings.styleQuality = !!$(this).prop('checked');
+        save();
+    });
+    $('#pp_style_tags').on('input', function () {
+        settings.styleTags = String($(this).val() ?? '');
+        save();
+    });
+
+    $('#pp_prompt_writer').on('input', function () {
+        settings.promptWriter = !!$(this).prop('checked');
+        save();
+    });
+    $('#pp_use_tracker').on('input', function () {
+        settings.useTracker = !!$(this).prop('checked');
+        save();
+    });
+    try {
+        getContext().ConnectionManagerRequestService.handleDropdown('#pp_prompt_profile', settings.promptProfile, (profile) => {
+            settings.promptProfile = profile?.id ?? '';
+            save();
+        });
+        $('#pp_prompt_profile option[value=""]').text('Same as the chat').removeAttr('data-i18n');
+    } catch (error) {
+        // Connection Manager is turned off: only the chat's connection is available
+        $('#pp_prompt_profile').empty().append($('<option>').val('').text('Same as the chat (turn on Connection Manager for more)')).prop('disabled', true);
+    }
+
     $('#pp_auto_orientation').on('input', function () {
         settings.autoOrientation = !!$(this).prop('checked');
         $('.phone-photos-settings .pp_size').toggle(settings.autoOrientation);
@@ -1131,27 +1327,19 @@ function renderSettings() {
             save();
         }
     });
-    $('#pp_looks, #pp_avoid, #pp_cast').on('input', onLooksInput);
-    $('#pp_frequency').on('change', onLooksInput);
-    $('#pp_suggest_looks').on('click', function () {
-        if (!$(this).hasClass('disabled')) {
-            suggestLooks().catch(error => console.error(LOG_PREFIX, error));
+
+    $('#pp_frequency').on('change', onFrequencyChange);
+    $('#pp_character_model').on('change', function () {
+        const key = findCharacter()?.character?.avatar;
+        if (!key) {
+            return;
         }
-    });
-    $('#pp_style').val(chooseStyle('', settings.promptStyle)).on('change', function () {
-        settings.promptStyle = chooseStyle('', String($(this).val()));
-        save();
-    });
-    $('#pp_prompt_writer').on('input', function () {
-        settings.promptWriter = !!$(this).prop('checked');
-        save();
-    });
-    $('#pp_style_quality').on('input', function () {
-        settings.styleQuality = !!$(this).prop('checked');
-        save();
-    });
-    $('#pp_style_tags').on('input', function () {
-        settings.styleTags = String($(this).val() ?? '');
+        const value = String($(this).val() ?? '');
+        if (value) {
+            settings.characterModels[key] = value;
+        } else {
+            delete settings.characterModels[key];
+        }
         save();
     });
     $('#pp_character_style').on('change', function () {
@@ -1164,19 +1352,6 @@ function renderSettings() {
             settings.characterStyles[key] = value;
         } else {
             delete settings.characterStyles[key];
-        }
-        save();
-    });
-    $('#pp_character_model').on('change', function () {
-        const key = findCharacter()?.character?.avatar;
-        if (!key) {
-            return;
-        }
-        const value = String($(this).val() ?? '');
-        if (value) {
-            settings.characterModels[key] = value;
-        } else {
-            delete settings.characterModels[key];
         }
         save();
     });
@@ -1226,7 +1401,7 @@ function registerCommand() {
                 isRequired: false,
             }),
         ],
-        helpString: 'The character sends a photo from the moment of a message: the chat model writes the description, it is added to the message, and the picture is made.',
+        helpString: 'The character sends a photo from the moment of a message: the prompt model writes the description, it is added to the message, and the picture is made.',
     }));
 }
 
@@ -1237,7 +1412,7 @@ function addMessageButton() {
     }
     const button = document.createElement('div');
     button.className = 'mes_button pp_send_photo fa-solid fa-camera';
-    button.title = 'Send a photo from this moment (uses the chat model and a picture credit)';
+    button.title = 'Send a photo from this moment (uses the prompt model and a picture credit)';
     buttons.prepend(button);
 }
 
