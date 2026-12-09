@@ -107,6 +107,44 @@ export function mentionsName(text, name) {
     return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}])`, 'iu').test(String(text));
 }
 
+/** Words that suggest a photo was taken upright: one person, an outfit, a mirror shot */
+const PORTRAIT_HINTS = /\b(full[ -]?body|mirror|outfit|dress|standing|portrait|close[ -]?up|face)\b/i;
+
+/** Words that suggest a wide photo: a view or a scene with room in it */
+const LANDSCAPE_HINTS = /\b(panorama|panoramic|landscape|skyline|scenery|horizon|sunset|sunrise|beach|street|city|crowd|group|everyone|room|kitchen|table|plates|dinner|restaurant|view|wide[ -]?(shot|angle))\b/i;
+
+/**
+ * Whether a picture should be portrait or landscape. Selfies and screenshots are taken with the phone
+ * upright; photos are too, unless the description suggests a wide scene.
+ * @param {Pick<Marker, 'kind' | 'description'>} marker
+ * @returns {'portrait' | 'landscape'}
+ */
+export function chooseOrientation(marker) {
+    if (marker.kind !== 'photo') {
+        return 'portrait';
+    }
+    if (PORTRAIT_HINTS.test(marker.description)) {
+        return 'portrait';
+    }
+    return LANDSCAPE_HINTS.test(marker.description) ? 'landscape' : 'portrait';
+}
+
+/**
+ * Picture size for an orientation, from its long and short sides (rounded to multiples of 8).
+ * @param {'portrait' | 'landscape'} orientation
+ * @param {{ long?: number, short?: number }} [size]
+ * @returns {{ width: number, height: number }}
+ */
+export function getDimensions(orientation, { long = 1216, short = 832 } = {}) {
+    const round = (/** @type {number} */ value, /** @type {number} */ fallback) => {
+        const number = Number(value);
+        return Number.isFinite(number) && number >= 256 ? Math.round(number / 8) * 8 : fallback;
+    };
+    const longSide = round(long, 1216);
+    const shortSide = Math.min(round(short, 832), longSide);
+    return orientation === 'landscape' ? { width: longSide, height: shortSide } : { width: shortSide, height: longSide };
+}
+
 /**
  * Chooses the model for a picture: the character's own, else the one set for Phone Photos,
  * else none (Image Generation's selected model is used). A model that isn't in the current

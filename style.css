@@ -80,6 +80,15 @@
     flex-wrap: wrap;
 }
 
+.phone-photos-settings .pp_size {
+    display: flex;
+    gap: 0.5em;
+}
+
+.phone-photos-settings .pp_size > div {
+    flex: 1;
+}
+
 .phone-photos-settings .pp_character_block {
     margin: 0.5em 0;
     padding: 0.5em;

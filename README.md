@@ -29,6 +29,7 @@ Find them under **Extensions → Phone Photos**:
 - Show pictures in place of markers
 - Make pictures automatically for new messages, and for which kinds
 - The most pictures made automatically per message
+- **Portrait or landscape:** picked for each picture (default 832×1216 or 1216×832). Selfies and screenshots are portrait, because phones are held upright. Photos are portrait unless the description sounds like a wide scene: a view, skyline, street, beach, room, dinner table or group. Turn it off to use Image Generation's size.
 - **Model for pictures:** use a different model from the one Image Generation uses, chosen from its list for the current source (for example, your Kyrune models)
 - **[Character]'s pictures:** shown in a one-on-one chat. **Looks** and **Avoid** are saved on the card. **Model** overrides the model above for that character and is saved in your settings, because model names depend on your image source.
 - Show the description under each picture

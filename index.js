@@ -1,6 +1,6 @@
 // Phone Photos: turns [📷 Photo: …] and [📷 Selfie: …] markers in character messages into real pictures,
 // made with whatever source is selected in SillyTavern's Image Generation extension.
-import { KINDS, buildPrompt, chooseModel, escapeHtml, isAboutCharacter, parseMarkers, replaceMarkersInHtml } from './lib.js';
+import { KINDS, buildPrompt, chooseModel, chooseOrientation, escapeHtml, getDimensions, isAboutCharacter, parseMarkers, replaceMarkersInHtml } from './lib.js';
 
 const MODULE = 'phone_photos';
 const LOG_PREFIX = '[Phone Photos]';
@@ -14,6 +14,10 @@ const DEFAULT_SETTINGS = Object.freeze({
     tags: Object.freeze({ photo: '', selfie: 'selfie, looking at viewer', screenshot: 'phone screenshot, user interface' }),
     maxPerMessage: 3,
     showCaptions: true,
+    /** Pick portrait or landscape per picture; off uses Image Generation's width and height */
+    autoOrientation: true,
+    /** Sides of the picture in pixels; portrait is short × long, landscape long × short */
+    size: Object.freeze({ long: 1216, short: 832 }),
     /** Model ID for pictures; empty uses the model selected in Image Generation */
     model: '',
     /** Per-character model IDs, keyed by avatar file name; empty or missing uses `model` */
@@ -207,6 +211,14 @@ async function requestPicture(marker, message) {
         args.negative = avoid;
     }
 
+    let orientation = '';
+    if (settings.autoOrientation) {
+        orientation = chooseOrientation(marker);
+        const { width, height } = getDimensions(orientation, settings.size);
+        args.width = String(width);
+        args.height = String(height);
+    }
+
     const { model, missing } = chooseModel({
         characterModel: settings.characterModels[character?.avatar ?? ''] || '',
         defaultModel: settings.model,
@@ -219,7 +231,7 @@ async function requestPicture(marker, message) {
         toastr.warning(`The model "${missing}" isn't in Image Generation's model list for its current source, so the model selected there was used.`, TOAST_TITLE);
     }
 
-    console.debug(LOG_PREFIX, 'Prompt:', prompt, 'Model:', model || '(Image Generation\'s)');
+    console.debug(LOG_PREFIX, 'Prompt:', prompt, 'Model:', model || '(Image Generation\'s)', 'Size:', orientation ? `${args.width}x${args.height} ${orientation}` : '(Image Generation\'s)');
     const result = await command.callback(args, prompt);
     return typeof result === 'string' ? result : '';
 }
@@ -510,6 +522,21 @@ function renderSettings() {
                 </div>
                 <label for="pp_max"><small>Most pictures made automatically per message</small></label>
                 <input type="number" id="pp_max" class="text_pole" min="0" max="20" step="1" value="${Number(settings.maxPerMessage)}">
+                <label class="checkbox_label" for="pp_auto_orientation">
+                    <input type="checkbox" id="pp_auto_orientation" ${settings.autoOrientation ? 'checked' : ''}>
+                    <span>Pick portrait or landscape for each picture</span>
+                </label>
+                <div class="pp_size">
+                    <div>
+                        <label for="pp_size_long"><small>Long side (px)</small></label>
+                        <input type="number" id="pp_size_long" class="text_pole" min="256" max="2048" step="64" value="${Number(settings.size.long)}">
+                    </div>
+                    <div>
+                        <label for="pp_size_short"><small>Short side (px)</small></label>
+                        <input type="number" id="pp_size_short" class="text_pole" min="256" max="2048" step="64" value="${Number(settings.size.short)}">
+                    </div>
+                </div>
+                <small class="pp_help">Selfies and screenshots are portrait. Photos are portrait unless the description sounds like a wide scene (a view, street, beach, room, table, group). Off: Image Generation's size is used.</small>
                 <label class="checkbox_label" for="pp_captions">
                     <input type="checkbox" id="pp_captions" ${settings.showCaptions ? 'checked' : ''}>
                     <span>Show the description under each picture</span>
@@ -558,6 +585,20 @@ function renderSettings() {
     $('#pp_model').on('change', function () {
         settings.model = String($(this).val() ?? '');
         save();
+    });
+    $('#pp_auto_orientation').on('input', function () {
+        settings.autoOrientation = !!$(this).prop('checked');
+        $('.phone-photos-settings .pp_size').toggle(settings.autoOrientation);
+        save();
+    });
+    $('.phone-photos-settings .pp_size').toggle(!!settings.autoOrientation);
+    $('#pp_size_long, #pp_size_short').on('input', function () {
+        const side = this.id === 'pp_size_long' ? 'long' : 'short';
+        const value = Number($(this).val());
+        if (Number.isFinite(value) && value >= 256) {
+            settings.size[side] = Math.round(value);
+            save();
+        }
     });
     $('#pp_looks, #pp_avoid').on('input', onLooksInput);
     $('#pp_character_model').on('change', function () {
