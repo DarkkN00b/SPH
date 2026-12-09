@@ -9,6 +9,7 @@ import {
     STYLE_PRESETS,
     addQualityTags,
     appendPhotoToMessage,
+    buildBasePromptRequest,
     buildFallbackPrompt,
     buildNudge,
     buildWriterRequest,
@@ -24,12 +25,16 @@ import {
     fixLookTags,
     getDimensions,
     getLookGuards,
+    getNameVariants,
     getStyleTags,
     getTrackerModules,
     getTrackerNames,
     usesTrackerModule,
     hasRecentPhoto,
+    isAboutCharacter,
     mentionsName,
+    mergeBasePrompts,
+    parseBasePromptReply,
     parseDescriptionReply,
     parseMarkers,
     parseWriterReply,
@@ -74,6 +79,11 @@ const DEFAULT_SETTINGS = Object.freeze({
     useTracker: true,
     /** Which zTracker modules feed pictures, by module id; missing ones use usesTrackerModule's default */
     trackerModules: Object.freeze({}),
+    /**
+     * Cards added under Characters, by avatar file name: { name, prompts: { [model type]: base prompt } }.
+     * A base prompt is how the character always looks, written from the card; '' when the card has no single character.
+     */
+    basePrompts: Object.freeze({}),
     /** Use the model type's quality tags and negative instead of Image Generation's common ones */
     styleQuality: true,
     /** Tags for every picture, after the quality tags, such as "semi-realistic" */
@@ -88,7 +98,7 @@ const OLD_SCREENSHOT_TAGS = 'phone screenshot, user interface';
 const LIMITS = { card: 3000, lore: 1000, persona: 1500, message: 700, recentMessages: 6 };
 
 /** Answer limits for the prompt model. Generous, because a reasoning model's thinking counts toward them */
-const ANSWER_TOKENS = { prompt: 2000, description: 1000 };
+const ANSWER_TOKENS = { prompt: 2000, description: 1000, base: 1000 };
 
 /** Warnings already shown this session, so each shows once */
 const warned = new Set();
@@ -442,9 +452,9 @@ async function getScene(marker, message) {
  * Has the prompt model turn a photo into a prompt for the model type.
  * @returns {Promise<string>} The prompt, or '' if the model didn't write a usable one
  */
-async function writePrompt(marker, message, style) {
+async function writePrompt(marker, message, style, bases = []) {
     const scene = await getScene(marker, message);
-    const request = buildWriterRequest({ marker, photographer: scene.characterName, sheets: scene.sheets, tracker: scene.tracker, recent: scene.recent, style });
+    const request = buildWriterRequest({ marker, photographer: scene.characterName, sheets: scene.sheets, tracker: scene.tracker, recent: scene.recent, style, bases });
     try {
         const reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.prompt);
         const prompt = parseWriterReply(reply, style);
@@ -457,6 +467,109 @@ async function writePrompt(marker, message, style) {
         warnOnce('writer-failed', `The prompt model failed (${error?.cause?.message || error?.message || error}), so the description was used as the prompt.`);
         return '';
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Base prompts for cards added under Characters
+
+/** Base prompts being written, by `${avatar}|${style}` */
+const writingBase = new Map();
+
+/**
+ * The model type a card's pictures use: its own, or the one for everyone.
+ * @param {string} avatar
+ * @returns {string}
+ */
+function getCardStyle(avatar) {
+    const settings = getSettings();
+    return chooseStyle(settings.characterStyles[avatar] || '', settings.promptStyle);
+}
+
+/**
+ * What a card says about its character, for writing the base prompt.
+ * @param {any} character
+ * @returns {string}
+ */
+function getCardText(character) {
+    const name = String(character?.name ?? '');
+    const text = [character?.description, character?.personality].map(part => String(part ?? '').trim()).filter(Boolean).join('\n\n');
+    // {{char}} means this card's character, whichever chat is open
+    return clip(getContext().substituteParams(text.replace(/\{\{char\}\}|<char>/gi, name)), LIMITS.card + LIMITS.persona);
+}
+
+/**
+ * Has the prompt model write a card's base prompt for a model type, and saves it.
+ * @param {any} character
+ * @param {string} style
+ * @returns {Promise<string>} '' when the card has no single character
+ */
+function writeBasePrompt(character, style) {
+    const key = `${character.avatar}|${style}`;
+    if (writingBase.has(key)) {
+        return writingBase.get(key);
+    }
+    const job = (async () => {
+        const request = buildBasePromptRequest({ name: character.name, text: getCardText(character), style });
+        const reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.base);
+        const prompt = parseBasePromptReply(reply, style);
+        if (prompt === null) {
+            console.warn(LOG_PREFIX, 'Unusable base prompt:', reply);
+            throw new Error('the prompt model didn\'t write a usable base prompt');
+        }
+        const entry = getSettings().basePrompts[character.avatar];
+        // Removed while it was being written: nothing to save
+        if (entry) {
+            entry.prompts ??= {};
+            entry.prompts[style] = prompt;
+            getContext().saveSettingsDebounced();
+        }
+        return prompt;
+    })().finally(() => {
+        writingBase.delete(key);
+        renderCards();
+    });
+    writingBase.set(key, job);
+    renderCards();
+    return job;
+}
+
+/**
+ * The base prompts of added cards' characters in a picture: the sender when it shows them (a selfie, or
+ * a photo naming them), and anyone else whose name the description gives. Missing ones are written now.
+ * @param {import('./lib.js').Marker} marker
+ * @param {any} message
+ * @param {string} style
+ * @param {(stage: string) => void} onStage
+ * @returns {Promise<{ name: string, prompt: string }[]>}
+ */
+async function getPictureBases(marker, message, style, onStage) {
+    const settings = getSettings();
+    const { characters } = getContext();
+    const sender = findCharacter(message)?.character;
+    const named = (character) => getNameVariants(character.name).some(name => mentionsName(marker.description, name));
+    const bases = [];
+    for (const [avatar, entry] of Object.entries(settings.basePrompts)) {
+        const character = characters.find(x => x.avatar === avatar);
+        const inPicture = character && (character === sender ? isAboutCharacter(marker, message.name || character.name) || named(character) : named(character));
+        if (!inPicture) {
+            continue;
+        }
+        let prompt = entry.prompts?.[style];
+        if (typeof prompt !== 'string') {
+            onStage(`Writing ${character.name}'s base prompt…`);
+            try {
+                prompt = await writeBasePrompt(character, style);
+            } catch (error) {
+                console.warn(LOG_PREFIX, 'Base prompt failed', error);
+                warnOnce(`base-${avatar}`, `${character.name}'s base prompt couldn't be written (${error?.cause?.message || error?.message || error}), so their card was used instead.`);
+                continue;
+            }
+        }
+        if (prompt.trim()) {
+            bases.push({ name: character.name, prompt: prompt.trim() });
+        }
+    }
+    return bases;
 }
 
 /**
@@ -486,20 +599,24 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     }
 
     const kindTags = String(settings.tags[marker.kind] ?? '');
+    const bases = await getPictureBases(marker, message, style, onStage);
     let body = '';
     if (settings.promptWriter) {
         onStage('Writing the prompt…');
-        body = await writePrompt(marker, message, style);
+        body = await writePrompt(marker, message, style, bases);
     }
-    if (body && tagModel) {
-        body = ensureTags(body, kindTags.split(',').map(tag => tag.trim()).filter(Boolean));
-    }
+    const written = !!body;
     if (!body) {
         body = buildFallbackPrompt(marker, { kindTags, style });
     }
     if (tagModel) {
+        // Each base prompt goes in word for word, so the character looks the same in every picture
+        body = mergeBasePrompts(body, bases.map(base => base.prompt));
+        body = ensureTags(body, kindTags.split(',').map(tag => tag.trim()).filter(Boolean));
         // The writer still slips in words like chestnut hair, which tag models draw orange
         body = fixLookTags(body);
+    } else if (bases.length && !written) {
+        body = [...bases.map(base => base.prompt), body].join(' ');
     }
     return finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags));
 }
@@ -800,6 +917,137 @@ function fillModelSelect(select, firstLabel, selected) {
 }
 
 let watchingSdModels = false;
+
+/** How many cards a search lists */
+const CARD_RESULTS = 20;
+
+/**
+ * @param {string} avatar
+ * @returns {string}
+ */
+function getAvatarThumbnail(avatar) {
+    const context = getContext();
+    return typeof context.getThumbnailUrl === 'function'
+        ? context.getThumbnailUrl('avatar', avatar)
+        : `/thumbnail?type=avatar&file=${encodeURIComponent(avatar)}`;
+}
+
+/**
+ * A card's picture and name, for the Characters lists.
+ * @param {string} avatar
+ * @param {string} name
+ */
+function cardLabel(avatar, name) {
+    return [
+        $('<img class="pp_card_avatar" alt="">').attr('src', getAvatarThumbnail(avatar)),
+        $('<span class="pp_card_name">').text(name),
+    ];
+}
+
+/** Lists the cards whose name matches the search box, to add under Characters. */
+function renderCardResults() {
+    const box = $('#pp_card_results').empty();
+    const query = String($('#pp_card_search').val() ?? '').trim().toLowerCase();
+    if (!query) {
+        return;
+    }
+    const settings = getSettings();
+    const found = getContext().characters
+        .filter(character => character?.avatar && !settings.basePrompts[character.avatar] && String(character.name ?? '').toLowerCase().includes(query))
+        .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    if (!found.length) {
+        box.append($('<small>').text('No card by that name that isn\'t added already.'));
+        return;
+    }
+    for (const character of found.slice(0, CARD_RESULTS)) {
+        const add = () => addCard(character.avatar);
+        box.append($('<div class="pp_card_row pp_card_result" tabindex="0">')
+            .attr('title', `Add ${character.name}`)
+            .append(...cardLabel(character.avatar, character.name), $('<i class="fa-solid fa-plus"></i>'))
+            .on('click', add)
+            .on('keydown', (event) => {
+                if (event.key === 'Enter') {
+                    add();
+                }
+            }));
+    }
+    if (found.length > CARD_RESULTS) {
+        box.append($('<small>').text(`And ${found.length - CARD_RESULTS} more: type more of the name.`));
+    }
+}
+
+/**
+ * Adds a card under Characters and writes its base prompt for its model type.
+ * @param {string} avatar
+ */
+function addCard(avatar) {
+    const settings = getSettings();
+    const character = getContext().characters.find(x => x.avatar === avatar);
+    if (!character || settings.basePrompts[avatar]) {
+        return;
+    }
+    settings.basePrompts[avatar] = { name: character.name, prompts: {} };
+    getContext().saveSettingsDebounced();
+    $('#pp_card_search').val('');
+    renderCardResults();
+    renderCards();
+    writeBasePrompt(character, getCardStyle(avatar))
+        .catch(error => toastr.error(`${character.name}'s base prompt wasn't written: ${error?.cause?.message || error?.message || error}`, TOAST_TITLE));
+}
+
+/** Shows the added cards, each with its base prompt for its model type. */
+function renderCards() {
+    const box = $('#pp_cards');
+    if (!box.length) {
+        return;
+    }
+    box.empty();
+    const settings = getSettings();
+    const { characters } = getContext();
+    const entries = Object.entries(settings.basePrompts).sort(([, a], [, b]) => String(a?.name).localeCompare(String(b?.name)));
+    for (const [avatar, entry] of entries) {
+        const character = characters.find(x => x.avatar === avatar);
+        const style = getCardStyle(avatar);
+        const writing = writingBase.has(`${avatar}|${style}`);
+        const prompt = entry.prompts?.[style];
+        const placeholder = writing ? 'Writing the base prompt from the card…'
+            : !character ? 'This card isn\'t in your library anymore.'
+                : prompt === '' ? 'This card has no single character (a scenario?), so its pictures use the card as before. Type a base prompt to use one anyway.'
+                    : 'Not written for this model type yet: it will be with their next picture, or press Write again.';
+        const textarea = $('<textarea class="text_pole textarea_compact pp_card_prompt" rows="3"></textarea>')
+            .val(writing ? '' : prompt ?? '')
+            .attr('placeholder', placeholder)
+            .prop('disabled', writing)
+            .on('input', function () {
+                entry.prompts ??= {};
+                entry.prompts[style] = String($(this).val() ?? '');
+                getContext().saveSettingsDebounced();
+            });
+        const again = $('<div class="menu_button"></div>').text(writing ? 'Writing…' : 'Write again')
+            .attr('title', 'Write the base prompt again from the card')
+            .toggleClass('disabled', writing || !character)
+            .on('click', () => {
+                if (!writing && character) {
+                    writeBasePrompt(character, style)
+                        .catch(error => toastr.error(`${character.name}'s base prompt wasn't written: ${error?.cause?.message || error?.message || error}`, TOAST_TITLE));
+                }
+            });
+        const remove = $('<div class="menu_button"></div>').text('Remove')
+            .attr('title', 'Stop using a base prompt for this character')
+            .on('click', () => {
+                delete settings.basePrompts[avatar];
+                getContext().saveSettingsDebounced();
+                renderCards();
+                renderCardResults();
+            });
+        box.append($('<div class="pp_card"></div>').append(
+            $('<div class="pp_card_row"></div>').append(...cardLabel(avatar, character?.name ?? entry.name ?? avatar),
+                $('<small class="pp_card_type"></small>').text(STYLE_PRESETS[style].label)),
+            textarea,
+            $('<div class="pp_buttons"></div>').append(again, remove),
+        ));
+    }
+}
 
 /**
  * Lists zTracker's switched-on modules as checkboxes: which of their notes the prompt writer gets.
@@ -1327,6 +1575,15 @@ function renderSettings() {
                     Put anything that must stay the same in every picture (hair, eyes, build, chest, tattoos) in the card's description or the person's lorebook entry.
                 </small>
 
+                <h4>Characters</h4>
+                <small class="pp_help">
+                    Add a card and its base prompt is written from it: how that character always looks.
+                    It goes into every picture they're in, word for word, so they look the same each time. Edit it if something's off.
+                </small>
+                <input type="search" id="pp_card_search" class="text_pole" placeholder="Search your cards to add one…" autocomplete="off">
+                <div id="pp_card_results" class="pp_card_results"></div>
+                <div id="pp_cards" class="pp_cards"></div>
+
                 <div id="pp_character_block" class="pp_character_block">
                     <h4 id="pp_character_title">This character's pictures</h4>
                     <label for="pp_frequency"><small>Photo reminders: nudge them to send photos on their own (saved on the card)</small></label>
@@ -1437,6 +1694,7 @@ function renderSettings() {
         settings.promptStyle = chooseStyle('', String($(this).val()));
         save();
         fillStyleFields();
+        renderCards();
     });
     $('#pp_style_quality').on('input', function () {
         settings.styleQuality = !!$(this).prop('checked');
@@ -1517,7 +1775,11 @@ function renderSettings() {
             delete settings.characterStyles[key];
         }
         save();
+        renderCards();
     });
+
+    $('#pp_card_search').on('input', renderCardResults);
+    renderCards();
 }
 
 function registerCommand() {
@@ -1605,6 +1867,8 @@ jQuery(() => {
     $('.phone-photos-settings .inline-drawer-toggle').on('click', refreshModelLists);
     // zTracker's modules may have changed since the panel was built
     $('.phone-photos-settings .inline-drawer-toggle').on('click', renderTrackerModules);
+    // Cards may have loaded, been renamed or deleted since the panel was built
+    $('.phone-photos-settings .inline-drawer-toggle').on('click', renderCards);
     onChatChanged();
 
     // Messages already on screen were rendered before the hook existed

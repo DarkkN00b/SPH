@@ -198,3 +198,60 @@
 .phone-photos-settings .pp_tracker_modules {
     margin: 0 0 6px 1.5em;
 }
+
+.phone-photos-settings .pp_card_results {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 4px 0;
+}
+
+.phone-photos-settings .pp_card_row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.phone-photos-settings .pp_card_result {
+    padding: 3px 6px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.phone-photos-settings .pp_card_result:hover,
+.phone-photos-settings .pp_card_result:focus-visible {
+    background-color: var(--white30a, rgba(255, 255, 255, 0.1));
+}
+
+.phone-photos-settings .pp_card_result .fa-plus {
+    margin-left: auto;
+    opacity: 0.7;
+}
+
+.phone-photos-settings .pp_card_avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+}
+
+.phone-photos-settings .pp_card_name {
+    font-weight: 600;
+}
+
+.phone-photos-settings .pp_card_type {
+    margin-left: auto;
+    opacity: 0.7;
+}
+
+.phone-photos-settings .pp_card {
+    margin: 8px 0;
+    padding: 6px 8px;
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.2));
+    border-radius: 8px;
+}
+
+.phone-photos-settings .pp_card .pp_card_prompt {
+    margin: 6px 0 4px;
+}

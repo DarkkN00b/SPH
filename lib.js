@@ -494,6 +494,127 @@ export function getLookGuards(prompt) {
     return guards;
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// Base prompts: how an added card's character always looks, written once from the card
+
+/**
+ * Builds the request that asks the prompt model for a card's base prompt: only what never changes about
+ * how the character looks, in the model type's format.
+ * @param {{ name: string, text: string, style: string }} options text: the card's description and personality
+ * @returns {{ systemPrompt: string, prompt: string }}
+ */
+export function buildBasePromptRequest({ name, text, style }) {
+    const format = STYLE_PRESETS[style]?.format ?? 'tags';
+    const tagRule = 'Write comma-separated Danbooru tags: first 1girl, 1boy or 1other, then hair colour, hair length and hairstyle, eye colour, '
+        + 'face details (freckles, mole, glasses, beard), skin, build, chest, and permanent marks (tattoos, piercings, scars) with where they are. ' + DANBOORU_WORDS;
+    const formatRule = format === 'natural'
+        ? 'Write one or two plain sentences on how they look: hair, eyes, face, skin, build, chest and permanent marks such as tattoos. No tags and no lists.'
+        : tagRule;
+    const systemPrompt = [
+        'You write the base prompt an image model uses for one character in every picture of them: only how they always look.',
+        formatRule,
+        'They are an adult; describe them as an adult.',
+        'Take it only from the character card. Leave out clothes, pose, expression, place, mood and anything else that changes from scene to scene, '
+            + 'and don\'t invent traits the card doesn\'t give.',
+        'If the card is a scenario or describes several people rather than one character, reply NONE.',
+        'Reply with the base prompt only: no explanations, quality tags or artist names.',
+    ].join('\n');
+    return { systemPrompt, prompt: `Character card: ${name}\n\n${String(text ?? '').trim()}\n\nBase prompt:` };
+}
+
+/**
+ * Reads the prompt model's base prompt. Gives '' when the card has no single character (NONE), and null
+ * for an empty reply, a refusal or something far too long.
+ * @param {string} reply
+ * @param {string} style
+ * @returns {string | null}
+ */
+export function parseBasePromptReply(reply, style) {
+    const text = String(reply ?? '').trim().replace(/^```[a-z]*\s*|\s*```$/gi, '').trim().replace(/^base prompt\s*:\s*/i, '');
+    if (/^["'“*]*none\b/i.test(text)) {
+        return '';
+    }
+    const prompt = parseWriterReply(text, style);
+    if (prompt === null || prompt.length > 800) {
+        return null;
+    }
+    return STYLE_PRESETS[style]?.format === 'natural' ? prompt : fixLookTags(prompt);
+}
+
+/** Words before a name that don't name anyone on their own */
+const NAME_STOP_WORDS = new Set(['the', 'a', 'an', 'my', 'your', 'mr', 'mrs', 'ms', 'miss', 'dr', 'sir', 'lady', 'lord', 'princess', 'prince', 'queen', 'king']);
+
+/**
+ * What a photo description might call a card's character: the card name, the name without a subtitle
+ * ("Lily - Your Roommate" gives Lily - Your Roommate, Lily), and its first word when that is a name.
+ * @param {string} name
+ * @returns {string[]}
+ */
+export function getNameVariants(name) {
+    const full = String(name ?? '').trim();
+    const plain = full.split(/\s+[-–—|:]\s+|\s*[([{,]/)[0].trim();
+    const first = plain.split(/\s+/)[0] ?? '';
+    const variants = [full, plain];
+    if (first !== plain && /^\p{Lu}\p{L}{2,}$/u.test(first) && !NAME_STOP_WORDS.has(first.toLowerCase())) {
+        variants.push(first);
+    }
+    return [...new Set(variants.filter(Boolean))];
+}
+
+/** People-count tags: 1girl, 2boys, 1girl 1boy, solo, no humans */
+const COUNT_TAG = /^(?:(?:\d+\+?\s*(?:girls?|boys?|others?)\s*)+|solo|no humans)$/i;
+
+/** Looks a base prompt settles for its character; the writer's own tags of these kinds are dropped when everyone in the picture has one */
+const LOOK_KINDS = [
+    /^(?:(?:light|dark)\s+)?(?:black|brown|blonde|blond|red|orange|pink|purple|blue|green|white|grey|gray|silver|aqua)\s+hair$/i,
+    /^(?:short|medium|long|very long|absurdly long)\s+hair$/i,
+    /^(?:(?:light|dark)\s+)?(?:black|brown|blue|green|grey|gray|red|pink|purple|yellow|orange|aqua|hazel|amber|golden|silver)\s+eyes$/i,
+    /^(?:flat chest|(?:small|medium|large|huge|gigantic)\s+breasts)$/i,
+];
+
+/**
+ * How many people a prompt's count tags say are in the picture, or null when it has none.
+ * @param {string[]} tags
+ * @returns {number | null}
+ */
+function countPeople(tags) {
+    let total = null;
+    for (const tag of tags) {
+        if (!COUNT_TAG.test(tag)) {
+            continue;
+        }
+        const numbers = [...tag.matchAll(/(\d+)/g)].map(match => Number(match[1]));
+        const people = /no humans/i.test(tag) ? 0 : /solo/i.test(tag) ? 1 : numbers.reduce((sum, n) => sum + n, 0);
+        total = Math.max(total ?? 0, people);
+    }
+    return total;
+}
+
+/**
+ * Puts the base prompts of the people in a picture into its tag prompt: the count tags first, then each
+ * base prompt word for word, then the writer's scene tags. When every person in the picture has a base
+ * prompt, the writer's own hair colour, hair length, eye colour and chest tags are dropped where a base
+ * prompt gives them, so a slip like "long hair" can't contradict the card.
+ * @param {string} prompt
+ * @param {string[]} bases
+ * @returns {string}
+ */
+export function mergeBasePrompts(prompt, bases) {
+    const tags = splitTags(prompt);
+    const baseTags = bases.flatMap(base => splitTags(base));
+    if (!baseTags.length) {
+        return tags.join(', ');
+    }
+    const counts = tags.filter(tag => COUNT_TAG.test(tag));
+    const people = countPeople(tags) ?? bases.length;
+    const settled = LOOK_KINDS.filter(kind => baseTags.some(tag => kind.test(tag)));
+    const everyoneHasBase = bases.length >= people;
+    const scene = tags.filter(tag => !COUNT_TAG.test(tag) && !(everyoneHasBase && settled.some(kind => kind.test(tag))));
+    const looks = baseTags.filter(tag => !COUNT_TAG.test(tag));
+    const lead = counts.length ? counts : baseTags.filter(tag => COUNT_TAG.test(tag)).slice(0, 1);
+    return ensureTags([...looks, ...scene].join(', '), lead);
+}
+
 /**
  * Builds the request that asks the chat model to write a picture's prompt, from what the cards and the
  * scene say about it.
@@ -504,11 +625,13 @@ export function getLookGuards(prompt) {
  *   tracker?: string,
  *   recent?: string,
  *   style: string,
+ *   bases?: { name: string, prompt: string }[],
  * }} options sheets: what the cards, lorebook and persona say about people and places;
- *   tracker: zTracker's latest scene notes; recent: the latest messages
+ *   tracker: zTracker's latest scene notes; recent: the latest messages;
+ *   bases: base prompts of added cards' characters in the picture, put into the prompt word for word
  * @returns {{ systemPrompt: string, prompt: string }}
  */
-export function buildWriterRequest({ marker, photographer, sheets = [], tracker = '', recent = '', style }) {
+export function buildWriterRequest({ marker, photographer, sheets = [], tracker = '', recent = '', style, bases = [] }) {
     const format = STYLE_PRESETS[style]?.format ?? 'tags';
     const formatRules = {
         tags: 'Write comma-separated Danbooru tags: the people count first (1girl, 1boy, 1girl 1boy, no humans), then for each person their hair, eyes, face, skin and body, '
@@ -530,6 +653,11 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
             + 'and say it in the sentence too (seen through her own eyes, looking down at her body).',
         natural: `${ownEyes} Say so plainly: a first-person view looking down at their own body.`,
     }[format];
+    const baseNames = bases.map(base => base.name).join(' and ');
+    const baseRule = !bases.length ? '' : format === 'natural'
+        ? `${baseNames}: describe how they look with their base prompt below, keeping its words.`
+        : `${baseNames}: their base prompt below is put in front of yours word for word. For them, don't write hair, eyes, face, skin, build or chest; `
+            + 'write only their clothes, pose, expression and what they are doing.';
 
     const systemPrompt = [
         'You write the prompt an image model uses to draw a photo sent in a texting roleplay. Reply with the prompt only: no explanations, quality tags, score tags or artist names.',
@@ -547,12 +675,16 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         `Selfie: ${photographer} takes it of themself, at arm's length or in a mirror. Photo: taken by ${photographer}, who isn't in it unless the description says so. `
             + 'Screenshot: show only the picture inside it (such as a profile photo), with no phone, app screen or text.',
         viewRules,
-    ].join('\n');
+        baseRule,
+    ].filter(Boolean).join('\n');
 
     const kindLabel = marker.kind[0].toUpperCase() + marker.kind.slice(1);
     const sections = [];
     if (sheets.length) {
         sections.push(`Character sheets:\n\n${sheets.map(sheet => `## ${sheet.name}\n${String(sheet.text).trim()}`).join('\n\n')}`);
+    }
+    if (bases.length) {
+        sections.push(`Base prompts:\n\n${bases.map(base => `## ${base.name}\n${base.prompt}`).join('\n\n')}`);
     }
     if (tracker) {
         sections.push(`Scene notes (latest):\n${tracker}`);
