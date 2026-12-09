@@ -118,7 +118,7 @@ export const STYLE_PRESETS = Object.freeze({
         label: 'Illustrious',
         format: 'tags',
         quality: 'masterpiece, best quality, amazing quality, very aesthetic, absurdres',
-        negative: 'lowres, worst quality, bad quality, bad anatomy, bad hands, extra fingers, missing fingers, jpeg artifacts, signature, watermark, username, text',
+        negative: 'worst quality, low quality, bad quality, lowres, blurry, ugly, bad anatomy, bad hands, missing fingers, extra fingers, watermark, signature, jpeg artifacts, text, sketch, artist name, username',
     },
     noob: {
         label: 'NoobAI',
@@ -343,6 +343,9 @@ export function findLoreEntries(entries, { description, names = [], max = 5 }) {
     return found;
 }
 
+/** Tag models only know real Danbooru tags: a fancy colour word such as chestnut gets drawn as the nearest thing it resembles. */
+const DANBOORU_WORDS = 'Use only real Danbooru tags: write colours plainly (brown hair, not chestnut hair; blonde hair, not honey hair; green eyes, not jade eyes).';
+
 /**
  * Builds the request that asks the chat model to write a picture's prompt, from what the cards and the
  * scene say about it.
@@ -361,11 +364,23 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
     const format = STYLE_PRESETS[style]?.format ?? 'tags';
     const formatRules = {
         tags: 'Write comma-separated Danbooru tags: the people count first (1girl, 1boy, 1girl 1boy, no humans), then for each person their hair, eyes, face, skin and body, '
-            + 'then clothes, pose and expression, then the place, lighting and framing (selfie, mirror selfie, upper body, full body, from above, pov).',
+            + 'then clothes, pose and expression, then the place, lighting and framing (selfie, mirror selfie, upper body, full body, close-up, from above, from below). '
+            + DANBOORU_WORDS,
         hybrid: 'Write comma-separated Danbooru tags: the people count first (1girl, 1boy, no humans), then each person\'s hair, eyes, face, skin and body, clothes, pose, place and framing. '
-            + 'End with one short plain sentence describing the scene.',
+            + DANBOORU_WORDS + ' End with one short plain sentence describing the scene.',
         natural: 'Write 2 to 4 plain sentences describing a realistic smartphone photo: who is in it and how they look, their clothes, pose and expression, '
             + 'the place, lighting and camera angle. No tags and no lists.',
+    }[format];
+    const ownEyes = 'When the photo is seen through someone\'s own eyes (their perspective, looking down at themself), their face, eyes and expression aren\'t in it, '
+        + 'even though their sheet gives them: show only the parts of their body they can see, from above.';
+    const viewRules = {
+        tags: `Whose eyes the camera is matters. The tag pov on its own means a man's eyes, with everyone else facing him. ${ownEyes} `
+            + 'Tag it looking down, from above and the body parts in view (breasts, stomach, navel, thighs, hands), and add female pov when they are a woman. '
+            + 'Tag a man whose face is out of view as faceless male or head out of frame.',
+        hybrid: `Whose eyes the camera is matters. The tag pov on its own means a man's eyes, with everyone else facing him. ${ownEyes} `
+            + 'Tag it looking down, from above and the body parts in view, add female pov when they are a woman, tag a man whose face is out of view as faceless male, '
+            + 'and say it in the sentence too (seen through her own eyes, looking down at her body).',
+        natural: `${ownEyes} Say so plainly: a first-person view looking down at their own body.`,
     }[format];
 
     const systemPrompt = [
@@ -378,6 +393,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         'Only what a camera sees: no sounds, smells, thoughts, feelings or backstory.',
         `Selfie: ${photographer} takes it of themself, at arm's length or in a mirror. Photo: taken by ${photographer}, who isn't in it unless the description says so. `
             + 'Screenshot: show only the picture inside it (such as a profile photo), with no phone, app screen or text.',
+        viewRules,
     ].join('\n');
 
     const kindLabel = marker.kind[0].toUpperCase() + marker.kind.slice(1);
@@ -436,14 +452,28 @@ export function buildFallbackPrompt(marker, { kindTags = '', style }) {
 }
 
 /**
- * Puts the model family's quality tags, then the user's style tags, in front of a prompt.
+ * A model type's quality tags and negative prompt: the user's own if they've changed them, else the defaults.
+ * @param {string} style Model type
+ * @param {Record<string, { quality?: string, negative?: string }>} [overrides] The user's changes, by model type
+ * @returns {{ quality: string, negative: string }}
+ */
+export function getStyleTags(style, overrides = {}) {
+    const preset = STYLE_PRESETS[style] ?? STYLE_PRESETS.illustrious;
+    const own = overrides?.[style] ?? {};
+    return {
+        quality: typeof own.quality === 'string' ? own.quality : preset.quality,
+        negative: typeof own.negative === 'string' ? own.negative : preset.negative,
+    };
+}
+
+/**
+ * Puts the quality tags, then the user's style tags, in front of a prompt.
  * @param {string} prompt
- * @param {string} style Model type, or '' for no quality tags
+ * @param {string} quality Quality tags, or '' for none
  * @param {string} [styleTags] Tags for every picture, such as "semi-realistic"
  * @returns {string}
  */
-export function addQualityTags(prompt, style, styleTags = '') {
-    const quality = STYLE_PRESETS[style]?.quality ?? '';
+export function addQualityTags(prompt, quality, styleTags = '') {
     return [quality, styleTags, prompt].map(part => String(part ?? '').trim().replace(/^,+|,+$/g, '').trim()).filter(Boolean).join(', ');
 }
 

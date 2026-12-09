@@ -41,7 +41,7 @@ Different image model families want different prompts. Set **Model type** to mat
 | Anima | Danbooru tags, then one sentence | `masterpiece, best quality` |
 | Krea | 2 to 4 plain sentences | none |
 
-Each type also has its own negative prompt, and every picture's negative prompt includes `child, loli, shota, aged down`. Put style words you want on every picture, such as `semi-realistic`, in **Style tags**.
+Each type also has its own negative prompt. Illustrious uses `worst quality, low quality, bad quality, lowres, blurry, ugly, bad anatomy, bad hands, missing fingers, extra fingers, watermark, signature, jpeg artifacts, text, sketch, artist name, username`. You can change the quality tags and negative prompt of the selected model type under **Pictures**, and **Reset to defaults** brings these back. Every picture's negative prompt also includes `child, loli, shota, aged down`, which can't be removed. Put style words you want on every picture, such as `semi-realistic`, in **Style tags**.
 
 ## Picture source
 
@@ -64,7 +64,7 @@ In SillyTavern, open **Extensions → Install extension** and paste this reposit
 Under **Extensions → Phone Photos**:
 
 - Show pictures in place of markers; make them automatically for new messages, and for which kinds
-- **Pictures:** source, Kyrune key, model, model type, quality tags, style tags
+- **Pictures:** source, Kyrune key, model, model type, quality tags and negative prompt for that type, style tags
 - **Prompts:** write prompts from the cards and the scene, prompt model, use zTracker's notes
 - **[Character]'s pictures** (one-on-one chats): photo reminders (saved on the card), and a model and model type for just that character (saved in your settings, because model names depend on your source)
 - **Layout:** most pictures per message; portrait or landscape for each picture (default 832×1216 or 1216×832: selfies and screenshots are portrait, photos are portrait unless the description sounds like a wide scene); descriptions under pictures; extra tags for each kind (default for selfies: `selfie, looking at viewer`)

@@ -22,6 +22,7 @@ import {
     findTrackerValues,
     formatTracker,
     getDimensions,
+    getStyleTags,
     getTrackerNames,
     hasRecentPhoto,
     mentionsName,
@@ -71,6 +72,8 @@ const DEFAULT_SETTINGS = Object.freeze({
     styleQuality: true,
     /** Tags for every picture, after the quality tags, such as "semi-realistic" */
     styleTags: '',
+    /** The user's own quality tags and negative prompt, by model type; missing ones use the defaults */
+    styleOverrides: Object.freeze({}),
 });
 
 /** Old default screenshot tags, which made the model draw a phone screen instead of the photo in it */
@@ -455,7 +458,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     const character = findCharacter(message)?.character;
     const style = chooseStyle(settings.characterStyles[character?.avatar ?? ''] || '', settings.promptStyle);
     const preset = STYLE_PRESETS[style];
-    const negative = [settings.styleQuality ? preset.negative : '', SAFETY_NEGATIVE].filter(Boolean).join(', ');
+    const styleTags = getStyleTags(style, settings.styleOverrides);
+    const negative = [settings.styleQuality ? styleTags.negative.trim().replace(/,+$/, '') : '', SAFETY_NEGATIVE].filter(Boolean).join(', ');
     const finish = (prompt) => ({ prompt, negative, style });
 
     if (promptOverride.trim()) {
@@ -474,7 +478,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     if (!body) {
         body = buildFallbackPrompt(marker, { kindTags, style });
     }
-    return finish(addQualityTags(body, settings.styleQuality ? style : '', settings.styleTags));
+    return finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags));
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1164,6 +1168,15 @@ function renderSettings() {
                     <input type="checkbox" id="pp_style_quality" ${settings.styleQuality ? 'checked' : ''}>
                     <span>Use the model type's quality tags and negative prompt</span>
                 </label>
+                <div id="pp_style_tags_block">
+                    <label for="pp_quality"><small>Quality tags for <span class="pp_style_name"></span>: first in every prompt</small></label>
+                    <input type="text" id="pp_quality" class="text_pole">
+                    <label for="pp_negative"><small>Negative prompt for <span class="pp_style_name"></span></small></label>
+                    <textarea id="pp_negative" class="text_pole textarea_compact" rows="3"></textarea>
+                    <div class="pp_buttons">
+                        <div id="pp_style_reset" class="menu_button" title="Put back this model type's default quality tags and negative prompt">Reset to defaults</div>
+                    </div>
+                </div>
                 <label for="pp_style_tags"><small>Style tags: added to every picture, after the quality tags (e.g. semi-realistic, photorealistic)</small></label>
                 <input type="text" id="pp_style_tags" class="text_pole" value="${escapeHtml(settings.styleTags)}">
                 <small id="pp_imagegen_help" class="pp_help">Uses Image Generation's current source and settings. With the quality tags on, they replace its common prompt prefix and negative prompt for these pictures.</small>
@@ -1277,14 +1290,37 @@ function renderSettings() {
         settings.model = String($(this).val() ?? '');
         save();
     });
+    // The quality and negative fields show the model type selected above
+    const fillStyleFields = () => {
+        const style = chooseStyle('', settings.promptStyle);
+        const tags = getStyleTags(style, settings.styleOverrides);
+        $('.phone-photos-settings .pp_style_name').text(STYLE_PRESETS[style].label);
+        $('#pp_quality').val(tags.quality);
+        $('#pp_negative').val(tags.negative);
+        $('#pp_style_tags_block').toggle(!!settings.styleQuality);
+    };
+    const saveStyleFields = () => {
+        const style = chooseStyle('', settings.promptStyle);
+        settings.styleOverrides[style] = { quality: String($('#pp_quality').val() ?? ''), negative: String($('#pp_negative').val() ?? '') };
+        save();
+    };
     $('#pp_style').val(chooseStyle('', settings.promptStyle)).on('change', function () {
         settings.promptStyle = chooseStyle('', String($(this).val()));
         save();
+        fillStyleFields();
     });
     $('#pp_style_quality').on('input', function () {
         settings.styleQuality = !!$(this).prop('checked');
         save();
+        fillStyleFields();
     });
+    $('#pp_quality, #pp_negative').on('input', saveStyleFields);
+    $('#pp_style_reset').on('click', () => {
+        delete settings.styleOverrides[chooseStyle('', settings.promptStyle)];
+        save();
+        fillStyleFields();
+    });
+    fillStyleFields();
     $('#pp_style_tags').on('input', function () {
         settings.styleTags = String($(this).val() ?? '');
         save();
