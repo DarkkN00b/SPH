@@ -538,6 +538,9 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         'How people look comes from their character sheet: keep hair colour and length, eye colour, skin, face details (freckles, beard, glasses), build and chest exactly as the sheet says, '
             + 'the same in every photo. Don\'t invent body traits the sheet and the scene don\'t give.',
         'Clothes, place, time of day, lighting, pose and what\'s happening come from the photo description first, then the scene notes and latest messages.',
+        'Dress everyone in the picture exactly as they are dressed right now: the photo description first, then their clothing in the scene notes, then the latest messages. '
+            + 'Name every piece that shows in the frame with its colour and how it\'s worn (black dress, dress pulled up, open shirt, oversized shirt, off shoulder, bra pull, panties aside, '
+            + 'thighhighs, high heels), and what\'s off when it shows (no bra, topless, bottomless, naked shirt, nude). Never add, remove or change clothes the notes and description don\'t.',
         'Give everyone whose face is in the picture an expression: their eyes, mouth and blush (smile, blush, half-closed eyes, open mouth, tongue out, tears, looking at viewer, and so on). '
             + 'Take it from the photo description first, then their face or expression notes and the mood in the scene notes, then the latest messages.',
         'Only what a camera sees: no sounds, smells, thoughts, feelings or backstory.',
