@@ -78,6 +78,9 @@ const OLD_SCREENSHOT_TAGS = 'phone screenshot, user interface';
 /** How much of each source the prompt writer gets */
 const LIMITS = { card: 3000, lore: 1000, persona: 1500, message: 700, recentMessages: 6 };
 
+/** Answer limits for the prompt model. Generous, because a reasoning model's thinking counts toward them */
+const ANSWER_TOKENS = { prompt: 2000, description: 1000 };
+
 /** Warnings already shown this session, so each shows once */
 const warned = new Set();
 
@@ -426,7 +429,7 @@ async function writePrompt(marker, message, style) {
     const scene = await getScene(marker, message);
     const request = buildWriterRequest({ marker, photographer: scene.characterName, sheets: scene.sheets, tracker: scene.tracker, recent: scene.recent, style });
     try {
-        const reply = await askPromptModel(request.systemPrompt, request.prompt, 800);
+        const reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.prompt);
         const prompt = parseWriterReply(reply, style);
         if (!prompt) {
             console.warn(LOG_PREFIX, 'The prompt model wrote no usable prompt, using the description instead:', reply);
@@ -878,7 +881,7 @@ async function sendPhotoForMessage(messageId) {
             + 'The description says only what can be seen (clothes, place, pose, expression, framing) in one or two sentences, '
             + 'and fits the scene notes and the latest messages. No other text.',
             `${scene.tracker ? `Scene notes (latest):\n${scene.tracker}\n\n` : ''}Latest messages:\n\n${scene.recent}\n\nThe photo ${scene.characterName} sends now:`,
-            300,
+            ANSWER_TOKENS.description,
         );
     } catch (error) {
         console.error(LOG_PREFIX, 'Photo description failed', error);
