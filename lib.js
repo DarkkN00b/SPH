@@ -1090,21 +1090,25 @@ export function hasRecentPhoto(chat, lookback = 4) {
 }
 
 /**
- * The reminder added to the prompt so the character sends photos on their own.
- * "sometimes" only reminds when no photo was sent recently; "often" always does.
+ * What's added to the prompt so the character sends photos on their own. Every level but "off" says how a
+ * photo is written, so one is never only told of: a photo without its marker gets no picture. "sometimes"
+ * sends one when it fits, with a nudge when no photo was sent recently; "often" sends one whenever it can.
  * @param {string} frequency One of FREQUENCIES
  * @param {{ characterName: string, userName: string, recentPhoto: boolean }} options
- * @returns {string} Empty when no reminder is needed
+ * @returns {string} Empty when off
  */
 export function buildNudge(frequency, { characterName, userName, recentPhoto }) {
-    const howTo = 'as [📷 Selfie: description] or [📷 Photo: description], describing only what can be seen: clothes, place, pose, expression, framing.';
-    if (frequency === 'often') {
-        return `[Photos: ${characterName} loves sending photos. While texting ${userName}, whenever there is something to show (an outfit, a place, a moment), ${characterName} sends one ${howTo}]`;
+    if (frequency !== 'sometimes' && frequency !== 'often') {
+        return '';
     }
-    if (frequency === 'sometimes' && !recentPhoto) {
-        return `[Photos: ${characterName} hasn't sent ${userName} a photo in a while. If ${characterName} is texting and something is worth showing (an outfit, a place, a moment), ${characterName} can send one ${howTo}]`;
-    }
-    return '';
+    const when = frequency === 'often'
+        ? `${characterName} loves sending photos. While texting ${userName}, whenever there is something to show (an outfit, a place, a moment), ${characterName} sends one.`
+        : recentPhoto
+            ? `${characterName} sends ${userName} a photo when it fits: when asked for one, or when there's something worth showing while texting.`
+            : `${characterName} hasn't sent ${userName} a photo in a while. If ${characterName} is texting and something is worth showing (an outfit, a place, a moment), ${characterName} can send one.`;
+    return `[Photos: ${when} A photo ${characterName} sends is written as [📷 Selfie: description] when ${characterName} takes it of themself (in a mirror too), `
+        + 'or [📷 Photo: description] otherwise, right where it\'s sent, describing only what can be seen: clothes, place, pose, expression, framing. '
+        + 'Never only tell of sending a photo: write its marker.]';
 }
 
 /**
@@ -1135,13 +1139,10 @@ export function parseDescriptionReply(reply) {
  * @returns {string}
  */
 export function appendPhotoToMessage(text, photo) {
-    const label = photo.kind === 'photo' ? 'Photo' : photo.kind === 'screenshot' ? 'Screenshot' : 'Selfie';
-    const description = String(photo.description).replace(/[[\]]/g, '').replace(/\s+/g, ' ').trim();
-    const marker = `[📷 ${label}: ${description}]`;
+    const marker = formatMarker(photo);
     const body = String(text ?? '').replace(/\s+$/, '');
 
-    const stamps = [...body.matchAll(/\*\*\[([^\]\n]+?) (\d{1,2}):(\d{2})\]\*\*/g)];
-    const last = stamps.at(-1);
+    const last = [...body.matchAll(SENDER_STAMP)].at(-1);
     if (!last) {
         return `${body}\n\n${marker}`;
     }
@@ -1149,6 +1150,118 @@ export function appendPhotoToMessage(text, photo) {
     const minutes = (Number(last[2]) * 60 + Number(last[3]) + 1) % (24 * 60);
     const time = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
     return `${body}\n\n**[${last[1]} ${time}]** ${marker}`;
+}
+
+/** A texting-style line's time stamp, such as **[Elena 22:31]**: sender, hours, minutes */
+const SENDER_STAMP = /\*\*\[([^\]\n]+?) (\d{1,2}):(\d{2})\]\*\*/g;
+
+/**
+ * A photo as a marker: [📷 Selfie: description].
+ * @param {{ kind: string, description: string }} photo
+ * @returns {string}
+ */
+function formatMarker(photo) {
+    const label = photo.kind === 'photo' ? 'Photo' : photo.kind === 'screenshot' ? 'Screenshot' : 'Selfie';
+    const description = String(photo.description).replace(/[[\]]/g, '').replace(/\s+/g, ' ').trim();
+    return `[📷 ${label}: ${description}]`;
+}
+
+/**
+ * Where words copied from a message end in it, matched without regard to case, spacing, or straight and
+ * curly quotes.
+ * @param {string} text
+ * @param {string} phrase
+ * @returns {number} -1 when they aren't there, or are too few to place anything by
+ */
+function findPhraseEnd(text, phrase) {
+    const words = String(phrase ?? '')
+        .replace(/^[\s"'“”‘’*_…]+|[\s"'“”‘’*_….!?,;:]+$/g, '')
+        .split(/\s+/)
+        .filter(Boolean);
+    if (words.join(' ').length < 8) {
+        return -1;
+    }
+    const pattern = words
+        .map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['‘’]/g, '[\'‘’]').replace(/["“”]/g, '["“”]'))
+        .join('\\s+');
+    const match = new RegExp(pattern, 'i').exec(String(text ?? ''));
+    return match ? match.index + match[0].length : -1;
+}
+
+/**
+ * Puts a photo into a message where it's sent: on its own line after the paragraph that holds `after`
+ * (words copied from the message), or at the end when they aren't found or are in its last paragraph.
+ * @param {string} text Message text
+ * @param {{ kind: string, description: string }} photo
+ * @param {string} [after]
+ * @returns {string}
+ */
+export function insertPhotoInMessage(text, photo, after = '') {
+    const body = String(text ?? '').replace(/\s+$/, '');
+    const end = findPhraseEnd(body, after);
+    const lineEnd = end < 0 ? -1 : body.indexOf('\n', end);
+    if (lineEnd < 0) {
+        return appendPhotoToMessage(body, photo);
+    }
+    // In a texting-style message it's a line from the sender, at the time of the text it follows
+    const stamp = [...body.slice(0, lineEnd).matchAll(SENDER_STAMP)].at(-1);
+    const line = stamp ? `${stamp[0]} ${formatMarker(photo)}` : formatMarker(photo);
+    return `${body.slice(0, lineEnd)}\n\n${line}\n\n${body.slice(lineEnd).replace(/^\n+/, '')}`;
+}
+
+/** Words for a photo, and for sending one: a message with both may tell of a photo it has no marker for */
+const PHOTO_WORDS = /\b(photos?|pics?|pictures?|selfies?|shots?|nudes?)\b/i;
+const SENDING_WORDS = /\b(hit send|sen[dt]s?|sending|attach(?:es|ed|ing)?|snap(?:s|ped|ping)?|forward(?:s|ed|ing)?|shar(?:e|es|ed|ing))\b/i;
+
+/**
+ * Whether a message may tell of sending a photo without writing its marker: it has no marker, and it speaks
+ * of a photo and of sending. The prompt model decides whether one is really sent (buildSentPhotoRequest).
+ * @param {string} text
+ * @returns {boolean}
+ */
+export function mentionsSentPhoto(text) {
+    const source = String(text ?? '');
+    return !parseMarkers(source).length && PHOTO_WORDS.test(source) && SENDING_WORDS.test(source);
+}
+
+/**
+ * Asks the prompt model whether a character's message sends a photo it only tells of, and what it shows.
+ * @param {{ characterName: string, userName: string, text: string, tracker?: string, earlier?: string }} options
+ * @returns {{ systemPrompt: string, prompt: string }}
+ */
+export function buildSentPhotoRequest({ characterName, userName, text, tracker = '', earlier = '' }) {
+    const systemPrompt = [
+        `You read a message from ${characterName} in a roleplay and say whether ${characterName} sends ${userName} a photo in it: one `
+        + `${characterName} sends in this message, just taken or picked from their phone. A photo that's only talked about, promised, `
+        + 'asked for, or sent by someone else doesn\'t count.',
+        'If none is sent, reply NONE. If one is, reply with these two lines and nothing else:',
+        `[📷 Selfie: description] when ${characterName} took it of themself (in a mirror too), or [📷 Photo: description] otherwise`,
+        'After: a few words copied exactly from the message, the end of the sentence in which the photo is sent',
+        'The description says what the photo shows, in one or two sentences: first what the message says about it, then the scene '
+        + 'notes for what it leaves out. Only what can be seen: clothes, place, pose, expression, framing. If the message sends more '
+        + 'than one photo, give the first.',
+    ].join('\n');
+    const prompt = [
+        tracker ? `Scene notes:\n${tracker}` : '',
+        earlier ? `Earlier messages:\n\n${earlier}` : '',
+        `${characterName}'s message:\n\n${text}`,
+    ].filter(Boolean).join('\n\n');
+    return { systemPrompt, prompt };
+}
+
+/**
+ * Reads the prompt model's answer to buildSentPhotoRequest.
+ * @param {string} reply
+ * @returns {{ kind: string, description: string, after: string } | null} null when no photo is sent
+ */
+export function parseSentPhotoReply(reply) {
+    const text = String(reply ?? '').trim();
+    const [marker] = parseMarkers(text);
+    if (!marker || !marker.description || /^none\b/i.test(text)) {
+        return null;
+    }
+    const after = text.match(/^\s*after\s*:\s*(.+)$/im)?.[1].trim() ?? '';
+    return { kind: marker.kind, description: marker.description, after };
 }
 
 /** Words that suggest a photo was taken upright: one person, an outfit, a mirror shot */

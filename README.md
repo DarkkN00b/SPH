@@ -93,10 +93,11 @@ Krea gets none. So that tame pictures stay tame, a general picture adds `nsfw, e
 
 ## Getting more photos
 
-A picture is only made when the character writes a marker. Two things help when they don't send many:
+A picture is only made when the character writes a marker. Three things make sure they do:
 
-- **Photo reminders** (per character, saved on the card): **Sometimes** adds a short reminder to the prompt when none of their last 4 messages had a photo. **Often** adds it before every reply. The reminder only suggests sending a photo while texting, so in-person scenes aren't affected. It's never added to background requests, to writing as you, or in group chats.
-- **Camera button** in a character message's ⋯ menu, or `/sendphoto [message id]`: the character sends a photo from that moment. The prompt model writes the description from the scene, the marker is added to the end of the message so the story knows about it, and the picture is made. Texting-style messages get a new `**[Name HH:MM]**` line a minute after their last one.
+- **Sending photos on their own** (per character, saved on the card; characters you've added under **Characters** start at **Sometimes**, others at **Off**). With each reply, the character is told how a photo is written, as a marker right where it's sent, so one is never only told of. **Sometimes** sends one when it fits: when you ask for one, or when there's something worth showing while texting, with a nudge when none of their last 4 messages had a photo. **Often** sends one whenever there's something to show. It never goes into background requests, writing as you, or group chats.
+- **Photos only told of:** when a new message says the character sent a photo but has no marker for it ("I found a decent shot and hit send"), the prompt model writes the marker from what the message says the photo shows, and it goes in where the photo is sent. The picture is then made like any other, when you tap **Generate**. It's only for characters who send photos on their own, costs one prompt-model request for messages that speak of a photo and of sending, and never changes greetings or a message you edited meanwhile. Turn it off with **Add the photo when a message only tells of sending one**.
+- **Camera button** in a character message's ⋯ menu, or `/sendphoto [message id]`: the character sends a photo from that moment, and the picture is made. A message that already tells of sending a photo gets that photo; otherwise the prompt model writes the description from the scene, and the marker is added to the end of the message so the story knows about it. Texting-style messages get a new `**[Name HH:MM]**` line a minute after their last one.
 
 ## Install
 
@@ -106,11 +107,11 @@ In SillyTavern, open **Extensions → Install extension** and paste this reposit
 
 Under **Extensions → Phone Photos**:
 
-- Show pictures in place of markers; make them automatically for new messages (off by default), and for which kinds
+- Show pictures in place of markers; make them automatically for new messages (off by default), and for which kinds; add the photo when a message only tells of sending one
 - **Pictures:** source, Kyrune key, model, model type, quality tags and negative prompt for that type, rating tags, style tags
 - **Prompts:** write prompts from the cards and the scene, prompt model, use zTracker's notes, which zTracker modules, and a zTracker module to run before each picture
 - **Characters:** add cards; see, edit or rewrite each one's base prompt for its model type; see or edit their outfit in the open chat
-- **[Character]'s pictures** (one-on-one chats): photo reminders (saved on the card), and a model and model type for just that character (saved in your settings, because model names depend on your source)
+- **[Character]'s pictures** (one-on-one chats): sending photos on their own (saved on the card), and a model and model type for just that character (saved in your settings, because model names depend on your source)
 - **Layout:** most pictures per message; portrait or landscape for each picture (default 832×1216 or 1216×832: selfies and screenshots are portrait, photos are portrait unless the description sounds like a wide scene); descriptions under pictures; extra tags for each kind (default for selfies: `selfie, looking at viewer`)
 
 ## Commands
@@ -120,7 +121,7 @@ Under **Extensions → Phone Photos**:
 
 ## Writing characters for it
 
-Tell the model how to write photos, for example in the system prompt:
+Characters who send photos on their own are told how to write them with each reply. For others, or to say more, tell the model in the system prompt, for example:
 
 > Photos are written as [📷 Photo: description] and selfies as [📷 Selfie: description]. Describe what is visible: clothes, place, pose and framing.
 

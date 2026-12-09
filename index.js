@@ -12,6 +12,7 @@ import {
     buildBasePromptRequest,
     buildFallbackPrompt,
     buildNudge,
+    buildSentPhotoRequest,
     buildWriterRequest,
     chooseModel,
     chooseOrientation,
@@ -36,12 +37,15 @@ import {
     getTrackerNames,
     usesTrackerModule,
     hasRecentPhoto,
+    insertPhotoInMessage,
     isAboutCharacter,
     mentionsName,
+    mentionsSentPhoto,
     mergeBasePrompts,
     parseBasePromptReply,
     parseDescriptionReply,
     parseMarkers,
+    parseSentPhotoReply,
     parseWriterReply,
     ratePicture,
     replaceMarkersInHtml,
@@ -60,6 +64,11 @@ const DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
     /** Make pictures as soon as a message arrives; off: tap each one, so nothing is made when something went wrong */
     autoGenerate: false,
+    /**
+     * When a new message from a character who sends photos on their own tells of sending one but has no marker
+     * for it, have the prompt model write the marker into the message, where the photo is sent
+     */
+    catchPhotos: true,
     autoKinds: Object.freeze({ photo: true, selfie: true, screenshot: false }),
     tags: Object.freeze({ photo: '', selfie: 'selfie, looking at viewer', screenshot: '' }),
     maxPerMessage: 3,
@@ -111,7 +120,7 @@ const DEFAULT_SETTINGS = Object.freeze({
 /** Old default screenshot tags, which made the model draw a phone screen instead of the photo in it */
 const OLD_SCREENSHOT_TAGS = 'phone screenshot, user interface';
 /** How much of each source the prompt writer gets */
-const LIMITS = { card: 3000, lore: 1000, persona: 1500, message: 700, photoMessage: 1500, recentMessages: 6 };
+const LIMITS = { card: 3000, lore: 1000, persona: 1500, message: 700, photoMessage: 1500, recentMessages: 6, sentPhotoMessage: 4000 };
 
 /** Answer limits for the prompt model. Generous, because a reasoning model's thinking counts toward them */
 const ANSWER_TOKENS = { prompt: 2000, description: 1000, base: 1000 };
@@ -439,6 +448,21 @@ function findSceneTracker(messageId) {
 }
 
 /**
+ * zTracker's notes as the prompt model reads them: each module's, headed by its name when there are several.
+ * @param {ReturnType<typeof findTrackerValues>} found
+ * @returns {string}
+ */
+function formatSceneTracker(found) {
+    return found
+        ? found.values
+            .map(entry => ({ name: entry.name, text: formatTracker(entry.value) }))
+            .filter(entry => entry.text)
+            .map((entry, i, all) => (all.length > 1 ? `[${entry.name}]\n` : '') + entry.text)
+            .join('\n\n')
+        : '';
+}
+
+/**
  * What the prompt writer knows about a picture: how the people look (from the cards, lorebook and persona)
  * and what's happening (zTracker's scene notes and the latest messages).
  * @param {import('./lib.js').Marker | null} marker
@@ -454,13 +478,7 @@ async function getScene(marker, message) {
 
     const moment = getPhotoMoment(marker, message, messageId);
     const trackerFound = moment.tracker;
-    const tracker = trackerFound
-        ? trackerFound.values
-            .map(entry => ({ name: entry.name, text: formatTracker(entry.value) }))
-            .filter(entry => entry.text)
-            .map((entry, i, all) => (all.length > 1 ? `[${entry.name}]\n` : '') + entry.text)
-            .join('\n\n')
-        : '';
+    const tracker = formatSceneTracker(trackerFound);
     const present = trackerFound ? getTrackerNames(trackerFound.values) : [];
 
     const sheets = [];
@@ -1010,13 +1028,17 @@ function findCharacter(message) {
 // Per-character settings
 
 /**
- * How often the character is reminded to send photos, saved on their card under data.extensions.phone_photos.
+ * How often the character sends photos on their own, saved on their card under data.extensions.phone_photos.
+ * Characters added under Characters send them when it fits ("sometimes") until their card says otherwise.
  * @param {any} character
  * @returns {string}
  */
 function getCardFrequency(character) {
     const frequency = character?.data?.extensions?.[MODULE]?.frequency;
-    return FREQUENCIES.includes(frequency) ? frequency : 'off';
+    if (FREQUENCIES.includes(frequency)) {
+        return frequency;
+    }
+    return character?.avatar && getSettings().basePrompts[character.avatar] ? 'sometimes' : 'off';
 }
 
 /** A reminder setting chosen in the panel but not yet saved, tied to the character it was chosen for */
@@ -1143,8 +1165,16 @@ function addCard(avatar) {
     $('#pp_card_search').val('');
     renderCardResults();
     renderCards();
+    // Added characters send photos on their own, unless their card says otherwise
+    onCardsChanged();
     writeBasePrompt(character, getCardStyle(avatar))
         .catch(error => toastr.error(`${character.name}'s base prompt wasn't written: ${error?.cause?.message || error?.message || error}`, TOAST_TITLE));
+}
+
+/** An added or removed card changes whether it sends photos on its own: show that, and use it for the next reply */
+function onCardsChanged() {
+    updateNudge();
+    updateCharacterBlock().catch(error => console.error(LOG_PREFIX, error));
 }
 
 /** Shows the added cards, each with its base prompt for its model type. */
@@ -1192,6 +1222,7 @@ function renderCards() {
                 getContext().saveSettingsDebounced();
                 renderCards();
                 renderCardResults();
+                onCardsChanged();
             });
         box.append($('<div class="pp_card"></div>').append(
             $('<div class="pp_card_row"></div>').append(...cardLabel(avatar, character?.name ?? entry.name ?? avatar),
@@ -1370,9 +1401,77 @@ function updateNudge(type) {
 /** Messages a photo is being added to right now */
 const sendingPhoto = new Set();
 
+/** Messages being checked for a photo they only tell of */
+const catching = new Set();
+
+/**
+ * A character's message that tells of sending a photo but has no marker for it gets one: the prompt model
+ * writes it from what the message says the photo shows, and it goes where the photo is sent. Its picture is
+ * then made like any other: on tap, or automatically when that's on.
+ * @param {number} messageId
+ * @param {{ asked?: boolean }} [options] asked: the user asked for a photo (camera button), so it doesn't
+ *   matter whether the character sends photos on their own
+ * @returns {Promise<string | null>} the added photo's key; null when none was added
+ */
+async function catchSentPhoto(messageId, { asked = false } = {}) {
+    const settings = getSettings();
+    const context = getContext();
+    const message = context.chat[messageId];
+    if (!message || message.is_user || message.is_system || catching.has(messageId)) {
+        return null;
+    }
+    const text = String(message.mes ?? '');
+    if (!mentionsSentPhoto(text)) {
+        return null;
+    }
+    if (!asked && (!settings.enabled || !settings.catchPhotos || getCardFrequency(findCharacter(message)?.character) === 'off')) {
+        return null;
+    }
+    const chatId = context.getCurrentChatId();
+    const characterName = message.name || context.name2;
+    catching.add(messageId);
+    let reply = '';
+    try {
+        const earlier = context.chat.slice(Math.max(0, messageId - 2), messageId)
+            .filter(entry => entry && !entry.is_system)
+            .map(entry => `${entry.name}: ${clip(entry.mes, LIMITS.message)}`)
+            .join('\n\n');
+        const request = buildSentPhotoRequest({
+            characterName,
+            userName: context.name1,
+            text: clip(text, LIMITS.sentPhotoMessage),
+            tracker: formatSceneTracker(findSceneTracker(messageId)),
+            earlier,
+        });
+        reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.description);
+    } catch (error) {
+        console.warn(LOG_PREFIX, 'Looking for a photo the message tells of failed', error);
+        return null;
+    } finally {
+        catching.delete(messageId);
+    }
+
+    const photo = parseSentPhotoReply(reply);
+    const current = getContext();
+    // Nothing changes if the user edited or swiped the message, or left the chat, meanwhile
+    if (!photo || current.getCurrentChatId() !== chatId || current.chat[messageId] !== message || message.mes !== text) {
+        return null;
+    }
+    message.mes = insertPhotoInMessage(text, photo, photo.after);
+    if (Array.isArray(message.swipes)) {
+        message.swipes[message.swipe_id ?? 0] = message.mes;
+    }
+    current.updateMessageBlock(messageId, message);
+    await current.saveChat();
+    console.info(LOG_PREFIX, `${characterName}'s message told of a photo without its marker; added it:`, photo);
+    // The message had no marker before, so this is the one
+    return parseMarkers(message.mes)[0]?.key ?? null;
+}
+
 /**
  * Has the character send a photo from the moment of one of their messages: the prompt model writes the
- * description, it's added to the message as a marker (so the story knows), and the picture is made.
+ * description, it's added to the message as a marker (so the story knows), and the picture is made. A
+ * message that already tells of sending a photo without its marker gets that photo.
  * @param {number} messageId
  */
 async function sendPhotoForMessage(messageId) {
@@ -1390,6 +1489,7 @@ async function sendPhotoForMessage(messageId) {
     sendingPhoto.add(messageId);
     let toast = null;
     let reply = '';
+    let caught = null;
     try {
         // The photo is written from zTracker's notes for this message: none without them
         let waitToast = null;
@@ -1410,16 +1510,20 @@ async function sendPhotoForMessage(messageId) {
             }
             return;
         }
-        const scene = await getScene(null, message);
-        toast = toastr.info(`${scene.characterName} is taking a photo…`, TOAST_TITLE, { timeOut: 0, extendedTimeOut: 0 });
-        reply = await askPromptModel(
-            'You write the photo a character sends in a texting roleplay. Reply with one line only: '
-            + '[📷 Selfie: description] when the character photographs themself, or [📷 Photo: description] otherwise. '
-            + 'The description says only what can be seen (clothes, place, pose, expression, framing) in one or two sentences, '
-            + 'and fits the scene notes and the latest messages. No other text.',
-            `${scene.tracker ? `Scene notes (latest):\n${scene.tracker}\n\n` : ''}Latest messages:\n\n${scene.recent}\n\nThe photo ${scene.characterName} sends now:`,
-            ANSWER_TOKENS.description,
-        );
+        toast = toastr.info(`${message.name || context.name2} is taking a photo…`, TOAST_TITLE, { timeOut: 0, extendedTimeOut: 0 });
+        // A photo the message already tells of is the one it sends
+        caught = await catchSentPhoto(messageId, { asked: true });
+        if (!caught) {
+            const scene = await getScene(null, message);
+            reply = await askPromptModel(
+                'You write the photo a character sends in a texting roleplay. Reply with one line only: '
+                + '[📷 Selfie: description] when the character photographs themself, or [📷 Photo: description] otherwise. '
+                + 'The description says only what can be seen (clothes, place, pose, expression, framing) in one or two sentences, '
+                + 'and fits the scene notes and the latest messages. No other text.',
+                `${scene.tracker ? `Scene notes (latest):\n${scene.tracker}\n\n` : ''}Latest messages:\n\n${scene.recent}\n\nThe photo ${scene.characterName} sends now:`,
+                ANSWER_TOKENS.description,
+            );
+        }
     } catch (error) {
         console.error(LOG_PREFIX, 'Photo description failed', error);
         toastr.error(`The prompt model request failed: ${error?.cause?.message || error?.message || error}`, TOAST_TITLE);
@@ -1431,6 +1535,10 @@ async function sendPhotoForMessage(messageId) {
         }
     }
 
+    if (caught) {
+        await generatePhotos(messageId, { keys: [caught] });
+        return;
+    }
     const photo = parseDescriptionReply(reply);
     if (!photo) {
         console.warn(LOG_PREFIX, 'Unusable photo description:', reply);
@@ -1750,15 +1858,22 @@ function findLastCharacterMessageId() {
 
 function onMessageReceived(messageId, type) {
     const settings = getSettings();
-    // Greetings are skipped so opening or re-rolling a chat never spends credits on its own
-    if (!settings.enabled || !settings.autoGenerate || type === 'first_message') {
+    // Greetings are skipped so opening or re-rolling a chat never spends credits or changes them on its own
+    if (!settings.enabled || type === 'first_message') {
         return;
     }
     const id = Number(messageId);
     // Let SillyTavern finish rendering the message first
-    setTimeout(() => {
-        generatePhotos(id, { kinds: settings.autoKinds, limit: Number(settings.maxPerMessage) || 0, justArrived: true })
-            .catch(error => console.error(LOG_PREFIX, error));
+    setTimeout(async () => {
+        try {
+            // A photo the message only tells of gets its marker first, so it's made with the others
+            await catchSentPhoto(id);
+            if (settings.autoGenerate) {
+                await generatePhotos(id, { kinds: settings.autoKinds, limit: Number(settings.maxPerMessage) || 0, justArrived: true });
+            }
+        } catch (error) {
+            console.error(LOG_PREFIX, error);
+        }
     }, 0);
 }
 
@@ -1887,6 +2002,10 @@ function renderSettings() {
                     <span>Make pictures automatically for new messages</span>
                 </label>
                 <div class="pp_kinds">${kindCheckboxes}</div>
+                <label class="checkbox_label" for="pp_catch_photos" title="When a new message says a photo was sent but has no [📷 …] marker for it, the prompt model writes one where it's sent, from what the message says the photo shows">
+                    <input type="checkbox" id="pp_catch_photos" ${settings.catchPhotos ? 'checked' : ''}>
+                    <span>Add the photo when a message only tells of sending one (characters who send photos on their own)</span>
+                </label>
 
                 <h4>Pictures</h4>
                 <label for="pp_source"><small>Picture source</small></label>
@@ -1957,11 +2076,11 @@ function renderSettings() {
 
                 <div id="pp_character_block" class="pp_character_block">
                     <h4 id="pp_character_title">This character's pictures</h4>
-                    <label for="pp_frequency"><small>Photo reminders: nudge them to send photos on their own (saved on the card)</small></label>
+                    <label for="pp_frequency"><small>Sending photos on their own: they're told how to send one with each reply (saved on the card; characters added above start at Sometimes)</small></label>
                     <select id="pp_frequency" class="text_pole">
                         <option value="off">Off</option>
-                        <option value="sometimes">Sometimes: when none of their last ${NUDGE_LOOKBACK} messages had one</option>
-                        <option value="often">Often: before every reply</option>
+                        <option value="sometimes">Sometimes: when it fits, nudged when none of their last ${NUDGE_LOOKBACK} messages had one</option>
+                        <option value="often">Often: whenever there's something to show</option>
                     </select>
                     <label for="pp_character_model"><small>Model</small></label>
                     <select id="pp_character_model" class="text_pole"></select>
@@ -2007,6 +2126,10 @@ function renderSettings() {
     });
     $('#pp_auto').on('input', function () {
         settings.autoGenerate = !!$(this).prop('checked');
+        save();
+    });
+    $('#pp_catch_photos').on('input', function () {
+        settings.catchPhotos = !!$(this).prop('checked');
         save();
     });
     $('.pp_auto_kind').on('input', function () {
