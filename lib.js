@@ -111,7 +111,8 @@ export const FREQUENCIES = ['off', 'sometimes', 'often'];
 
 /**
  * How each model family wants its prompt: tags, tags plus a sentence, or plain sentences,
- * and the quality tags it was trained with.
+ * and the quality tags it was trained with. ratings: its tag for each rating (see RATINGS);
+ * ratingNegatives: what goes into the negative prompt at a rating, to keep a tamer picture tame.
  */
 export const STYLE_PRESETS = Object.freeze({
     illustrious: {
@@ -119,24 +120,32 @@ export const STYLE_PRESETS = Object.freeze({
         format: 'tags',
         quality: 'masterpiece, best quality, amazing quality, very aesthetic, absurdres',
         negative: 'worst quality, low quality, bad quality, lowres, blurry, ugly, bad anatomy, bad hands, missing fingers, extra fingers, watermark, signature, jpeg artifacts, text, sketch, artist name, username',
+        ratings: { general: 'general', sensitive: 'sensitive', questionable: 'nsfw', explicit: 'nsfw, explicit' },
+        ratingNegatives: { general: 'nsfw, explicit', sensitive: 'explicit' },
     },
     noob: {
         label: 'NoobAI',
         format: 'tags',
         quality: 'masterpiece, best quality, newest, absurdres, highres',
         negative: 'worst quality, low quality, old, early, lowres, bad anatomy, bad hands, extra fingers, signature, username, logo, watermark, text',
+        ratings: { general: 'general', sensitive: 'sensitive', questionable: 'nsfw', explicit: 'nsfw, explicit' },
+        ratingNegatives: { general: 'nsfw, explicit', sensitive: 'explicit' },
     },
     pony: {
         label: 'Pony',
         format: 'tags',
         quality: 'score_9, score_8_up, score_7_up',
         negative: 'score_6, score_5, score_4, worst quality, low quality, bad anatomy, bad hands, watermark, text',
+        ratings: { general: 'rating_safe', sensitive: 'rating_questionable', questionable: 'rating_questionable', explicit: 'rating_explicit' },
+        ratingNegatives: { general: 'rating_explicit, rating_questionable', sensitive: 'rating_explicit' },
     },
     anima: {
         label: 'Anima',
         format: 'hybrid',
         quality: 'masterpiece, best quality',
         negative: 'worst quality, low quality, blurry, jpeg artifacts, bad anatomy, bad hands, watermark, text',
+        ratings: { general: 'safe', sensitive: 'sensitive', questionable: 'nsfw', explicit: 'nsfw, explicit' },
+        ratingNegatives: { general: 'nsfw, explicit', sensitive: 'explicit' },
     },
     krea: {
         label: 'Krea (natural language)',
@@ -191,6 +200,128 @@ export function ensureTags(prompt, required) {
         }
     }
     return result.join(', ');
+}
+
+/** How much a picture shows, tamest first: Danbooru's ratings, which tag models were trained with */
+export const RATINGS = ['general', 'sensitive', 'questionable', 'explicit'];
+
+/** Words after nude or naked that make it a colour or a piece of clothing (nude heels, naked apron) */
+const NOT_NUDE = 'heels|lipstick|lips|colou?r|makeup|stockings|pantyhose|tights|shoes|pumps|sandals|bra|panties|top|dress|tone|pink|beige|shirt|apron|towel|sweater|jacket|coat|cardigan|ribbon|bodysuit|filter|nails?|polish|leotard|swimsuit|bikini|lingerie|slip|gown|eye|sheet';
+
+/** Signs of each rating in a tag, checked strongest first; the hybrid format's closing sentence is read the same way */
+const RATING_SIGNS = [
+    ['explicit', [
+        new RegExp(`\\b(?:nude|naked)\\b(?!\\s+(?:${NOT_NUDE})\\b)`, 'i'),
+        /\b(?:pussy|vulva|vagina|clitoris|labia|penis|cock|testicles|scrotum|erection|pubic hair|anus)\b/i,
+        /\b(?:sex|vaginal|anal|oral|fellatio|blowjob|deepthroat|irrumatio|cunnilingus|anilingus|handjob|footjob|paizuri|titfuck|masturbation|fingering|tribadism|creampie|bukkake|squirting|missionary|doggystyle|cowgirl position|mating press|full nelson|spitroast)\b/i,
+        /\b(?:cum|cumdrip|cumming|ejaculation|semen|precum)\b/i,
+    ]],
+    ['questionable', [
+        /\b(?:nipples?|areolae?)\b/i,
+        /\b(?:topless(?! male)|bottomless|no panties|bare breasts|breasts out|exposed breasts|nipple slip|naked apron|bulge|groping|breast grab|ass grab|undressing|partially undressed|panties aside|panty pull|clothing aside|bra pull|bra lift|breast sucking|sex toy|vibrator|dildo)\b/i,
+    ]],
+    ['sensitive', [
+        /\b(?:underwear|lingerie|bra|panties|thong|g-string|bikini|swimsuit|leotard|cleavage|underboob|sideboob|see-through|wet clothes|towel|naked shirt|naked sheet|negligee|babydoll|garter belt|garter straps|pantyshot|upskirt|downblouse|ass|butt crack|spread legs|straddling|seductive|sexy|sultry|suggestive|dress pulled up|skirt lift|strap slip|hickey|kiss mark|bath|bathing|shower|bathtub|onsen|bondage|shibari|latex)\b/i,
+    ]],
+];
+
+/** Nipples under clothes count as sensitive, not questionable */
+const COVERED_NIPPLES = /\bcovered nipples?\b|\bnipples? (?:through|under|visible through)\b|\bpasties\b/i;
+
+/** A tag that is itself a rating: the writer's own, or one left in an edited prompt */
+const RATING_TAG = /^(?:general|sensitive|questionable|explicit|nsfw|sfw|safe|r-?18|rating[\s:_-]*(?:general|safe|sensitive|questionable|explicit|g|s|q|e))$/i;
+
+/**
+ * Reads a rating word: a rating's name, a model's rating tag, or a common synonym.
+ * @param {string} word
+ * @returns {number} Index in RATINGS, or -1 when it isn't one
+ */
+export function readRating(word) {
+    const clean = String(word ?? '').toLowerCase().replace(/[*_"'.]/g, ' ').replace(/^\s*rating[\s:-]*/, '').trim();
+    const names = { general: 0, g: 0, safe: 0, sfw: 0, sensitive: 1, s: 1, suggestive: 1, questionable: 2, q: 2, nsfw: 2, explicit: 3, e: 3, r18: 3, 'r-18': 3 };
+    return names[clean] ?? -1;
+}
+
+/**
+ * How much a prompt's tags show, from the strongest sign in any of them.
+ * @param {string} prompt
+ * @returns {number} Index in RATINGS
+ */
+export function rateTags(prompt) {
+    return Math.max(0, ...splitTags(prompt).map(rateTag));
+}
+
+/**
+ * @param {string} tag
+ * @returns {number} Index in RATINGS
+ */
+function rateTag(tag) {
+    const covered = COVERED_NIPPLES.test(tag);
+    for (const [rating, signs] of RATING_SIGNS) {
+        if (!(covered && rating === 'questionable') && signs.some(sign => sign.test(tag))) {
+            return RATINGS.indexOf(rating);
+        }
+    }
+    return covered ? RATINGS.indexOf('sensitive') : 0;
+}
+
+/**
+ * Rates a picture: the stronger of what its tags show and what the prompt writer said, so a missing
+ * explicit can't make a nude picture come out tame. Takes any rating tags out of the prompt, since the
+ * model type's own tag for the rating goes in front.
+ * @param {string} prompt
+ * @param {{ style: string, rating?: string }} options rating: the writer's rating line, if any
+ * @returns {{ prompt: string, rating: string, tags: string, negative: string }} tags and negative are '' for
+ *   a model type without rating tags
+ */
+export function ratePicture(prompt, { style, rating = '' }) {
+    const preset = STYLE_PRESETS[style];
+    if (!preset?.ratings || preset.format === 'natural') {
+        return { prompt, rating: '', tags: '', negative: '' };
+    }
+    const tags = splitTags(prompt);
+    const own = tags.filter(tag => RATING_TAG.test(tag)).map(readRating);
+    const rest = tags.filter(tag => !RATING_TAG.test(tag)).join(', ');
+    const name = RATINGS[Math.max(readRating(rating), rateTags(rest), ...own)];
+    return { prompt: rest, rating: name, tags: preset.ratings[name] ?? '', negative: preset.ratingNegatives?.[name] ?? '' };
+}
+
+/**
+ * Takes the "Rating: …" line out of the prompt writer's reply.
+ * @param {string} reply
+ * @returns {{ text: string, rating: string }} rating: the word given, '' when there's none
+ */
+export function takeRatingLine(reply) {
+    let rating = '';
+    const rest = [];
+    for (const line of String(reply ?? '').split('\n')) {
+        const match = !rating && line.replace(/[*_]{1,3}/g, '').trim().match(/^rating\s*:\s*(.*)$/i);
+        if (match) {
+            rating = match[1].trim().split(/[\s,(]/)[0].replace(/[.]+$/, '');
+            continue;
+        }
+        rest.push(line);
+    }
+    return { text: rest.join('\n'), rating };
+}
+
+/** Tags that put a phone in the picture */
+const PHONE_TAG = /^(?:holding (?:a |her |his |their )?(?:phone|cellphone|smartphone|cell phone)|(?:cell |smart)?phone|cellphone|smartphone|phone screen)$/i;
+
+/**
+ * An arm's-length selfie is taken with the phone the picture is seen from, so no phone shows: tag models
+ * often put one in the other hand. Takes phone tags out of such a selfie and gives tags for its negative.
+ * A mirror selfie keeps its phone.
+ * @param {string} prompt
+ * @param {Pick<Marker, 'kind' | 'description'>} marker
+ * @returns {{ prompt: string, negative: string[] }}
+ */
+export function fixSelfiePhone(prompt, marker) {
+    if (marker?.kind !== 'selfie' || /\bmirror\b/i.test(`${marker.description} ${prompt}`)) {
+        return { prompt, negative: [] };
+    }
+    const tags = splitTags(prompt);
+    return { prompt: tags.filter(tag => !PHONE_TAG.test(tag)).join(', '), negative: ['holding phone', 'cellphone', 'smartphone'] };
 }
 
 /**
@@ -256,6 +387,8 @@ export function findTrackerValues(chat, messageId, options = {}) {
 
 /** zTracker modules about wants, story or thoughts rather than what's seen: left out of pictures unless chosen */
 const UNSEEN_MODULES = /kink|desire|plot|mind|memor|relationship/i;
+/** Modules about what's seen, used by default even when they also hold thoughts (a "Scene and Mind" module) */
+const SEEN_MODULES = /scene|photo|picture|look|appearance|outfit|body/i;
 
 /**
  * Whether a zTracker module's notes go to the prompt writer: the user's choice, or by default every module
@@ -266,7 +399,8 @@ const UNSEEN_MODULES = /kink|desire|plot|mind|memor|relationship/i;
  */
 export function usesTrackerModule(module, choices = {}) {
     const own = choices?.[module.id];
-    return typeof own === 'boolean' ? own : !UNSEEN_MODULES.test(`${module.id} ${module.name}`);
+    const label = `${module.id} ${module.name}`;
+    return typeof own === 'boolean' ? own : !UNSEEN_MODULES.test(label) || SEEN_MODULES.test(label);
 }
 
 /**
@@ -294,7 +428,7 @@ export function getTrackerModules(zTrackerSettings) {
 const VISUAL_KEYS = /time|date|place|location|setting|scene|weather|light|present|character|people|cloth|outfit|wear|appearance|look|hair|face|expression|mood|stage|position|pose|object/i;
 
 /** Tracker fields a camera can't see (smells, sounds, plans, feelings about the relationship): left out of a picture's notes */
-const UNSEEN_KEYS = /scent|smell|sound|senses|breath|pulse|^condition|hunger|thirst|cycle|sore|orgasm|leaning|craving|desire|^need|agenda|unspoken|^next|trust|affection|memor|learned|agreement|thread|turning|offscreen|^view|relationship|^mind$/i;
+const UNSEEN_KEYS = /scent|smell|sound|senses|breath|pulse|^condition|hunger|thirst|cycle|sore|orgasm|leaning|craving|desire|^need|agenda|unspoken|^next|trust|affection|memor|learned|agreement|thread|turning|offscreen|^view|relationship|^mind$|^cast$/i;
 
 /**
  * An object's fields as "key: value; …", without the ones a camera can't see.
@@ -390,6 +524,37 @@ export function getTrackerNames(values) {
         }
     }
     return [...names];
+}
+
+/**
+ * A person's current outfit from a tracker module that keeps one in tags, such as a photo module: any
+ * entry with a name and an outfit field. The latest one wins.
+ * @param {{ name: string, value: Record<string, any>, messageId: number }[]} values From findTrackerValues
+ * @param {string[]} names The person's names (see getNameVariants)
+ * @returns {{ outfit: string, messageId: number, module: string } | null}
+ */
+export function findTrackerOutfit(values, names) {
+    const wanted = names.map(name => String(name).trim().toLowerCase()).filter(Boolean);
+    const same = (name) => wanted.some(want => want === name || name.startsWith(`${want} `) || want.startsWith(`${name} `));
+    /** @type {{ outfit: string, messageId: number, module: string } | null} */
+    let best = null;
+    const visit = (node, entry, depth) => {
+        if (!node || typeof node !== 'object' || depth > 4) {
+            return;
+        }
+        const name = typeof node.name === 'string' ? node.name.trim().toLowerCase() : '';
+        const outfit = typeof node.outfit === 'string' ? node.outfit.trim() : '';
+        if (name && outfit && same(name) && (!best || entry.messageId > best.messageId)) {
+            best = { outfit, messageId: entry.messageId, module: entry.name };
+        }
+        for (const child of Object.values(node)) {
+            visit(child, entry, depth + 1);
+        }
+    };
+    for (const entry of values ?? []) {
+        visit(entry.value, entry, 0);
+    }
+    return best;
 }
 
 /**
@@ -655,7 +820,14 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         natural: `${ownEyes} Say so plainly: a first-person view looking down at their own body.`,
     }[format];
     const baseNames = bases.map(base => base.name).join(' and ');
-    const outfitLines = `Start your reply with one line per person: ${bases.map(base => `"Outfit ${base.name}: "`).join(', ')} and `
+    // Tag models need a rating tag to draw nudity and sex as asked; it's added from this line (see ratePicture)
+    const rated = format !== 'natural';
+    const ratingRule = !rated ? '' : 'Start your reply with a line "Rating: " and one word for how much the picture shows: '
+        + 'general (nothing sexual and no more skin than in public), sensitive (underwear, swimwear, cleavage or a suggestive pose), '
+        + 'questionable (bare breasts or nipples, or nudity with the genitals out of view) or explicit (genitals in view, sex or cum). '
+        + 'Leave rating tags (general, sensitive, nsfw, explicit) out of the prompt: they are added from this line.'
+        + (bases.length ? '' : ' Then write "Prompt: " and the prompt.');
+    const outfitLines = `${rated ? 'After the Rating line, write' : 'Start your reply with'} one line per person: ${bases.map(base => `"Outfit ${base.name}: "`).join(', ')} and `
         + (format === 'natural' ? 'a short list of' : 'the tags for')
         + ' everything they are wearing right now and how it\'s worn (black dress, dress pulled up, bra pull, high heels; nude when they wear nothing). '
         + 'Start from their outfit so far, when given, and change only what the photo description, scene notes or latest messages say changed. ';
@@ -682,6 +854,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         `Selfie: ${photographer} takes it of themself, at arm's length or in a mirror. Photo: taken by ${photographer}, who isn't in it unless the description says so. `
             + 'Screenshot: show only the picture inside it (such as a profile photo), with no phone, app screen or text.',
         viewRules,
+        ratingRule,
         baseRule,
     ].filter(Boolean).join('\n');
 
@@ -827,14 +1000,15 @@ export function getStyleTags(style, overrides = {}) {
 }
 
 /**
- * Puts the quality tags, then the user's style tags, in front of a prompt.
+ * Puts the quality tags, then the rating tag, then the user's style tags, in front of a prompt.
  * @param {string} prompt
  * @param {string} quality Quality tags, or '' for none
  * @param {string} [styleTags] Tags for every picture, such as "semi-realistic"
+ * @param {string} [rating] The model type's tag for the picture's rating (see ratePicture)
  * @returns {string}
  */
-export function addQualityTags(prompt, quality, styleTags = '') {
-    return [quality, styleTags, prompt].map(part => String(part ?? '').trim().replace(/^,+|,+$/g, '').trim()).filter(Boolean).join(', ');
+export function addQualityTags(prompt, quality, styleTags = '', rating = '') {
+    return [quality, rating, styleTags, prompt].map(part => String(part ?? '').trim().replace(/^,+|,+$/g, '').trim()).filter(Boolean).join(', ');
 }
 
 /**

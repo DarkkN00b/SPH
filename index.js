@@ -21,9 +21,11 @@ import {
     escapeHtml,
     findLatestOutfit,
     findLoreEntries,
+    findTrackerOutfit,
     findTrackerValues,
     formatTracker,
     fixLookTags,
+    fixSelfiePhone,
     getDimensions,
     getLookGuards,
     getNameVariants,
@@ -39,8 +41,10 @@ import {
     parseDescriptionReply,
     parseMarkers,
     parseWriterReply,
+    ratePicture,
     replaceMarkersInHtml,
     takeOutfitLines,
+    takeRatingLine,
 } from './lib.js';
 import { generateKyruneImage, listKyruneModels } from './kyrune.js';
 
@@ -82,6 +86,11 @@ const DEFAULT_SETTINGS = Object.freeze({
     /** Which zTracker modules feed pictures, by module id; missing ones use usesTrackerModule's default */
     trackerModules: Object.freeze({}),
     /**
+     * A zTracker module to run on a message before its pictures are made, when it has no notes there yet:
+     * a photo module kept off zTracker's after-each-reply run, so it costs a call only for pictures. '' for none.
+     */
+    photoModule: '',
+    /**
      * Cards added under Characters, by avatar file name: { name, prompts: { [model type]: base prompt } }.
      * A base prompt is how the character always looks, written from the card; '' when the card has no single character.
      */
@@ -90,6 +99,8 @@ const DEFAULT_SETTINGS = Object.freeze({
     styleQuality: true,
     /** Tags for every picture, after the quality tags, such as "semi-realistic" */
     styleTags: '',
+    /** Put the model type's rating tag (general, sensitive, nsfw, explicit) in each picture, from what it shows */
+    ratingTags: true,
     /** The user's own quality tags and negative prompt, by model type; missing ones use the defaults */
     styleOverrides: Object.freeze({}),
 });
@@ -401,6 +412,25 @@ async function getLoreEntries(character) {
 }
 
 /**
+ * zTracker's latest notes at a message, from the modules zTracker has on (a deleted or switched-off module
+ * leaves its old notes in the chat) that are chosen for pictures, plus the photo module run for them.
+ * @param {number} messageId
+ * @returns {ReturnType<typeof findTrackerValues>}
+ */
+function findSceneTracker(messageId) {
+    const context = getContext();
+    const settings = getSettings();
+    if (!settings.useTracker) {
+        return null;
+    }
+    const modules = getTrackerModules(context.extensionSettings.zTracker)
+        ?.filter(module => module.id === settings.photoModule || usesTrackerModule(module, settings.trackerModules))
+        // The photo module runs for each picture, so its older notes go stale like those of a module that runs after every reply
+        .map(module => (module.id === settings.photoModule ? { ...module, auto: true } : module)) ?? null;
+    return findTrackerValues(context.chat, messageId, { modules });
+}
+
+/**
  * What the prompt writer knows about a picture: how the people look (from the cards, lorebook and persona)
  * and what's happening (zTracker's scene notes and the latest messages).
  * @param {import('./lib.js').Marker | null} marker
@@ -408,18 +438,13 @@ async function getLoreEntries(character) {
  */
 async function getScene(marker, message) {
     const context = getContext();
-    const settings = getSettings();
     const character = findCharacter(message)?.character;
     const characterName = message.name || context.name2;
     const userName = context.name1;
     const messageId = context.chat.indexOf(message);
     const substitute = (text) => context.substituteParams(String(text ?? ''));
 
-    // Only the modules zTracker has on (a deleted or switched-off module leaves its old notes in the chat)
-    // and that are chosen for pictures
-    const modules = getTrackerModules(context.extensionSettings.zTracker)
-        ?.filter(module => usesTrackerModule(module, settings.trackerModules)) ?? null;
-    const trackerFound = settings.useTracker ? findTrackerValues(context.chat, messageId, { modules }) : null;
+    const trackerFound = findSceneTracker(messageId);
     const tracker = trackerFound
         ? trackerFound.values
             .map(entry => ({ name: entry.name, text: formatTracker(entry.value) }))
@@ -458,15 +483,16 @@ async function getScene(marker, message) {
  * @param {any} message
  * @param {string} style
  * @param {PictureBase[]} [bases]
- * @returns {Promise<{ prompt: string, outfits: Record<string, string> }>} prompt '' if the model didn't write a
- *   usable one; outfits by name
+ * @returns {Promise<{ prompt: string, outfits: Record<string, string>, rating: string }>} prompt '' if the model didn't
+ *   write a usable one; outfits by name; rating: the writer's rating line, '' when it gave none
  */
 async function writePrompt(marker, message, style, bases = []) {
     const scene = await getScene(marker, message);
     const request = buildWriterRequest({ marker, photographer: scene.characterName, sheets: scene.sheets, tracker: scene.tracker, recent: scene.recent, style, bases });
     try {
         const reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.prompt);
-        const { text, outfits } = takeOutfitLines(reply, bases.map(base => base.name));
+        const rated = takeRatingLine(reply);
+        const { text, outfits } = takeOutfitLines(rated.text, bases.map(base => base.name));
         const prompt = parseWriterReply(text, style);
         if (!prompt) {
             console.warn(LOG_PREFIX, 'The prompt model wrote no usable prompt, using the description instead:', reply);
@@ -476,11 +502,11 @@ async function writePrompt(marker, message, style, bases = []) {
         for (const [name, outfit] of Object.entries(outfits)) {
             cleanOutfits[name] = parseWriterReply(outfit, style) ?? '';
         }
-        return { prompt: prompt ?? '', outfits: cleanOutfits };
+        return { prompt: prompt ?? '', outfits: cleanOutfits, rating: rated.rating };
     } catch (error) {
         console.warn(LOG_PREFIX, 'The prompt model could not write the prompt, using the description instead', error);
         warnOnce('writer-failed', `The prompt model failed (${error?.cause?.message || error?.message || error}), so the description was used as the prompt.`);
-        return { prompt: '', outfits: {} };
+        return { prompt: '', outfits: {}, rating: '' };
     }
 }
 
@@ -565,7 +591,8 @@ function getStartOutfit(avatar) {
 /**
  * The base prompts of added cards' characters in a picture: the sender when it shows them (a selfie, or
  * a photo naming them), and anyone else whose name the description gives. Missing ones are written now.
- * Each comes with the outfit they wore in their latest picture before this one in the chat.
+ * Each comes with the outfit they wore in their latest picture before this one in the chat, or the outfit a
+ * tracker module keeps for them (such as a photo module) when that's newer.
  * @param {import('./lib.js').Marker} marker
  * @param {any} message
  * @param {string} style
@@ -578,6 +605,7 @@ async function getPictureBases(marker, message, style, onStage) {
     const messageId = chat.indexOf(message);
     const sender = findCharacter(message)?.character;
     const named = (character) => getNameVariants(character.name).some(name => mentionsName(marker.description, name));
+    const trackerValues = findSceneTracker(messageId)?.values ?? [];
     const bases = [];
     for (const [avatar, entry] of Object.entries(settings.basePrompts)) {
         const character = characters.find(x => x.avatar === avatar);
@@ -598,7 +626,9 @@ async function getPictureBases(marker, message, style, onStage) {
         }
         if (prompt.trim()) {
             const last = findLatestOutfit(chat, messageId, avatar, { excludeKey: marker.key, start: getStartOutfit(avatar) });
-            bases.push({ avatar, name: character.name, prompt: prompt.trim(), outfit: last?.outfit ?? '' });
+            const tracked = findTrackerOutfit(trackerValues, getNameVariants(character.name));
+            const outfit = tracked && (!last || tracked.messageId >= last.messageId) ? tracked.outfit : last?.outfit ?? '';
+            bases.push({ avatar, name: character.name, prompt: prompt.trim(), outfit });
         }
     }
     return bases;
@@ -624,28 +654,36 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     /**
      * @param {string} prompt
      * @param {Record<string, string> | undefined} outfits
+     * @param {string[]} [avoid] More for the negative: no phone in an arm's-length selfie, nothing beyond the rating
      */
-    const finish = (prompt, outfits) => {
+    const finish = (prompt, outfits, avoid = []) => {
         // Keep the hair as the prompt says: brown hair keeps red and orange out of the picture
         const guards = tagModel ? getLookGuards(prompt).join(', ') : '';
-        const negative = [settings.styleQuality ? styleTags.negative.trim().replace(/,+$/, '') : '', guards, SAFETY_NEGATIVE].filter(Boolean).join(', ');
+        const negative = [settings.styleQuality ? styleTags.negative.trim().replace(/,+$/, '') : '', guards, ...avoid, SAFETY_NEGATIVE].filter(Boolean).join(', ');
         return { prompt, negative, style, ...(outfits && Object.keys(outfits).length ? { outfits } : {}) };
     };
 
     if (promptOverride.trim()) {
-        // The same picture made again from its saved prompt: it keeps the outfits saved with it
-        return finish(promptOverride.trim(), getPhotos(message)[marker.key]?.outfits);
+        // The same picture made again from its saved prompt, word for word: it keeps the outfits saved with it
+        const prompt = promptOverride.trim();
+        const avoid = tagModel ? fixSelfiePhone(prompt, marker).negative : [];
+        if (tagModel && settings.ratingTags) {
+            avoid.push(ratePicture(prompt, { style }).negative);
+        }
+        return finish(prompt, getPhotos(message)[marker.key]?.outfits, avoid);
     }
 
     const kindTags = String(settings.tags[marker.kind] ?? '');
     const bases = await getPictureBases(marker, message, style, onStage);
     let body = '';
+    let writerRating = '';
     /** Outfits that go into this picture, by avatar */
     const wearing = {};
     if (settings.promptWriter) {
         onStage('Writing the prompt…');
         const reply = await writePrompt(marker, message, style, bases);
         body = reply.prompt;
+        writerRating = reply.rating;
         // Without a new outfit line, what they wore last carries over
         for (const base of bases) {
             wearing[base.avatar] = body ? (reply.outfits[base.name] || base.outfit) : '';
@@ -664,16 +702,30 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     if (!body) {
         body = buildFallbackPrompt(marker, { kindTags, style });
     }
+    /** @type {string[]} */
+    const avoid = [];
+    let rating = '';
     if (tagModel) {
         // Each base prompt and outfit goes in word for word, so the character looks and dresses the same from picture to picture
         body = mergeBasePrompts(body, bases.map(base => [base.prompt, wearing[base.avatar]].filter(Boolean).join(', ')));
         body = ensureTags(body, kindTags.split(',').map(tag => tag.trim()).filter(Boolean));
         // The writer still slips in words like chestnut hair, which tag models draw orange
         body = fixLookTags(body);
+        // An arm's-length selfie is taken with the phone, so none shows in it
+        const selfie = fixSelfiePhone(body, marker);
+        body = selfie.prompt;
+        avoid.push(...selfie.negative);
+        if (settings.ratingTags) {
+            // Tag models draw nudity and sex reliably only with a rating tag that allows them
+            const rated = ratePicture(body, { style, rating: writerRating });
+            body = rated.prompt;
+            rating = rated.tags;
+            avoid.push(rated.negative);
+        }
     } else if (bases.length && !written) {
         body = [...bases.map(base => base.prompt), body].join(' ');
     }
-    return finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags), outfits);
+    return finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating), outfits, avoid);
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1171,9 +1223,27 @@ function renderTrackerModules() {
                 settings.trackerModules[module.id] = !!$(this).prop('checked');
                 getContext().saveSettingsDebounced();
             });
-        const label = module.auto ? module.name : `${module.name} (run by hand: its latest notes count from any message)`;
+        const label = module.id === settings.photoModule ? `${module.name} (run before each picture)`
+            : module.auto ? module.name : `${module.name} (run by hand: its latest notes count from any message)`;
         box.append($('<label class="checkbox_label">').append(input, $('<span>').text(label)));
     }
+    const select = $('<select id="pp_photo_module" class="text_pole">').append($('<option>').val('').text('None'));
+    for (const module of modules) {
+        select.append($('<option>').val(module.id).text(module.name));
+    }
+    // A chosen module that's been switched off or deleted still shows, so the choice isn't lost unseen
+    if (settings.photoModule && !modules.some(module => module.id === settings.photoModule)) {
+        select.append($('<option>').val(settings.photoModule).text(`${settings.photoModule} (off or deleted in zTracker)`));
+    }
+    select.val(settings.photoModule).on('change', function () {
+        settings.photoModule = String($(this).val() ?? '');
+        getContext().saveSettingsDebounced();
+        renderTrackerModules();
+    });
+    box.append(
+        $('<label for="pp_photo_module">').append($('<small>').text('Run before each picture, if the message has no notes from it yet (a photo module with Auto off in zTracker):')),
+        select,
+    );
     box.show();
 }
 
@@ -1404,6 +1474,50 @@ async function waitForTracker(messageId, chatId, { justArrived = false, onStage 
 }
 
 /**
+ * Runs the zTracker module chosen under "Run before each picture" on a message that has no notes from it
+ * yet, through zTracker's /ztracker-generate command. A module kept off zTracker's after-each-reply run
+ * then costs a call only for messages with pictures. Pictures go ahead with the other notes if it fails.
+ * @param {number} messageId
+ * @param {string} chatId
+ * @param {(stage: string) => void} onStage
+ * @returns {Promise<boolean>} false when the chat changed meanwhile
+ */
+async function runPhotoModule(messageId, chatId, onStage) {
+    const settings = getSettings();
+    const context = getContext();
+    const id = settings.photoModule;
+    if (!settings.useTracker || !id) {
+        return true;
+    }
+    const module = getTrackerModules(context.extensionSettings.zTracker)?.find(x => x.id === id);
+    if (!module) {
+        warnOnce(`photo-module-${id}`, `The zTracker module "${id}" set to run before each picture is off or gone, so pictures use the other notes.`);
+        return true;
+    }
+    if (context.chat[messageId]?.extra?.zTracker?.byId?.[id]?.value) {
+        return true;
+    }
+    // Module ids are made of letters, digits and dashes; anything else can't be put into a command safely
+    if (!/^[\w-]+$/.test(id) || typeof context.executeSlashCommandsWithOptions !== 'function') {
+        return true;
+    }
+    onStage(`Running zTracker's ${module.name}…`);
+    try {
+        const result = await context.executeSlashCommandsWithOptions(`/ztracker-generate module=${id} silent=true ${messageId}`, {
+            handleParserErrors: false,
+            handleExecutionErrors: false,
+        });
+        if (String(result?.pipe) !== 'true') {
+            warnOnce(`photo-module-failed-${id}`, `zTracker's ${module.name} didn't finish, so pictures use the other notes. Check that it works when you run it on a message by hand.`);
+        }
+    } catch (error) {
+        console.warn(LOG_PREFIX, `zTracker's ${module.name} failed`, error);
+        warnOnce(`photo-module-failed-${id}`, `zTracker's ${module.name} failed (${error?.message || error}), so pictures use the other notes.`);
+    }
+    return getContext().getCurrentChatId() === chatId;
+}
+
+/**
  * Makes pictures for a message's markers, one at a time.
  * @param {number} messageId
  * @param {{ keys?: string[] | null, kinds?: Record<string, boolean> | null, limit?: number, promptOverride?: string }} [options]
@@ -1451,6 +1565,9 @@ async function generatePhotos(messageId, { keys = null, kinds = null, limit = In
             if (!waited) {
                 waited = true;
                 if (!await waitForTracker(messageId, chatId, { justArrived, onStage: stage => setStage(job, stage) })) {
+                    break;
+                }
+                if (!await runPhotoModule(messageId, chatId, stage => setStage(job, stage))) {
                     break;
                 }
             }
@@ -1660,6 +1777,10 @@ function renderSettings() {
                         <div id="pp_style_reset" class="menu_button" title="Put back this model type's default quality tags and negative prompt">Reset to defaults</div>
                     </div>
                 </div>
+                <label class="checkbox_label" for="pp_rating_tags">
+                    <input type="checkbox" id="pp_rating_tags" ${settings.ratingTags ? 'checked' : ''}>
+                    <span>Add a rating tag from what each picture shows (general, sensitive, nsfw, explicit), after the quality tags</span>
+                </label>
                 <label for="pp_style_tags"><small>Style tags: added to every picture, after the quality tags (e.g. semi-realistic, photorealistic)</small></label>
                 <input type="text" id="pp_style_tags" class="text_pole" value="${escapeHtml(settings.styleTags)}">
                 <small id="pp_imagegen_help" class="pp_help">Uses Image Generation's current source and settings. With the quality tags on, they replace its common prompt prefix and negative prompt for these pictures.</small>
@@ -1819,6 +1940,10 @@ function renderSettings() {
     fillStyleFields();
     $('#pp_style_tags').on('input', function () {
         settings.styleTags = String($(this).val() ?? '');
+        save();
+    });
+    $('#pp_rating_tags').on('input', function () {
+        settings.ratingTags = !!$(this).prop('checked');
         save();
     });
 
