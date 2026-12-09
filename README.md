@@ -32,24 +32,6 @@ The **prompt model** writes each picture's prompt (one small extra request per p
 
 Choose the **Prompt model** from your connection profiles, so prompts can come from a different (cheaper, or less restricted) model than the chat; "Same as the chat" uses the chat's connection. If the prompt model refuses or fails, the description is used as the prompt.
 
-### zTracker modules (optional)
-
-The [`ztracker`](ztracker/) folder has the zTracker modules these pictures were made with, written for an adult roleplay centred on one character, and the dice lorebook they roll from:
-
-| File | Module | Runs | What it keeps |
-| --- | --- | --- | --- |
-| `1-gf-body-sheet.json` | GF Body sheet | by hand | how she and the user's character look, down to intimate details, and how they fit together |
-| `2-gf-kinks.json` | GF Kinks and desire | by hand | what she wants and how she goes about it; reads the Body sheet |
-| `3-gf-scene-and-mind.json` | GF Scene and Mind | after every reply | the scene (place, time, light, who's there, their clothes, positions, faces and marks) and her inner state and the relationship; reads the Body sheet and Kinks |
-| `GF_zTracker_Dice.json` | lorebook | | the dice the modules roll, and the realism switches |
-
-To set them up:
-
-1. **Lorebook:** under World Info, import `GF_zTracker_Dice.json` and keep its name. Don't switch it on, globally or on a card: each module pulls in its own entries, and switched on, all of them (the kinks dice alone are 70,000 characters) would go into every chat message. Its last entry, *Realism switches*, turns hunger, injuries, weather, travel, the menstrual cycle and pregnancy on or off; pregnancy starts off.
-2. **Modules:** in zTracker, import them with the module **Import** button in number order. A module reads only the switched-on modules above it, and each import goes to the bottom. If you already have a module with the same id, the import gets `-2` added to its id and the modules after it still read the old one, so delete or rename the old one first.
-3. **Connections:** they use the active connection; choose another for each module in zTracker if you like. They read no lorebook but the dice: to let them read your world's, add it to their World Info allowlist.
-4. Run GF Body sheet, then GF Kinks, once by hand, for example on the greeting. GF Scene and Mind then runs after each reply, and Phone Photos reads it and the Body sheet (not the Kinks).
-
 ## Characters: base prompts
 
 So that a character looks the same in every picture, add their card under **Characters**: search your cards by name and pick one. The prompt model then writes the card's **base prompt**, how they always look (hair colour, length and style, eyes, face, skin, build, chest, tattoos and piercings), from the card's description and personality, in the format of that card's model type. Hair words tag models don't know are fixed, as described under Model types.
