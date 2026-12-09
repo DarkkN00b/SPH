@@ -255,3 +255,9 @@
 .phone-photos-settings .pp_card .pp_card_prompt {
     margin: 6px 0 4px;
 }
+
+.phone-photos-settings .pp_card .pp_card_label {
+    display: block;
+    margin-top: 2px;
+    opacity: 0.8;
+}

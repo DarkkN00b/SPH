@@ -33,6 +33,8 @@ So that a character looks the same in every picture, add their card under **Char
 
 Whenever that character is in a picture, their base prompt goes into the prompt word for word, after the people count and before the scene. A character is in a picture when it's their selfie, or the description names them, by the card name, the name without a subtitle (Lily for "Lily - Your Roommate"), or the first name. The prompt model is told not to describe their looks itself, only their clothes, pose, expression and what they're doing. When everyone in the picture has a base prompt, any hair colour, hair length, eye colour or chest size the prompt model writes anyway is dropped where a base prompt gives one.
 
+**Outfits are tracked per chat.** Each picture saves what every added character in it is wearing, and their next picture in that chat starts from it. The prompt model writes the outfit on its own line, changing only what the photo description, zTracker's notes or the latest messages say changed (a dress pulled up, a shirt taken off, a change of clothes), and the outfit goes into the prompt word for word after the base prompt. Making a picture again starts from the outfit before it, not its own. The Characters list shows each one's outfit in the open chat: edit it to change what their next picture starts from, type one before their first picture, or empty it to let the scene decide afresh.
+
 Each model type gets its own base prompt, written the first time a picture needs it. You can edit a base prompt in the list, press **Write again** to have it rewritten from the card, or **Remove** the card. A card that is a scenario or describes several people gets no base prompt, and its pictures use the card as before. Characters you haven't added work as before too: the prompt model reads their card and is told to keep their looks exactly as it says.
 
 ## Model types
@@ -72,7 +74,7 @@ Under **Extensions → Phone Photos**:
 - Show pictures in place of markers; make them automatically for new messages, and for which kinds
 - **Pictures:** source, Kyrune key, model, model type, quality tags and negative prompt for that type, style tags
 - **Prompts:** write prompts from the cards and the scene, prompt model, use zTracker's notes, and which zTracker modules
-- **Characters:** add cards, and see, edit or rewrite each one's base prompt for its model type
+- **Characters:** add cards; see, edit or rewrite each one's base prompt for its model type; see or edit their outfit in the open chat
 - **[Character]'s pictures** (one-on-one chats): photo reminders (saved on the card), and a model and model type for just that character (saved in your settings, because model names depend on your source)
 - **Layout:** most pictures per message; portrait or landscape for each picture (default 832×1216 or 1216×832: selfies and screenshots are portrait, photos are portrait unless the description sounds like a wide scene); descriptions under pictures; extra tags for each kind (default for selfies: `selfie, looking at viewer`)
 

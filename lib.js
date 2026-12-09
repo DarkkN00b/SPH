@@ -625,10 +625,11 @@ export function mergeBasePrompts(prompt, bases) {
  *   tracker?: string,
  *   recent?: string,
  *   style: string,
- *   bases?: { name: string, prompt: string }[],
+ *   bases?: { name: string, prompt: string, outfit?: string }[],
  * }} options sheets: what the cards, lorebook and persona say about people and places;
  *   tracker: zTracker's latest scene notes; recent: the latest messages;
- *   bases: base prompts of added cards' characters in the picture, put into the prompt word for word
+ *   bases: base prompts of added cards' characters in the picture, put into the prompt word for word,
+ *   with the outfit from their last picture in this chat; the reply then starts with an Outfit line for each
  * @returns {{ systemPrompt: string, prompt: string }}
  */
 export function buildWriterRequest({ marker, photographer, sheets = [], tracker = '', recent = '', style, bases = [] }) {
@@ -654,10 +655,16 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         natural: `${ownEyes} Say so plainly: a first-person view looking down at their own body.`,
     }[format];
     const baseNames = bases.map(base => base.name).join(' and ');
+    const outfitLines = `Start your reply with one line per person: ${bases.map(base => `"Outfit ${base.name}: "`).join(', ')} and `
+        + (format === 'natural' ? 'a short list of' : 'the tags for')
+        + ' everything they are wearing right now and how it\'s worn (black dress, dress pulled up, bra pull, high heels; nude when they wear nothing). '
+        + 'Start from their outfit so far, when given, and change only what the photo description, scene notes or latest messages say changed. ';
     const baseRule = !bases.length ? '' : format === 'natural'
-        ? `${baseNames}: describe how they look with their base prompt below, keeping its words.`
-        : `${baseNames}: their base prompt below is put in front of yours word for word. For them, don't write hair, eyes, face, skin, build or chest; `
-            + 'write only their clothes, pose, expression and what they are doing.';
+        ? `${baseNames}: describe how they look with their base prompt below, keeping its words. ${outfitLines}`
+            + 'Then write "Prompt: " and the sentences, describing that outfit too.'
+        : `${baseNames}: their base prompt below and their outfit line are put in front of yours word for word. ${outfitLines}`
+            + 'Then write "Prompt: " and the picture\'s tags, without their hair, eyes, face, skin, build, chest or clothes: only their pose, expression and what they are doing, '
+            + 'and everything else in the picture.';
 
     const systemPrompt = [
         'You write the prompt an image model uses to draw a photo sent in a texting roleplay. Reply with the prompt only: no explanations, quality tags, score tags or artist names.',
@@ -684,7 +691,8 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         sections.push(`Character sheets:\n\n${sheets.map(sheet => `## ${sheet.name}\n${String(sheet.text).trim()}`).join('\n\n')}`);
     }
     if (bases.length) {
-        sections.push(`Base prompts:\n\n${bases.map(base => `## ${base.name}\n${base.prompt}`).join('\n\n')}`);
+        const describe = base => `## ${base.name}\n${base.prompt}${base.outfit ? `\nOutfit so far: ${base.outfit}` : ''}`;
+        sections.push(`Base prompts:\n\n${bases.map(describe).join('\n\n')}`);
     }
     if (tracker) {
         sections.push(`Scene notes (latest):\n${tracker}`);
@@ -694,6 +702,73 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
     }
     sections.push(`The photo:\nKind: ${kindLabel}\nTaken by: ${photographer}\nDescription: ${marker.description}`);
     return { systemPrompt, prompt: `${sections.join('\n\n')}\n\nPrompt:` };
+}
+
+/**
+ * Takes the "Outfit Name: …" lines out of the prompt writer's reply. A line for someone not listed keeps
+ * its clothes in the prompt.
+ * @param {string} reply
+ * @param {string[]} names
+ * @returns {{ text: string, outfits: Record<string, string> }} text: the rest of the reply
+ */
+export function takeOutfitLines(reply, names) {
+    /** @type {Record<string, string>} */
+    const outfits = {};
+    const rest = [];
+    for (const line of String(reply ?? '').split('\n')) {
+        const clean = line.replace(/[*_]{1,3}/g, '').trim();
+        const match = clean.match(/^(?:outfit(?:\s+(?:of|for))?(?:\s*[-–(]\s*|\s+)(.+?)\)?|(.+?)['’]s\s+outfit|outfit)\s*:\s*(.*)$/i);
+        if (!match) {
+            rest.push(line);
+            continue;
+        }
+        const who = (match[1] ?? match[2] ?? '').trim().toLowerCase();
+        // "Outfit: …" with no name can only be about the one person who has a base prompt
+        const sameName = (n) => {
+            const listed = n.toLowerCase();
+            return listed === who || who.startsWith(`${listed} `) || listed.startsWith(`${who} `);
+        };
+        const name = who ? names.find(n => n.toLowerCase() === who) ?? names.find(sameName) : (names.length === 1 ? names[0] : undefined);
+        const clothes = match[3].trim().replace(/^["'“]|["'”]$/g, '').replace(/[\s,.]+$/, '');
+        if (name) {
+            outfits[name] = clothes;
+        } else if (clothes) {
+            rest.push(clothes);
+        }
+    }
+    return { text: rest.join('\n'), outfits };
+}
+
+/**
+ * The outfit an added character wore in their latest picture at or before a message, as saved with that
+ * picture; else the outfit set for the chat before any picture.
+ * @param {{ extra?: any }[]} chat
+ * @param {number} messageId
+ * @param {string} avatar
+ * @param {{ excludeKey?: string, start?: string }} [options] excludeKey: the picture being made again, in messageId;
+ *   start: the outfit set for the chat
+ * @returns {{ outfit: string, messageId: number, key: string } | null} messageId -1 for the chat's starting outfit
+ */
+export function findLatestOutfit(chat, messageId, avatar, { excludeKey = '', start = '' } = {}) {
+    for (let i = Math.min(Number(messageId), chat.length - 1); i >= 0; i--) {
+        const photos = chat[i]?.extra?.phone_photos;
+        if (!photos || typeof photos !== 'object') {
+            continue;
+        }
+        let best = null;
+        for (const [key, photo] of Object.entries(photos)) {
+            if ((i === messageId && key === excludeKey) || typeof photo?.outfits?.[avatar] !== 'string') {
+                continue;
+            }
+            if (!best || (photo.created ?? 0) > (best.photo.created ?? 0)) {
+                best = { key, photo };
+            }
+        }
+        if (best) {
+            return { outfit: best.photo.outfits[avatar], messageId: i, key: best.key };
+        }
+    }
+    return start.trim() ? { outfit: start.trim(), messageId: -1, key: '' } : null;
 }
 
 /**
