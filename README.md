@@ -28,6 +28,8 @@ Find them under **Extensions → Phone Photos**:
 - Show pictures in place of markers
 - Make pictures automatically for new messages, and for which kinds
 - The most pictures made automatically per message
+- **Model for pictures:** use a different model from the one Image Generation uses, chosen from its list for the current source (for example, your Kyrune models)
+- **Model for [character]:** shown in a one-on-one chat, overrides the model above for that character
 - Show the description under each picture
 - Extra tags for each kind (default for selfies: `selfie, looking at viewer`)
 

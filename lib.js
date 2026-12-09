@@ -108,6 +108,21 @@ export function mentionsName(text, name) {
 }
 
 /**
+ * Chooses the model for a picture: the character's own, else the one set for Phone Photos,
+ * else none (Image Generation's selected model is used). A model that isn't in the current
+ * source's list is reported as missing instead of used.
+ * @param {{ characterModel?: string, defaultModel?: string, available?: string[] }} options
+ * @returns {{ model: string, missing: string }}
+ */
+export function chooseModel({ characterModel = '', defaultModel = '', available = [] } = {}) {
+    const wanted = characterModel || defaultModel;
+    if (!wanted) {
+        return { model: '', missing: '' };
+    }
+    return available.includes(wanted) ? { model: wanted, missing: '' } : { model: '', missing: wanted };
+}
+
+/**
  * Builds the image prompt for a marker. Selfies, and pictures that name the character, start with
  * {{charPrefix}}, which the Image Generation extension replaces with the character's prompt prefix.
  * @param {Pick<Marker, 'kind' | 'description'>} marker

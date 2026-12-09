@@ -1,6 +1,6 @@
 // Phone Photos: turns [📷 Photo: …] and [📷 Selfie: …] markers in character messages into real pictures,
 // made with whatever source is selected in SillyTavern's Image Generation extension.
-import { KINDS, buildPrompt, escapeHtml, parseMarkers, replaceMarkersInHtml } from './lib.js';
+import { KINDS, buildPrompt, chooseModel, escapeHtml, parseMarkers, replaceMarkersInHtml } from './lib.js';
 
 const MODULE = 'phone_photos';
 const LOG_PREFIX = '[Phone Photos]';
@@ -14,10 +14,17 @@ const DEFAULT_SETTINGS = Object.freeze({
     tags: Object.freeze({ photo: '', selfie: 'selfie, looking at viewer', screenshot: 'phone screenshot, user interface' }),
     maxPerMessage: 3,
     showCaptions: true,
+    /** Model ID for pictures; empty uses the model selected in Image Generation */
+    model: '',
+    /** Per-character model IDs, keyed by avatar file name; empty or missing uses `model` */
+    characterModels: Object.freeze({}),
 });
 
 /** Pictures being made right now, as `${chatId}|${messageId}|${markerKey}` */
 const pending = new Set();
+
+/** Models already warned about this session, so the warning shows once */
+const warnedModels = new Set();
 
 function getContext() {
     return SillyTavern.getContext();
@@ -186,12 +193,96 @@ async function requestPicture(marker, message) {
         return '';
     }
 
-    const prompt = buildPrompt(marker, { characterName: message.name || name2, tags: getSettings().tags });
-    console.debug(LOG_PREFIX, 'Prompt:', prompt);
+    const settings = getSettings();
+    const prompt = buildPrompt(marker, { characterName: message.name || name2, tags: settings.tags });
 
     // extend/edit off: use the description as written, without an LLM rewrite or the prompt editor
-    const result = await command.callback({ quiet: 'true', extend: 'false', edit: 'false' }, prompt);
+    const args = { quiet: 'true', extend: 'false', edit: 'false' };
+
+    const { model, missing } = chooseModel({
+        characterModel: settings.characterModels[getCharacterKey(message)] || '',
+        defaultModel: settings.model,
+        available: getAvailableModels().map(x => x.value),
+    });
+    if (model) {
+        args.model = model;
+    } else if (missing && !warnedModels.has(missing)) {
+        warnedModels.add(missing);
+        toastr.warning(`The model "${missing}" isn't in Image Generation's model list for its current source, so the model selected there was used.`, TOAST_TITLE);
+    }
+
+    console.debug(LOG_PREFIX, 'Prompt:', prompt, 'Model:', model || '(Image Generation\'s)');
+    const result = await command.callback(args, prompt);
     return typeof result === 'string' ? result : '';
+}
+
+/**
+ * Models offered by the Image Generation extension for its current source.
+ * @returns {{ value: string, text: string }[]}
+ */
+function getAvailableModels() {
+    return Array.from(document.querySelectorAll('#sd_model option'))
+        .map(option => ({ value: option.getAttribute('value') ?? '', text: option.textContent?.trim() ?? '' }))
+        .filter(option => option.value);
+}
+
+/**
+ * Key for per-character settings: the character's avatar file name.
+ * @param {any} [message] Use the character who wrote this message; otherwise the open character
+ * @returns {string}
+ */
+function getCharacterKey(message) {
+    const { characters, characterId } = getContext();
+    if (typeof message?.original_avatar === 'string' && message.original_avatar) {
+        return message.original_avatar;
+    }
+    return characterId !== undefined ? (characters[characterId]?.avatar ?? '') : '';
+}
+
+/**
+ * Fills a model dropdown, keeping a saved model that the current source doesn't list.
+ * @param {JQuery<HTMLSelectElement>} select
+ * @param {string} firstLabel Label of the empty "inherit" option
+ * @param {string} selected Saved model ID
+ */
+function fillModelSelect(select, firstLabel, selected) {
+    const models = getAvailableModels();
+    select.empty().append($('<option>').val('').text(firstLabel));
+    if (selected && !models.some(x => x.value === selected)) {
+        select.append($('<option>').val(selected).text(`${selected} (not in the current list)`));
+    }
+    for (const model of models) {
+        select.append($('<option>').val(model.value).text(model.text || model.value));
+    }
+    select.val(selected || '');
+}
+
+let watchingSdModels = false;
+
+/**
+ * Refreshes the model dropdowns, and starts following Image Generation's model list once it exists
+ * (it reloads when its source or key changes).
+ */
+function refreshModelLists() {
+    const sdModelSelect = document.getElementById('sd_model');
+    if (sdModelSelect && !watchingSdModels) {
+        new MutationObserver(() => updateModelSelects()).observe(sdModelSelect, { childList: true });
+        watchingSdModels = true;
+    }
+    updateModelSelects();
+}
+
+function updateModelSelects() {
+    const settings = getSettings();
+    const { characters, characterId, groupId } = getContext();
+    fillModelSelect($('#pp_model'), 'Same as Image Generation', settings.model);
+
+    const character = groupId ? null : characters[characterId];
+    $('#pp_character_model_block').toggle(!!character);
+    if (character) {
+        $('#pp_character_model_label').text(`Model for ${character.name}`);
+        fillModelSelect($('#pp_character_model'), 'Same as above', settings.characterModels[character.avatar] || '');
+    }
 }
 
 /**
@@ -323,6 +414,12 @@ function renderSettings() {
                     <span>Make pictures automatically for new messages</span>
                 </label>
                 <div class="pp_kinds">${kindCheckboxes}</div>
+                <label for="pp_model"><small>Model for pictures</small></label>
+                <select id="pp_model" class="text_pole"></select>
+                <div id="pp_character_model_block">
+                    <label for="pp_character_model"><small id="pp_character_model_label">Model for this character</small></label>
+                    <select id="pp_character_model" class="text_pole"></select>
+                </div>
                 <label for="pp_max"><small>Most pictures made automatically per message</small></label>
                 <input type="number" id="pp_max" class="text_pole" min="0" max="20" step="1" value="${Number(settings.maxPerMessage)}">
                 <label class="checkbox_label" for="pp_captions">
@@ -331,7 +428,8 @@ function renderSettings() {
                 </label>
                 ${tagFields}
                 <small class="pp_help">
-                    Uses the source, model, size and style set in Image Generation.
+                    Uses the source, size and style set in Image Generation, and its model unless one is chosen above.
+                    The model list is the one Image Generation shows for its current source.
                     Selfies, and pictures that name the character, start with the character's prompt prefix
                     (Image Generation → Character-specific prompt prefix), so put the character's looks there.
                     <code>/phonephotos</code> makes the missing pictures in the last message.
@@ -370,6 +468,23 @@ function renderSettings() {
         settings.tags[$(this).data('kind')] = String($(this).val());
         save();
     });
+    $('#pp_model').on('change', function () {
+        settings.model = String($(this).val() ?? '');
+        save();
+    });
+    $('#pp_character_model').on('change', function () {
+        const key = getCharacterKey();
+        if (!key) {
+            return;
+        }
+        const value = String($(this).val() ?? '');
+        if (value) {
+            settings.characterModels[key] = value;
+        } else {
+            delete settings.characterModels[key];
+        }
+        save();
+    });
 }
 
 function registerCommand() {
@@ -406,7 +521,10 @@ jQuery(() => {
 
     context.messageFormatter.addHook(formatMessage, { stage: context.messageFormatter.stage.AFTER_MARKDOWN });
     context.eventSource.on(context.eventTypes.MESSAGE_RECEIVED, onMessageReceived);
+    context.eventSource.on(context.eventTypes.CHAT_CHANGED, refreshModelLists);
     $(document).on('click', '#chat .custom-pp-generate, #chat .custom-pp-regen', onPictureButtonClick);
+    $('.phone-photos-settings .inline-drawer-toggle').on('click', refreshModelLists);
+    refreshModelLists();
 
     // Messages already on screen were rendered before the hook existed
     refreshAllMessages();
