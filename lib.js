@@ -1,0 +1,123 @@
+// Pure helpers for Phone Photos. No SillyTavern or DOM access here, so they can be tested in Node.
+
+export const KINDS = ['photo', 'selfie', 'screenshot'];
+
+/**
+ * A photo marker as characters write it: [📷 Photo: description], [📷 Selfie: …], [📷 Screenshot: …].
+ * In rendered HTML the description may contain tags such as <q> or <em>, which [^\]] still allows.
+ * Use only through matchAll/replace, which handle the global flag's lastIndex.
+ */
+const MARKER = /\[\s*(?:📷|📸)️?\s*(photo|selfie|screenshot)\s*:\s*([^\]]+?)\s*\]/giu;
+
+const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: ' ' };
+
+/**
+ * Decodes the HTML entities that message rendering produces.
+ * @param {string} text
+ * @returns {string}
+ */
+export function decodeEntities(text) {
+    return String(text).replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity) => {
+        if (entity[0] === '#') {
+            const isHex = entity[1] === 'x' || entity[1] === 'X';
+            const codePoint = parseInt(entity.slice(isHex ? 2 : 1), isHex ? 16 : 10);
+            return Number.isFinite(codePoint) ? String.fromCodePoint(codePoint) : match;
+        }
+        return NAMED_ENTITIES[entity.toLowerCase()] ?? match;
+    });
+}
+
+/**
+ * @param {string} text
+ * @returns {string}
+ */
+export function escapeHtml(text) {
+    const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' };
+    return String(text).replace(/[&<>"']/g, c => map[c]);
+}
+
+/**
+ * Reduces a description to a form that is the same in the raw message and in its rendered HTML,
+ * where Markdown and quote styling have added tags and removed asterisks.
+ * @param {string} description
+ * @returns {string}
+ */
+export function normalizeDescription(description) {
+    return decodeEntities(String(description))
+        .replace(/<[^>]*>/g, '')
+        .replace(/[*_`~"“”„«»「」『』＂'‘’]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+}
+
+/**
+ * @param {string} kind
+ * @param {string} description
+ * @returns {string} Key a picture is stored under
+ */
+export function makeKey(kind, description) {
+    return `${kind}:${normalizeDescription(description)}`;
+}
+
+/**
+ * @typedef {{ index: number, kind: string, description: string, key: string }} Marker
+ */
+
+/**
+ * Finds the photo markers in a raw message.
+ * @param {string} text Raw message text
+ * @returns {Marker[]}
+ */
+export function parseMarkers(text) {
+    return [...String(text ?? '').matchAll(MARKER)].map((match, index) => {
+        const kind = match[1].toLowerCase();
+        const description = match[2].trim();
+        return { index, kind, description, key: makeKey(kind, description) };
+    });
+}
+
+/**
+ * Replaces each photo marker in rendered message HTML with what render returns.
+ * @param {string} html Rendered message HTML
+ * @param {(marker: Marker, original: string) => string} render
+ * @returns {string}
+ */
+export function replaceMarkersInHtml(html, render) {
+    let index = 0;
+    return String(html).replace(MARKER, (original, kindText, descriptionHtml) => {
+        const kind = kindText.toLowerCase();
+        const description = decodeEntities(descriptionHtml.replace(/<[^>]*>/g, '')).trim();
+        return render({ index: index++, kind, description, key: makeKey(kind, description) }, original);
+    });
+}
+
+/**
+ * Whether the text names the character as a whole word (so "Elena's" counts, "Elenas" does not).
+ * @param {string} text
+ * @param {string} name
+ * @returns {boolean}
+ */
+export function mentionsName(text, name) {
+    const trimmed = String(name ?? '').trim();
+    if (!trimmed) {
+        return false;
+    }
+    const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}])`, 'iu').test(String(text));
+}
+
+/**
+ * Builds the image prompt for a marker. Selfies, and pictures that name the character, start with
+ * {{charPrefix}}, which the Image Generation extension replaces with the character's prompt prefix.
+ * @param {Pick<Marker, 'kind' | 'description'>} marker
+ * @param {{ characterName?: string, tags?: Record<string, string> }} options
+ * @returns {string}
+ */
+export function buildPrompt(marker, { characterName = '', tags = {} } = {}) {
+    const aboutCharacter = marker.kind === 'selfie' || mentionsName(marker.description, characterName);
+    return [aboutCharacter ? '{{charPrefix}}' : '', tags[marker.kind] ?? '', marker.description]
+        .map(part => String(part).trim().replace(/^,+|,+$/g, '').trim())
+        .filter(Boolean)
+        .join(', ');
+}
