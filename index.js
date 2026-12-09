@@ -21,7 +21,9 @@ import {
     findLoreEntries,
     findTrackerValues,
     formatTracker,
+    fixLookTags,
     getDimensions,
+    getLookGuards,
     getStyleTags,
     getTrackerModules,
     getTrackerNames,
@@ -471,8 +473,13 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     const style = chooseStyle(settings.characterStyles[character?.avatar ?? ''] || '', settings.promptStyle);
     const preset = STYLE_PRESETS[style];
     const styleTags = getStyleTags(style, settings.styleOverrides);
-    const negative = [settings.styleQuality ? styleTags.negative.trim().replace(/,+$/, '') : '', SAFETY_NEGATIVE].filter(Boolean).join(', ');
-    const finish = (prompt) => ({ prompt, negative, style });
+    const tagModel = preset.format !== 'natural';
+    const finish = (prompt) => {
+        // Keep the hair as the prompt says: brown hair keeps red and orange out of the picture
+        const guards = tagModel ? getLookGuards(prompt).join(', ') : '';
+        const negative = [settings.styleQuality ? styleTags.negative.trim().replace(/,+$/, '') : '', guards, SAFETY_NEGATIVE].filter(Boolean).join(', ');
+        return { prompt, negative, style };
+    };
 
     if (promptOverride.trim()) {
         return finish(promptOverride.trim());
@@ -484,11 +491,15 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         onStage('Writing the prompt…');
         body = await writePrompt(marker, message, style);
     }
-    if (body && preset.format !== 'natural') {
+    if (body && tagModel) {
         body = ensureTags(body, kindTags.split(',').map(tag => tag.trim()).filter(Boolean));
     }
     if (!body) {
         body = buildFallbackPrompt(marker, { kindTags, style });
+    }
+    if (tagModel) {
+        // The writer still slips in words like chestnut hair, which tag models draw orange
+        body = fixLookTags(body);
     }
     return finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags));
 }

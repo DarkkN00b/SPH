@@ -424,7 +424,75 @@ export function findLoreEntries(entries, { description, names = [], max = 5 }) {
 }
 
 /** Tag models only know real Danbooru tags: a fancy colour word such as chestnut gets drawn as the nearest thing it resembles. */
-const DANBOORU_WORDS = 'Use only real Danbooru tags: write colours plainly (brown hair, not chestnut hair; blonde hair, not honey hair; green eyes, not jade eyes).';
+const DANBOORU_WORDS = 'Use only real Danbooru tags: write colours plainly (brown hair, not chestnut hair; blonde hair, not honey hair; green eyes, not jade eyes), '
+    + 'and hair length as the character sheet gives it, in Danbooru\'s terms: short hair (above the shoulders), medium hair (shoulder-length, to the collarbones), '
+    + 'long hair (down the back), very long hair (past the waist). Hair being loose or messy doesn\'t make it longer.';
+
+/** Hair words tag models don't know, by the Danbooru tag they mean (Illustrious draws chestnut hair orange) */
+const HAIR_WORDS = {
+    'brown hair': ['chestnut', 'chestnut brown', 'chocolate', 'chocolate brown', 'caramel', 'mocha', 'coffee', 'hazel', 'hazelnut', 'walnut', 'cinnamon', 'brunette'],
+    'blonde hair': ['honey', 'honey blonde', 'golden', 'golden blonde', 'sandy', 'sandy blonde', 'dirty blonde', 'wheat', 'ash blonde', 'blond'],
+    'black hair': ['raven', 'raven black', 'jet black', 'ebony'],
+    'orange hair': ['ginger', 'copper'],
+};
+const HAIR_FIXES = Object.entries(HAIR_WORDS).map(([tag, words]) => {
+    const alternatives = [...words].sort((a, b) => b.length - a.length).map(word => word.replace(/ /g, '[ -]')).join('|');
+    return /** @type {[RegExp, string]} */ ([new RegExp(`\\b(?:${alternatives})\\s+hair\\b`, 'gi'), tag]);
+});
+const SHOULDER_LENGTH = /\bshoulder[ -]length\s+(?:([a-z]+)\s+)?hair\b/gi;
+
+/**
+ * Turns hair words tag models don't know into the Danbooru tags they mean (chestnut hair → brown hair,
+ * shoulder-length hair → medium hair), then drops repeated tags.
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function fixLookTags(prompt) {
+    let text = String(prompt ?? '').replace(SHOULDER_LENGTH, (_, colour) => (colour ? `medium hair, ${colour} hair` : 'medium hair'));
+    for (const [pattern, tag] of HAIR_FIXES) {
+        text = text.replace(pattern, tag);
+    }
+    const seen = new Set();
+    return text.split(',').map(part => part.trim()).filter((part) => {
+        const key = part.toLowerCase();
+        if (!part || seen.has(key)) {
+            return false;
+        }
+        seen.add(key);
+        return true;
+    }).join(', ');
+}
+
+/** What a model tends to drift to from each look, for the negative prompt */
+const LOOK_GUARDS = [
+    ['brown hair', ['red hair', 'orange hair']],
+    ['blonde hair', ['orange hair']],
+    ['medium hair', ['long hair', 'very long hair']],
+    ['short hair', ['very long hair']],
+];
+
+/**
+ * Negative tags that keep a picture's hair as the prompt says: brown hair keeps red and orange out, medium
+ * hair keeps long hair out. A guard is skipped when someone in the picture does have that look.
+ * @param {string} prompt
+ * @returns {string[]}
+ */
+export function getLookGuards(prompt) {
+    const text = String(prompt ?? '').toLowerCase();
+    const has = tag => new RegExp(`(^|[^a-z])${tag}([^a-z]|$)`).test(text);
+    const guards = [];
+    for (const [look, avoid] of LOOK_GUARDS) {
+        if (!has(look)) {
+            continue;
+        }
+        for (const tag of avoid) {
+            if (!has(tag) && !guards.includes(tag)) {
+                guards.push(tag);
+            }
+        }
+    }
+    return guards;
+}
 
 /**
  * Builds the request that asks the chat model to write a picture's prompt, from what the cards and the

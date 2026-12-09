@@ -41,7 +41,7 @@ Different image model families want different prompts. Set **Model type** to mat
 | Anima | Danbooru tags, then one sentence | `masterpiece, best quality` |
 | Krea | 2 to 4 plain sentences | none |
 
-Each type also has its own negative prompt. Illustrious uses `worst quality, low quality, bad quality, lowres, blurry, ugly, bad anatomy, bad hands, missing fingers, extra fingers, watermark, signature, jpeg artifacts, text, sketch, artist name, username`. You can change the quality tags and negative prompt of the selected model type under **Pictures**, and **Reset to defaults** brings these back. Every picture's negative prompt also includes `child, loli, shota, aged down`, which can't be removed. Put style words you want on every picture, such as `semi-realistic`, in **Style tags**.
+Each type also has its own negative prompt. Illustrious uses `worst quality, low quality, bad quality, lowres, blurry, ugly, bad anatomy, bad hands, missing fingers, extra fingers, watermark, signature, jpeg artifacts, text, sketch, artist name, username`. You can change the quality tags and negative prompt of the selected model type under **Pictures**, and **Reset to defaults** brings these back. Every picture's negative prompt also includes `child, loli, shota, aged down`, which can't be removed. For tag models, hair words they don't know become the Danbooru tag (`chestnut hair` becomes `brown hair`, shoulder-length becomes `medium hair`). The negative prompt also gets the hair those models drift to: `brown hair` adds `red hair, orange hair`, and `medium hair` adds `long hair, very long hair`, unless someone in the picture has that hair. Put style words you want on every picture, such as `semi-realistic`, in **Style tags**.
 
 ## Picture source
 
