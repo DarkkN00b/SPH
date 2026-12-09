@@ -28,6 +28,8 @@ The **prompt model** writes each picture's prompt (one small extra request per p
 
 **A photo shows the moment it's sent.** The prompt model reads the photo's message only up to the photo, never what happens after it. zTracker writes its notes for the end of a message, so when the message goes on after the photo (she gets changed, they move on, or another photo follows), the notes from before that message are used instead, and the prompt model is told the message up to the photo happened after them. Only when there are no earlier notes does it get that message's own notes, marked as written after the photo, and then an added character's outfit isn't taken from them. A photo with nothing but a time stamp or emoji after it ends its message, so the message's own notes are used.
 
+**Run before each picture** (under **Prompts**) runs one of your zTracker modules on a message just before its pictures are written, unless it already has notes there: for a module you keep only for pictures, with its **Auto** off in zTracker, so it costs a call only for messages with pictures. If it fails, no picture is made.
+
 Choose the **Prompt model** from your connection profiles, so prompts can come from a different (cheaper, or less restricted) model than the chat; "Same as the chat" uses the chat's connection. If the prompt model refuses or fails, the description is used as the prompt.
 
 ### zTracker modules (optional)
@@ -39,7 +41,6 @@ The [`ztracker`](ztracker/) folder has the zTracker modules these pictures were 
 | `1-gf-body-sheet.json` | GF Body sheet | by hand | how she and the user's character look, down to intimate details, and how they fit together |
 | `2-gf-kinks.json` | GF Kinks and desire | by hand | what she wants and how she goes about it; reads the Body sheet |
 | `3-gf-scene-and-mind.json` | GF Scene and Mind | after every reply | the scene (place, time, light, who's there, their clothes, positions, faces and marks) and her inner state and the relationship; reads the Body sheet and Kinks |
-| `4-gf-photo.json` | GF Photo | before each picture | optional, see below |
 | `GF_zTracker_Dice.json` | lorebook | | the dice the modules roll, and the realism switches |
 
 To set them up:
@@ -49,21 +50,13 @@ To set them up:
 3. **Connections:** they use the active connection; choose another for each module in zTracker if you like. They read no lorebook but the dice: to let them read your world's, add it to their World Info allowlist.
 4. Run GF Body sheet, then GF Kinks, once by hand, for example on the greeting. GF Scene and Mind then runs after each reply, and Phone Photos reads it and the Body sheet (not the Kinks).
 
-#### GF Photo
-
-`4-gf-photo.json` keeps what a camera would see as Danbooru tags: each person's outfit and how it's worn, how their hair is worn (never its colour or length), their expression, pose and visible marks, plus the place and light. It reads the last 2 messages, GF Scene and Mind, the Body sheet and its own previous record, and copies unchanged tags word for word. It never goes into the roleplay's own prompt.
-
-With GF Scene and Mind running you don't need it: it restates that module's clothes, positions and faces as tags, which the prompt model does for every picture anyway, and it costs one more call per picture. Its notes are for the end of the message, so a photo with more of its message after it doesn't use them.
-
-To use it, import it last, leave its **Auto** off, and in Phone Photos set **Prompts → Run before each picture** to GF Photo. Before a message's pictures are written, Phone Photos waits for zTracker's own modules, then runs GF Photo on the message (with zTracker's `/ztracker-generate`) unless it already has notes there. If it fails, no picture is made. An added character's outfit starts from GF Photo's outfit for them when that's newer than their last picture's. Any module whose people have a `name` and an `outfit` field works the same way.
-
 ## Characters: base prompts
 
 So that a character looks the same in every picture, add their card under **Characters**: search your cards by name and pick one. The prompt model then writes the card's **base prompt**, how they always look (hair colour, length and style, eyes, face, skin, build, chest, tattoos and piercings), from the card's description and personality, in the format of that card's model type. Hair words tag models don't know are fixed, as described under Model types.
 
 Whenever that character is in a picture, their base prompt goes into the prompt word for word, after the people count and before the scene. A character is in a picture when it's their selfie, or the description names them, by the card name, the name without a subtitle (Lily for "Lily - Your Roommate"), or the first name. The prompt model is told not to describe their looks itself, only their clothes, pose, expression and what they're doing. When everyone in the picture has a base prompt, any hair colour, hair length, eye colour or chest size the prompt model writes anyway is dropped where a base prompt gives one.
 
-**Outfits are tracked per chat.** Each picture saves what every added character in it is wearing, and their next picture in that chat starts from it, or from a photo module's outfit for them when that's newer (see GF Photo above). The prompt model writes the outfit on its own line, changing only what the photo description, zTracker's notes or the latest messages say changed (a dress pulled up, a shirt taken off, a change of clothes), and the outfit goes into the prompt word for word after the base prompt. Making a picture again starts from the outfit before it, not its own. The Characters list shows each one's outfit in the open chat: edit it to change what their next picture starts from, type one before their first picture, or empty it to let the scene decide afresh.
+**Outfits are tracked per chat.** Each picture saves what every added character in it is wearing, and their next picture in that chat starts from it, or from a zTracker module's outfit for them when that's newer (any module whose people have a `name` and an `outfit` field). The prompt model writes the outfit on its own line, changing only what the photo description, zTracker's notes or the latest messages say changed (a dress pulled up, a shirt taken off, a change of clothes), and the outfit goes into the prompt word for word after the base prompt. Making a picture again starts from the outfit before it, not its own. The Characters list shows each one's outfit in the open chat: edit it to change what their next picture starts from, type one before their first picture, or empty it to let the scene decide afresh.
 
 Each model type gets its own base prompt, written the first time a picture needs it. You can edit a base prompt in the list, press **Write again** to have it rewritten from the card, or **Remove** the card. A card that is a scenario or describes several people gets no base prompt, and its pictures use the card as before. Characters you haven't added work as before too: the prompt model reads their card and is told to keep their looks exactly as it says.
 
