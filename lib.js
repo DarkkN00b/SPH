@@ -205,29 +205,89 @@ export function clip(text, max) {
 }
 
 /**
- * The scene notes zTracker saved on the latest message at or before messageId, one entry per tracker module.
+ * The latest notes each zTracker module saved at or before messageId. Notes from a module that runs after
+ * every reply count only within lookback messages; a module run by hand (such as a body sheet) counts from
+ * any distance. Given modules, only those are read, so a module that's off or deleted is ignored.
  * @param {{ extra?: any }[]} chat
  * @param {number} messageId
- * @param {number} [lookback] How many messages back to look for notes
- * @returns {{ messageId: number, values: { id: string, value: Record<string, any> }[] } | null}
+ * @param {number | { lookback?: number, modules?: { id: string, name: string, auto: boolean }[] | null }} [options]
+ * @returns {{ messageId: number, values: { id: string, name: string, value: Record<string, any>, messageId: number }[] } | null}
  */
-export function findTrackerValues(chat, messageId, lookback = 20) {
+export function findTrackerValues(chat, messageId, options = {}) {
+    const { lookback = 20, modules = null } = typeof options === 'number' ? { lookback: options } : options;
+    const wanted = modules ? new Map(modules.map(module => [module.id, module])) : null;
+    const keepLooking = Boolean(wanted) && modules.some(module => !module.auto);
     const start = Math.min(Number(messageId), chat.length - 1);
-    for (let i = start; i >= 0 && i > start - lookback; i--) {
+    /** @type {Map<string, { id: string, name: string, value: Record<string, any>, messageId: number }>} */
+    const found = new Map();
+    for (let i = start; i >= 0; i--) {
+        const recent = i > start - lookback;
+        if (!recent && !keepLooking) {
+            break;
+        }
         const data = chat[i]?.extra?.zTracker;
         if (!data || typeof data !== 'object') {
             continue;
         }
         // zTracker 2 keeps one record per module under byId; older versions kept a single value
         const records = data.byId && typeof data.byId === 'object' ? Object.entries(data.byId) : [['tracker', data]];
-        const values = records
-            .map(([id, record]) => ({ id, value: record?.value }))
-            .filter(entry => entry.value && typeof entry.value === 'object' && !Array.isArray(entry.value));
-        if (values.length) {
-            return { messageId: i, values };
+        for (const [id, record] of records) {
+            const value = record?.value;
+            if (found.has(id) || !value || typeof value !== 'object' || Array.isArray(value)) {
+                continue;
+            }
+            const module = wanted?.get(id);
+            // A module that's off or gone left old notes behind; notes that run after every reply go stale
+            if ((wanted && !module) || (!recent && module?.auto !== false)) {
+                continue;
+            }
+            found.set(id, { id, name: module?.name ?? id, value, messageId: i });
         }
     }
-    return null;
+    if (!found.size) {
+        return null;
+    }
+    const values = [...found.values()];
+    if (modules) {
+        values.sort((a, b) => modules.findIndex(module => module.id === a.id) - modules.findIndex(module => module.id === b.id));
+    }
+    return { messageId: Math.max(...values.map(entry => entry.messageId)), values };
+}
+
+/** zTracker modules about wants, story or thoughts rather than what's seen: left out of pictures unless chosen */
+const UNSEEN_MODULES = /kink|desire|plot|mind|memor|relationship/i;
+
+/**
+ * Whether a zTracker module's notes go to the prompt writer: the user's choice, or by default every module
+ * except those about wants, story or thoughts.
+ * @param {{ id: string, name: string }} module
+ * @param {Record<string, boolean>} [choices] settings.trackerModules
+ * @returns {boolean}
+ */
+export function usesTrackerModule(module, choices = {}) {
+    const own = choices?.[module.id];
+    return typeof own === 'boolean' ? own : !UNSEEN_MODULES.test(`${module.id} ${module.name}`);
+}
+
+/**
+ * The tracker modules zTracker has switched on, in its order. A module that doesn't run by itself after
+ * each reply (auto off) is one you run when you choose, such as a body sheet: its latest notes stay valid.
+ * @param {any} zTrackerSettings extensionSettings.zTracker
+ * @returns {{ id: string, name: string, auto: boolean }[] | null} null when zTracker keeps no module list
+ */
+export function getTrackerModules(zTrackerSettings) {
+    const modules = zTrackerSettings?.modules;
+    if (!Array.isArray(modules)) {
+        return null;
+    }
+    return modules
+        .filter(module => module && typeof module.id === 'string' && module.enabled !== false)
+        .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
+        .map(module => ({
+            id: module.id,
+            name: String(module.name || module.id),
+            auto: module.auto?.mode !== undefined ? module.auto.mode !== 'none' : module.auto?.enabled !== false,
+        }));
 }
 
 /** Tracker fields a picture needs most: read first, and shortened rather than left out */

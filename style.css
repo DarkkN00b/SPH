@@ -194,3 +194,7 @@
     margin-top: 0.5em;
     opacity: 0.8;
 }
+
+.phone-photos-settings .pp_tracker_modules {
+    margin: 0 0 6px 1.5em;
+}

@@ -23,7 +23,9 @@ import {
     formatTracker,
     getDimensions,
     getStyleTags,
+    getTrackerModules,
     getTrackerNames,
+    usesTrackerModule,
     hasRecentPhoto,
     mentionsName,
     parseDescriptionReply,
@@ -68,6 +70,8 @@ const DEFAULT_SETTINGS = Object.freeze({
     promptProfile: '',
     /** Give the prompt writer zTracker's scene notes, when the chat has them */
     useTracker: true,
+    /** Which zTracker modules feed pictures, by module id; missing ones use usesTrackerModule's default */
+    trackerModules: Object.freeze({}),
     /** Use the model type's quality tags and negative instead of Image Generation's common ones */
     styleQuality: true,
     /** Tags for every picture, after the quality tags, such as "semi-realistic" */
@@ -396,9 +400,17 @@ async function getScene(marker, message) {
     const messageId = context.chat.indexOf(message);
     const substitute = (text) => context.substituteParams(String(text ?? ''));
 
-    const trackerFound = settings.useTracker ? findTrackerValues(context.chat, messageId) : null;
+    // Only the modules zTracker has on (a deleted or switched-off module leaves its old notes in the chat)
+    // and that are chosen for pictures
+    const modules = getTrackerModules(context.extensionSettings.zTracker)
+        ?.filter(module => usesTrackerModule(module, settings.trackerModules)) ?? null;
+    const trackerFound = settings.useTracker ? findTrackerValues(context.chat, messageId, { modules }) : null;
     const tracker = trackerFound
-        ? trackerFound.values.map(entry => (trackerFound.values.length > 1 ? `[${entry.id}]\n` : '') + formatTracker(entry.value)).join('\n\n')
+        ? trackerFound.values
+            .map(entry => ({ name: entry.name, text: formatTracker(entry.value) }))
+            .filter(entry => entry.text)
+            .map((entry, i, all) => (all.length > 1 ? `[${entry.name}]\n` : '') + entry.text)
+            .join('\n\n')
         : '';
     const present = trackerFound ? getTrackerNames(trackerFound.values) : [];
 
@@ -777,6 +789,31 @@ function fillModelSelect(select, firstLabel, selected) {
 }
 
 let watchingSdModels = false;
+
+/**
+ * Lists zTracker's switched-on modules as checkboxes: which of their notes the prompt writer gets.
+ */
+function renderTrackerModules() {
+    const settings = getSettings();
+    const box = $('#pp_tracker_modules').empty();
+    const modules = getTrackerModules(getContext().extensionSettings.zTracker);
+    if (!settings.useTracker || !modules?.length) {
+        box.hide();
+        return;
+    }
+    box.append($('<small>').text('Notes for pictures, from these zTracker modules:'));
+    for (const module of modules) {
+        const input = $('<input type="checkbox">')
+            .prop('checked', usesTrackerModule(module, settings.trackerModules))
+            .on('input', function () {
+                settings.trackerModules[module.id] = !!$(this).prop('checked');
+                getContext().saveSettingsDebounced();
+            });
+        const label = module.auto ? module.name : `${module.name} (run by hand: its latest notes count from any message)`;
+        box.append($('<label class="checkbox_label">').append(input, $('<span>').text(label)));
+    }
+    box.show();
+}
 
 /**
  * Refreshes the model dropdowns: Kyrune's list, or Image Generation's, which is followed once it exists
@@ -1190,11 +1227,12 @@ function renderSettings() {
                 <select id="pp_prompt_profile" class="text_pole"></select>
                 <label class="checkbox_label" for="pp_use_tracker">
                     <input type="checkbox" id="pp_use_tracker" ${settings.useTracker ? 'checked' : ''}>
-                    <span>Use zTracker's scene notes</span>
+                    <span>Use zTracker's notes</span>
                 </label>
+                <div id="pp_tracker_modules" class="pp_tracker_modules"></div>
                 <small class="pp_help">
-                    How people look comes from the character's card, the lorebook entries for anyone named or present, and your persona.
-                    Clothes, place, time and pose come from the photo's description, zTracker's latest notes and the last ${LIMITS.recentMessages} messages.
+                    How people look comes from the character's card, the lorebook entries for anyone named or present, your persona, and a zTracker body sheet if you use one.
+                    Clothes, place, time, pose and expressions come from the photo's description, zTracker's latest notes and the last ${LIMITS.recentMessages} messages.
                     Put anything that must stay the same in every picture (hair, eyes, build, chest, tattoos) in the card's description or the person's lorebook entry.
                 </small>
 
@@ -1333,7 +1371,9 @@ function renderSettings() {
     $('#pp_use_tracker').on('input', function () {
         settings.useTracker = !!$(this).prop('checked');
         save();
+        renderTrackerModules();
     });
+    renderTrackerModules();
     try {
         getContext().ConnectionManagerRequestService.handleDropdown('#pp_prompt_profile', settings.promptProfile, (profile) => {
             settings.promptProfile = profile?.id ?? '';
@@ -1472,6 +1512,8 @@ jQuery(() => {
     addMessageButton();
     $(document).on('click', '#chat .pp_send_photo', onSendPhotoClick);
     $('.phone-photos-settings .inline-drawer-toggle').on('click', refreshModelLists);
+    // zTracker's modules may have changed since the panel was built
+    $('.phone-photos-settings .inline-drawer-toggle').on('click', renderTrackerModules);
     onChatChanged();
 
     // Messages already on screen were rendered before the hook existed
