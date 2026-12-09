@@ -30,9 +30,10 @@
     position: absolute;
     inset: 0;
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 0.5em;
+    gap: 0.3em;
     color: #fff;
     text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
     pointer-events: none;
@@ -99,6 +100,24 @@
 .mes_text .custom-pp-photo:hover .custom-pp-edit,
 .mes_text .custom-pp-photo:hover .custom-pp-regen {
     opacity: 0.9;
+}
+
+/* A picture being made: what's happening now, and for how long */
+.mes_text .custom-pp-working {
+    flex-direction: column;
+    gap: 0.3em;
+}
+
+.mes_text .custom-pp-overlay-title {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+}
+
+.mes_text .custom-pp-status {
+    font-size: 0.85em;
+    opacity: 0.9;
+    font-variant-numeric: tabular-nums;
 }
 
 /* Description under a picture opened in the image viewer */

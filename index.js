@@ -66,8 +66,56 @@ const DEFAULT_SETTINGS = Object.freeze({
 /** Old default screenshot tags, which made the model draw a phone screen instead of the photo in it */
 const OLD_SCREENSHOT_TAGS = 'phone screenshot, user interface';
 
-/** Pictures being made right now, as `${chatId}|${messageId}|${markerKey}` */
-const pending = new Set();
+/**
+ * A picture being made: what it's doing now, and since when.
+ * @typedef {{ id: number, stage: string, started: number }} Job
+ */
+
+/** Pictures being made right now, keyed by `${chatId}|${messageId}|${markerKey}` */
+const pending = new Map();
+let nextJobId = 1;
+let statusTimer = null;
+
+/** @param {Job} job */
+function formatStatus(job) {
+    const seconds = Math.max(0, Math.floor((Date.now() - job.started) / 1000));
+    return `${job.stage} ${seconds}s`;
+}
+
+/** Updates a job's status line on screen, without re-rendering the message. */
+function showStatus(job) {
+    document.querySelectorAll(`#chat .custom-pp-status[data-pp-job="${job.id}"]`).forEach((element) => {
+        element.textContent = formatStatus(job);
+    });
+}
+
+/**
+ * Starts tracking a picture being made; its status line counts the seconds until it's done.
+ * @param {string} pendingKey
+ * @returns {Job}
+ */
+function startJob(pendingKey) {
+    const job = { id: nextJobId++, stage: 'Getting ready…', started: Date.now() };
+    pending.set(pendingKey, job);
+    statusTimer ??= setInterval(() => {
+        if (!pending.size) {
+            clearInterval(statusTimer);
+            statusTimer = null;
+            return;
+        }
+        pending.forEach(showStatus);
+    }, 1000);
+    return job;
+}
+
+/**
+ * @param {Job} job
+ * @param {string} stage
+ */
+function setStage(job, stage) {
+    job.stage = stage;
+    showStatus(job);
+}
 
 /** Models already warned about this session, so the warning shows once */
 const warnedModels = new Set();
@@ -114,22 +162,24 @@ function getPendingKey(chatId, messageId, markerKey) {
  * HTML shown in place of one marker. Class names get a `custom-` prefix from SillyTavern's sanitizer.
  * @param {import('./lib.js').Marker} marker
  * @param {{ url: string } | undefined} photo
- * @param {boolean} isPending
+ * @param {Job | undefined} job Set while the picture is being made
  * @param {boolean} canGenerate
  */
-function renderMarker(marker, photo, isPending, canGenerate) {
+function renderMarker(marker, photo, job, canGenerate) {
     const settings = getSettings();
     const label = KIND_LABELS[marker.kind];
     const key = escapeHtml(marker.key);
     const description = escapeHtml(marker.description);
     const caption = `<span class="pp-caption">📷 ${label}: ${description}</span>`;
+    const isPending = !!job;
+    const status = job ? `<span class="pp-status" data-pp-job="${job.id}">${escapeHtml(formatStatus(job))}</span>` : '';
 
     if (photo?.url) {
         const url = escapeHtml(photo.url);
         const tooltip = escapeHtml(photo.prompt ? `Prompt (${STYLE_PRESETS[photo.style]?.label ?? 'unknown type'}): ${photo.prompt}` : `${label}: ${marker.description}`);
-        // While it's being made again, the old picture stays, dimmed, under a progress label
+        // While it's being made again, the old picture stays, dimmed, under what's happening
         const overlay = isPending
-            ? `<span class="pp-overlay"><i class="fa-solid fa-camera fa-beat-fade"></i> Making it again…</span>`
+            ? `<span class="pp-overlay"><span class="pp-overlay-title"><i class="fa-solid fa-camera fa-beat-fade"></i> Making it again</span>${status}</span>`
             : '';
         return `<span class="pp-photo pp-ready${isPending ? ' pp-busy' : ''}">`
             + `<span class="pp-frame"><img class="pp-img" src="${url}" alt="${description}" title="${tooltip}" data-pp-key="${key}">${overlay}</span>`
@@ -142,7 +192,9 @@ function renderMarker(marker, photo, isPending, canGenerate) {
     }
 
     if (isPending) {
-        return `<span class="pp-photo pp-pending"><span class="pp-placeholder"><i class="fa-solid fa-camera fa-beat-fade"></i> Sending ${label.toLowerCase()}…</span>${caption}</span>`;
+        return `<span class="pp-photo pp-pending"><span class="pp-placeholder pp-working">`
+            + `<span class="pp-overlay-title"><i class="fa-solid fa-camera fa-beat-fade"></i> Sending ${label.toLowerCase()}</span>${status}`
+            + `</span>${caption}</span>`;
     }
 
     return `<span class="pp-photo pp-missing"><span class="pp-placeholder">`
@@ -171,8 +223,8 @@ function formatMessage(html, formatContext) {
     const photos = getPhotos(message);
 
     return replaceMarkersInHtml(html, (marker) => {
-        const isPending = !!message && pending.has(getPendingKey(chatId, messageId, marker.key));
-        return renderMarker(marker, photos[marker.key], isPending, !!message);
+        const job = message ? pending.get(getPendingKey(chatId, messageId, marker.key)) : undefined;
+        return renderMarker(marker, photos[marker.key], job, !!message);
     });
 }
 
@@ -284,11 +336,12 @@ async function writePrompt(marker, characterName, people, style) {
  * Works out a picture's prompt, negative prompt and model type.
  * @param {import('./lib.js').Marker} marker
  * @param {any} message
- * @param {{ promptOverride?: string, reusePrompt?: boolean }} [options]
+ * @param {{ promptOverride?: string, reusePrompt?: boolean, onStage?: (stage: string) => void }} [options]
  *   promptOverride: use this prompt exactly (from the ✎ editor);
- *   reusePrompt: use the picture's saved prompt if it was written for the same model type (↻)
+ *   reusePrompt: use the picture's saved prompt if it was written for the same model type (↻);
+ *   onStage: told what's happening, for the status line
  */
-async function preparePicture(marker, message, { promptOverride = '', reusePrompt = false } = {}) {
+async function preparePicture(marker, message, { promptOverride = '', reusePrompt = false, onStage = () => {} } = {}) {
     const context = getContext();
     const settings = getSettings();
     const character = findCharacter(message)?.character;
@@ -313,7 +366,11 @@ async function preparePicture(marker, message, { promptOverride = '', reusePromp
     }
 
     const kindTags = String(settings.tags[marker.kind] ?? '');
-    let body = settings.promptWriter ? await writePrompt(marker, characterName, people, style) : '';
+    let body = '';
+    if (settings.promptWriter) {
+        onStage('Writing the prompt…');
+        body = await writePrompt(marker, characterName, people, style);
+    }
     if (body && preset.format !== 'natural') {
         // Saved looks and the kind's tags always make it in, even if the chat model reworded or dropped some
         const required = [...inPicture.map(person => person.looks), kindTags].flatMap(text => text.split(',').map(tag => tag.trim()).filter(Boolean));
@@ -331,7 +388,7 @@ async function preparePicture(marker, message, { promptOverride = '', reusePromp
  * The picture is saved to the character's gallery.
  * @param {import('./lib.js').Marker} marker
  * @param {any} message
- * @param {{ promptOverride?: string, reusePrompt?: boolean }} [options]
+ * @param {{ promptOverride?: string, reusePrompt?: boolean, onStage?: (stage: string) => void }} [options]
  * @returns {Promise<Picture | null>} The picture, or null if none was made
  */
 async function requestPicture(marker, message, options = {}) {
@@ -381,6 +438,7 @@ async function requestPicture(marker, message, options = {}) {
         sd.prompt_prefix = '';
         sd.negative_prompt = '';
     }
+    options.onStage?.('Drawing the picture…');
     let result;
     try {
         result = await command.callback(args, prompt);
@@ -779,15 +837,16 @@ async function generatePhotos(messageId, { keys = null, kinds = null, limit = In
         if (pending.has(pendingKey)) {
             continue;
         }
+        const job = startJob(pendingKey);
 
-        pending.add(pendingKey);
         refreshMessage(messageId, chatId);
 
         let picture = null;
         try {
-            picture = await requestPicture(marker, message, { promptOverride, reusePrompt });
+            picture = await requestPicture(marker, message, { promptOverride, reusePrompt, onStage: stage => setStage(job, stage) });
         } catch (error) {
             console.error(LOG_PREFIX, 'Picture generation failed', error);
+            toastr.error(`The ${KIND_LABELS[marker.kind].toLowerCase()} wasn't made: ${error?.message || error}`, TOAST_TITLE);
         } finally {
             pending.delete(pendingKey);
         }

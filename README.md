@@ -13,7 +13,9 @@ the marker is shown as a real picture in the chat, made with whatever source you
 - **Markers:** `[📷 Photo: …]`, `[📷 Selfie: …]` and `[📷 Screenshot: …]` (📸 works too). The kind is not case-sensitive.
 - **New messages:** pictures are made automatically, up to 3 per message by default. Photos and Selfies are on by default. Screenshots are off, because most are of chats or apps, which image models can't draw; when one shows a photo (a profile picture, say), **Generate** draws just that photo.
 - **Greetings and older messages:** never made automatically, so opening a chat doesn't spend anything. Each of their markers shows a **Generate** button.
-- **Making a picture again:** hover over it and click ↻ for the same prompt with a new seed, or ✎ to see and change the prompt first. Hovering a picture shows its prompt.
+- **Viewing:** tap a picture to open it over the chat (tap it again to zoom, tap outside to close). Hovering a picture shows its prompt.
+- **Making a picture again:** hover over it and click ↻ for the same prompt with a new seed, or ✎ to see and change the prompt first.
+- **While a picture is being made**, it shows what's happening and for how long: *Writing the prompt* (the chat model) and then *Drawing the picture* (the image source). When remaking one, the old picture stays, dimmed, until the new one is ready.
 - **The message text doesn't change:** the model keeps seeing the marker, not an image. Pictures are stored with the message (and the swipe they belong to) and saved to the character's gallery.
 - **Prompts:** the chat model turns each description into a prompt for your **model type** (one small extra request per picture), using the saved looks of everyone in it. If it can't (it refuses, or the request fails), the looks, the kind's tags and the description are used as they are. Turn **Have the chat model write each picture's prompt** off to always do that.
 - **Who is in a picture:** the character, in their selfies and in pictures that name them; and anyone from **Other people** whose name is in the description. People who aren't listed are drawn from the description alone.
