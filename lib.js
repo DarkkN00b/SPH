@@ -107,6 +107,91 @@ export function mentionsName(text, name) {
     return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}])`, 'iu').test(String(text));
 }
 
+export const FREQUENCIES = ['off', 'sometimes', 'often'];
+
+/**
+ * Whether any of the character's last few messages already sent a picture.
+ * @param {{ mes?: string, is_user?: boolean, is_system?: boolean }[]} chat
+ * @param {number} lookback How many of the character's messages to look at
+ * @returns {boolean}
+ */
+export function hasRecentPhoto(chat, lookback = 4) {
+    let seen = 0;
+    for (let i = chat.length - 1; i >= 0 && seen < lookback; i--) {
+        const message = chat[i];
+        if (!message || message.is_user || message.is_system) {
+            continue;
+        }
+        seen++;
+        if (parseMarkers(message.mes).length) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * The reminder added to the prompt so the character sends photos on their own.
+ * "sometimes" only reminds when no photo was sent recently; "often" always does.
+ * @param {string} frequency One of FREQUENCIES
+ * @param {{ characterName: string, userName: string, recentPhoto: boolean }} options
+ * @returns {string} Empty when no reminder is needed
+ */
+export function buildNudge(frequency, { characterName, userName, recentPhoto }) {
+    const howTo = 'as [📷 Selfie: description] or [📷 Photo: description], describing only what can be seen: clothes, place, pose, expression, framing.';
+    if (frequency === 'often') {
+        return `[Photos: ${characterName} loves sending photos. While texting ${userName}, whenever there is something to show (an outfit, a place, a moment), ${characterName} sends one ${howTo}]`;
+    }
+    if (frequency === 'sometimes' && !recentPhoto) {
+        return `[Photos: ${characterName} hasn't sent ${userName} a photo in a while. If ${characterName} is texting and something is worth showing (an outfit, a place, a moment), ${characterName} can send one ${howTo}]`;
+    }
+    return '';
+}
+
+/**
+ * Reads the photo the chat model wrote. Accepts a proper marker, or a short bare description (taken as a
+ * selfie). Anything else, such as a refusal or a long reply, gives null.
+ * @param {string} reply
+ * @returns {{ kind: string, description: string } | null}
+ */
+export function parseDescriptionReply(reply) {
+    const text = String(reply ?? '').trim();
+    const [marker] = parseMarkers(text);
+    if (marker) {
+        return { kind: marker.kind, description: marker.description };
+    }
+    const bare = text.replace(/^["'“]|["'”]$/g, '').replace(/^(selfie|photo)\s*:\s*/i, '').trim();
+    if (!bare || bare.length > 300 || bare.includes('\n') || bare.includes('[') || bare.includes(']')) {
+        return null;
+    }
+    const kind = /^photo\s*:/i.test(text) ? 'photo' : 'selfie';
+    return { kind, description: bare };
+}
+
+/**
+ * Adds a photo to the end of a message. Texting-style messages (**[Name HH:MM]** lines) get a new line
+ * from the same sender, a minute after their last one; other messages get the marker on its own line.
+ * @param {string} text Message text
+ * @param {{ kind: string, description: string }} photo
+ * @returns {string}
+ */
+export function appendPhotoToMessage(text, photo) {
+    const label = photo.kind === 'photo' ? 'Photo' : photo.kind === 'screenshot' ? 'Screenshot' : 'Selfie';
+    const description = String(photo.description).replace(/[[\]]/g, '').replace(/\s+/g, ' ').trim();
+    const marker = `[📷 ${label}: ${description}]`;
+    const body = String(text ?? '').replace(/\s+$/, '');
+
+    const stamps = [...body.matchAll(/\*\*\[([^\]\n]+?) (\d{1,2}):(\d{2})\]\*\*/g)];
+    const last = stamps.at(-1);
+    if (!last) {
+        return `${body}\n\n${marker}`;
+    }
+
+    const minutes = (Number(last[2]) * 60 + Number(last[3]) + 1) % (24 * 60);
+    const time = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+    return `${body}\n\n**[${last[1]} ${time}]** ${marker}`;
+}
+
 /** Words that suggest a photo was taken upright: one person, an outfit, a mirror shot */
 const PORTRAIT_HINTS = /\b(full[ -]?body|mirror|outfit|dress|standing|portrait|close[ -]?up|face)\b/i;
 

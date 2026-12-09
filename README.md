@@ -18,6 +18,13 @@ the marker is shown as a real picture in the chat, made with whatever source you
 - **Prompts:** the marker's description is used as written. Selfies, and pictures that name the character, start with the character's **Looks**, and add their **Avoid** list to the negative prompt. If Looks is empty, Image Generation's Character-specific prompt prefix is used instead.
 - **Keeping a character consistent:** with a character's chat open, set their **Looks** in the Phone Photos panel. They're saved on the character's card (`data.extensions.phone_photos`), so they stay with the character when you export or share the card. Describe what never changes (hair, eyes, freckles, build), not clothes or hairstyle, which the descriptions cover.
 
+## Getting more photos
+
+A picture is only made when the character writes a marker. Two things help when they don't send many:
+
+- **Photo reminders** (per character, saved on the card): **Sometimes** adds a short reminder to the prompt when none of their last 4 messages had a photo. **Often** adds it before every reply. The reminder only suggests sending a photo while texting, so in-person scenes aren't affected. It's never added to background requests, to writing as you, or in group chats.
+- **Camera button** in a character message's ⋯ menu, or `/sendphoto [message id]`: the character sends a photo from that moment. The chat model writes the description (one small extra request), the marker is added to the end of the message so the story knows about it, and the picture is made. Texting-style messages get a new `**[Name HH:MM]**` line a minute after their last one.
+
 ## Install
 
 In SillyTavern, open **Extensions → Install extension** and paste this repository's URL. **Image Generation** must be turned on, with a working source.

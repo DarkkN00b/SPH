@@ -1,6 +1,21 @@
 // Phone Photos: turns [📷 Photo: …] and [📷 Selfie: …] markers in character messages into real pictures,
 // made with whatever source is selected in SillyTavern's Image Generation extension.
-import { KINDS, buildPrompt, chooseModel, chooseOrientation, escapeHtml, getDimensions, isAboutCharacter, parseMarkers, replaceMarkersInHtml } from './lib.js';
+import {
+    FREQUENCIES,
+    KINDS,
+    appendPhotoToMessage,
+    buildNudge,
+    buildPrompt,
+    chooseModel,
+    chooseOrientation,
+    escapeHtml,
+    getDimensions,
+    hasRecentPhoto,
+    isAboutCharacter,
+    parseDescriptionReply,
+    parseMarkers,
+    replaceMarkersInHtml,
+} from './lib.js';
 
 const MODULE = 'phone_photos';
 const LOG_PREFIX = '[Phone Photos]';
@@ -264,13 +279,14 @@ function findCharacter(message) {
 }
 
 /**
- * The character's looks, saved on their card under data.extensions.phone_photos.
+ * The character's picture settings, saved on their card under data.extensions.phone_photos.
  * @param {any} character
- * @returns {{ looks: string, avoid: string }}
+ * @returns {{ looks: string, avoid: string, frequency: string }}
  */
 function getCardLooks(character) {
     const data = character?.data?.extensions?.[MODULE];
-    return { looks: String(data?.looks ?? '').trim(), avoid: String(data?.avoid ?? '').trim() };
+    const frequency = FREQUENCIES.includes(data?.frequency) ? data.frequency : 'off';
+    return { looks: String(data?.looks ?? '').trim(), avoid: String(data?.avoid ?? '').trim(), frequency };
 }
 
 /** Looks typed into the panel but not yet saved, tied to the character they were typed for */
@@ -292,7 +308,12 @@ async function saveLooksNow() {
         return;
     }
     const existing = character.data?.extensions?.[MODULE] ?? {};
-    await writeExtensionField(pendingLooks.index, MODULE, { ...existing, looks: pendingLooks.looks, avoid: pendingLooks.avoid });
+    await writeExtensionField(pendingLooks.index, MODULE, {
+        ...existing,
+        looks: pendingLooks.looks,
+        avoid: pendingLooks.avoid,
+        frequency: pendingLooks.frequency,
+    });
 }
 
 function onLooksInput() {
@@ -306,6 +327,7 @@ function onLooksInput() {
         avatar: character.avatar,
         looks: String($('#pp_looks').val() ?? '').trim(),
         avoid: String($('#pp_avoid').val() ?? '').trim(),
+        frequency: FREQUENCIES.includes(String($('#pp_frequency').val())) ? String($('#pp_frequency').val()) : 'off',
     };
     clearTimeout(unsavedLooksTimer);
     unsavedLooksTimer = setTimeout(() => saveLooksNow().catch(error => console.error(LOG_PREFIX, error)), 800);
@@ -367,15 +389,114 @@ async function updateCharacterBlock() {
         return;
     }
 
-    const { looks, avoid } = getCardLooks(character);
+    const { looks, avoid, frequency } = getCardLooks(character);
     $('#pp_character_title').text(`${character.name}'s pictures`);
     $('#pp_looks').val(looks);
     $('#pp_avoid').val(avoid);
+    $('#pp_frequency').val(frequency);
     updateModelSelects();
+}
+
+const NUDGE_KEY = 'phone_photos_nudge';
+const PROMPT_IN_CHAT = 1; // extension_prompt_types.IN_CHAT
+const ROLE_SYSTEM = 0; // extension_prompt_roles.SYSTEM
+const NUDGE_DEPTH = 1;
+const NUDGE_LOOKBACK = 4;
+
+/**
+ * Sets or clears the photo reminder just before a reply is written, for the open character.
+ * @param {string} [type] Generation type
+ */
+function updateNudge(type) {
+    const context = getContext();
+    const settings = getSettings();
+    const character = context.groupId ? null : context.characters[context.characterId];
+    // No reminder for background requests, for writing as the user, or in group chats
+    const skip = !settings.enabled || !character || type === 'quiet' || type === 'impersonate';
+    const { frequency } = getCardLooks(character);
+    const text = skip ? '' : buildNudge(frequency, {
+        characterName: character.name,
+        userName: context.name1,
+        recentPhoto: hasRecentPhoto(context.chat, NUDGE_LOOKBACK),
+    });
+    context.setExtensionPrompt(NUDGE_KEY, text, PROMPT_IN_CHAT, NUDGE_DEPTH, false, ROLE_SYSTEM);
+}
+
+/** Messages a photo is being added to right now */
+const sendingPhoto = new Set();
+
+/**
+ * Has the character send a photo from the moment of one of their messages: the chat model writes the
+ * description, it's added to the message as a marker (so the story knows), and the picture is made.
+ * @param {number} messageId
+ */
+async function sendPhotoForMessage(messageId) {
+    const context = getContext();
+    const message = context.chat[messageId];
+    if (!message || message.is_user || message.is_system) {
+        toastr.warning('Pick one of the character\'s messages.', TOAST_TITLE);
+        return;
+    }
+    if (sendingPhoto.has(messageId)) {
+        return;
+    }
+
+    const chatId = context.getCurrentChatId();
+    const characterName = message.name || context.name2;
+    const recent = context.chat.slice(Math.max(0, messageId - 7), messageId + 1)
+        .filter(x => !x.is_system)
+        .map(x => `${x.name}: ${String(x.mes).slice(0, 800)}`)
+        .join('\n\n');
+
+    sendingPhoto.add(messageId);
+    const toast = toastr.info(`${characterName} is taking a photo…`, TOAST_TITLE, { timeOut: 0, extendedTimeOut: 0 });
+    let reply = '';
+    try {
+        reply = await context.generateRaw({
+            systemPrompt: 'You write the photo a character sends in a texting roleplay. Reply with one line only: '
+                + '[📷 Selfie: description] when the character photographs themself, or [📷 Photo: description] otherwise. '
+                + 'The description says only what can be seen (clothes, place, pose, expression, framing) in one or two sentences, '
+                + 'and fits the latest messages. No other text.',
+            prompt: `Latest messages:\n\n${recent}\n\nThe photo ${characterName} sends now:`,
+            responseLength: 200,
+        });
+    } catch (error) {
+        console.error(LOG_PREFIX, 'Photo description failed', error);
+        toastr.error(`The chat model request failed: ${error?.message || error}`, TOAST_TITLE);
+        return;
+    } finally {
+        sendingPhoto.delete(messageId);
+        toastr.clear(toast);
+    }
+
+    const photo = parseDescriptionReply(reply);
+    if (!photo) {
+        console.warn(LOG_PREFIX, 'Unusable photo description:', reply);
+        toastr.warning('The chat model didn\'t write a usable photo description. Try again.', TOAST_TITLE);
+        return;
+    }
+
+    const current = getContext();
+    if (current.getCurrentChatId() !== chatId || current.chat[messageId] !== message) {
+        return;
+    }
+
+    message.mes = appendPhotoToMessage(message.mes, photo);
+    if (Array.isArray(message.swipes)) {
+        message.swipes[message.swipe_id ?? 0] = message.mes;
+    }
+    current.updateMessageBlock(messageId, message);
+    await current.saveChat();
+
+    const added = parseMarkers(message.mes).at(-1);
+    if (added) {
+        await generatePhotos(messageId, { keys: [added.key] });
+    }
 }
 
 function onChatChanged() {
     refreshModelLists();
+    updateNudge();
     updateCharacterBlock().catch(error => console.error(LOG_PREFIX, error));
 }
 
@@ -517,6 +638,12 @@ function renderSettings() {
                     <label for="pp_avoid"><small>Avoid: added to the negative prompt for those pictures</small></label>
                     <textarea id="pp_avoid" class="text_pole textarea_compact" rows="2" placeholder="child, aged down"></textarea>
                     <small class="pp_help">Saved on the character's card, so it travels with it. If Looks is empty, Image Generation's Character-specific prompt prefix is used.</small>
+                    <label for="pp_frequency"><small>Photo reminders: nudge them to send photos on their own</small></label>
+                    <select id="pp_frequency" class="text_pole">
+                        <option value="off">Off</option>
+                        <option value="sometimes">Sometimes: when none of their last ${NUDGE_LOOKBACK} messages had one</option>
+                        <option value="often">Often: before every reply</option>
+                    </select>
                     <label for="pp_character_model"><small>Model</small></label>
                     <select id="pp_character_model" class="text_pole"></select>
                 </div>
@@ -601,6 +728,7 @@ function renderSettings() {
         }
     });
     $('#pp_looks, #pp_avoid').on('input', onLooksInput);
+    $('#pp_frequency').on('change', onLooksInput);
     $('#pp_character_model').on('change', function () {
         const key = findCharacter()?.character?.avatar;
         if (!key) {
@@ -640,6 +768,46 @@ function registerCommand() {
         returns: 'number of pictures made',
         helpString: 'Makes the missing pictures for the [📷 Photo: …] and [📷 Selfie: …] markers in a message, for the kinds ticked in Phone Photos settings.',
     }));
+
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'sendphoto',
+        callback: async (_args, value) => {
+            const text = String(value ?? '').trim();
+            const messageId = text === '' ? findLastCharacterMessageId() : Number(text);
+            if (!Number.isInteger(messageId) || !getContext().chat[messageId]) {
+                toastr.warning('No such message.', TOAST_TITLE);
+                return '';
+            }
+            await sendPhotoForMessage(messageId);
+            return '';
+        },
+        unnamedArgumentList: [
+            SlashCommandArgument.fromProps({
+                description: 'message ID (default: the last character message)',
+                typeList: [ARGUMENT_TYPE.NUMBER],
+                isRequired: false,
+            }),
+        ],
+        helpString: 'The character sends a photo from the moment of a message: the chat model writes the description, it is added to the message, and the picture is made.',
+    }));
+}
+
+function addMessageButton() {
+    const buttons = document.querySelector('#message_template .mes_buttons .extraMesButtons');
+    if (!buttons || buttons.querySelector('.pp_send_photo')) {
+        return;
+    }
+    const button = document.createElement('div');
+    button.className = 'mes_button pp_send_photo fa-solid fa-camera';
+    button.title = 'Send a photo from this moment (uses the chat model and a picture credit)';
+    buttons.prepend(button);
+}
+
+function onSendPhotoClick(event) {
+    const messageId = Number(event.currentTarget.closest('.mes')?.getAttribute('mesid'));
+    if (Number.isInteger(messageId)) {
+        sendPhotoForMessage(messageId).catch(error => console.error(LOG_PREFIX, error));
+    }
 }
 
 jQuery(() => {
@@ -651,7 +819,11 @@ jQuery(() => {
     context.messageFormatter.addHook(formatMessage, { stage: context.messageFormatter.stage.AFTER_MARKDOWN });
     context.eventSource.on(context.eventTypes.MESSAGE_RECEIVED, onMessageReceived);
     context.eventSource.on(context.eventTypes.CHAT_CHANGED, onChatChanged);
+    // Set right before each reply's prompt is put together
+    context.eventSource.on(context.eventTypes.GENERATION_AFTER_COMMANDS, (type) => updateNudge(type));
     $(document).on('click', '#chat .custom-pp-generate, #chat .custom-pp-regen', onPictureButtonClick);
+    addMessageButton();
+    $(document).on('click', '#chat .pp_send_photo', onSendPhotoClick);
     $('.phone-photos-settings .inline-drawer-toggle').on('click', refreshModelLists);
     onChatChanged();
 

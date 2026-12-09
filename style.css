@@ -74,6 +74,12 @@
     opacity: 0.9;
 }
 
+/* The camera button is only for the character's messages */
+#chat .mes[is_user="true"] .pp_send_photo,
+#chat .mes[is_system="true"] .pp_send_photo {
+    display: none;
+}
+
 .phone-photos-settings .pp_kinds {
     display: flex;
     gap: 1em;
