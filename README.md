@@ -15,7 +15,8 @@ the marker is shown as a real picture in the chat, made with whatever source you
 - **Greetings and older messages:** never made automatically, so opening a chat doesn't spend anything. Each of their markers shows a **Generate** button.
 - **Making a picture again:** hover over it and click ↻.
 - **The message text doesn't change:** the model keeps seeing the marker, not an image. Pictures are stored with the message (and the swipe they belong to) and saved to the character's gallery.
-- **Prompts:** the marker's description is used as written. Selfies, and pictures that name the character, start with the character's prompt prefix from **Image Generation → Character-specific prompt prefix**. Put the character's looks there to keep them consistent.
+- **Prompts:** the marker's description is used as written. Selfies, and pictures that name the character, start with the character's **Looks**, and add their **Avoid** list to the negative prompt. If Looks is empty, Image Generation's Character-specific prompt prefix is used instead.
+- **Keeping a character consistent:** with a character's chat open, set their **Looks** in the Phone Photos panel. They're saved on the character's card (`data.extensions.phone_photos`), so they stay with the character when you export or share the card. Describe what never changes (hair, eyes, freckles, build), not clothes or hairstyle, which the descriptions cover.
 
 ## Install
 
@@ -29,7 +30,7 @@ Find them under **Extensions → Phone Photos**:
 - Make pictures automatically for new messages, and for which kinds
 - The most pictures made automatically per message
 - **Model for pictures:** use a different model from the one Image Generation uses, chosen from its list for the current source (for example, your Kyrune models)
-- **Model for [character]:** shown in a one-on-one chat, overrides the model above for that character
+- **[Character]'s pictures:** shown in a one-on-one chat. **Looks** and **Avoid** are saved on the card. **Model** overrides the model above for that character and is saved in your settings, because model names depend on your image source.
 - Show the description under each picture
 - Extra tags for each kind (default for selfies: `selfie, looking at viewer`)
 

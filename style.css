@@ -80,6 +80,17 @@
     flex-wrap: wrap;
 }
 
+.phone-photos-settings .pp_character_block {
+    margin: 0.5em 0;
+    padding: 0.5em;
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.2));
+    border-radius: 8px;
+}
+
+.phone-photos-settings .pp_character_block h4 {
+    margin: 0 0 0.25em;
+}
+
 .phone-photos-settings .pp_help {
     display: block;
     margin-top: 0.5em;

@@ -1,6 +1,6 @@
 // Phone Photos: turns [📷 Photo: …] and [📷 Selfie: …] markers in character messages into real pictures,
 // made with whatever source is selected in SillyTavern's Image Generation extension.
-import { KINDS, buildPrompt, chooseModel, escapeHtml, parseMarkers, replaceMarkersInHtml } from './lib.js';
+import { KINDS, buildPrompt, chooseModel, escapeHtml, isAboutCharacter, parseMarkers, replaceMarkersInHtml } from './lib.js';
 
 const MODULE = 'phone_photos';
 const LOG_PREFIX = '[Phone Photos]';
@@ -194,13 +194,21 @@ async function requestPicture(marker, message) {
     }
 
     const settings = getSettings();
-    const prompt = buildPrompt(marker, { characterName: message.name || name2, tags: settings.tags });
+    const character = findCharacter(message)?.character;
+    const { looks, avoid } = getCardLooks(character);
+    const characterName = message.name || name2;
+    const prompt = buildPrompt(marker, { characterName, tags: settings.tags, looks });
 
     // extend/edit off: use the description as written, without an LLM rewrite or the prompt editor
     const args = { quiet: 'true', extend: 'false', edit: 'false' };
 
+    // Added to Image Generation's common negative prompt
+    if (avoid && isAboutCharacter(marker, characterName)) {
+        args.negative = avoid;
+    }
+
     const { model, missing } = chooseModel({
-        characterModel: settings.characterModels[getCharacterKey(message)] || '',
+        characterModel: settings.characterModels[character?.avatar ?? ''] || '',
         defaultModel: settings.model,
         available: getAvailableModels().map(x => x.value),
     });
@@ -227,16 +235,68 @@ function getAvailableModels() {
 }
 
 /**
- * Key for per-character settings: the character's avatar file name.
- * @param {any} [message] Use the character who wrote this message; otherwise the open character
- * @returns {string}
+ * The character who wrote a message (group chats record it per message), or else the open character.
+ * @param {any} [message]
+ * @returns {{ index: number, character: any } | null}
  */
-function getCharacterKey(message) {
+function findCharacter(message) {
     const { characters, characterId } = getContext();
     if (typeof message?.original_avatar === 'string' && message.original_avatar) {
-        return message.original_avatar;
+        const index = characters.findIndex(x => x.avatar === message.original_avatar);
+        return index >= 0 ? { index, character: characters[index] } : null;
     }
-    return characterId !== undefined ? (characters[characterId]?.avatar ?? '') : '';
+    if (characterId !== undefined && characters[characterId]) {
+        return { index: Number(characterId), character: characters[characterId] };
+    }
+    return null;
+}
+
+/**
+ * The character's looks, saved on their card under data.extensions.phone_photos.
+ * @param {any} character
+ * @returns {{ looks: string, avoid: string }}
+ */
+function getCardLooks(character) {
+    const data = character?.data?.extensions?.[MODULE];
+    return { looks: String(data?.looks ?? '').trim(), avoid: String(data?.avoid ?? '').trim() };
+}
+
+/** Looks typed into the panel but not yet saved, tied to the character they were typed for */
+let unsavedLooks = null;
+let unsavedLooksTimer = null;
+
+async function saveLooksNow() {
+    clearTimeout(unsavedLooksTimer);
+    const pendingLooks = unsavedLooks;
+    unsavedLooks = null;
+    if (!pendingLooks) {
+        return;
+    }
+    const { characters, writeExtensionField } = getContext();
+    const character = characters[pendingLooks.index];
+    // The character list can change order; only write if it is still the same character
+    if (!character || character.avatar !== pendingLooks.avatar) {
+        console.warn(LOG_PREFIX, 'Character changed before their looks were saved', pendingLooks.avatar);
+        return;
+    }
+    const existing = character.data?.extensions?.[MODULE] ?? {};
+    await writeExtensionField(pendingLooks.index, MODULE, { ...existing, looks: pendingLooks.looks, avoid: pendingLooks.avoid });
+}
+
+function onLooksInput() {
+    const { characterId, characters } = getContext();
+    const character = characters[characterId];
+    if (!character) {
+        return;
+    }
+    unsavedLooks = {
+        index: Number(characterId),
+        avatar: character.avatar,
+        looks: String($('#pp_looks').val() ?? '').trim(),
+        avoid: String($('#pp_avoid').val() ?? '').trim(),
+    };
+    clearTimeout(unsavedLooksTimer);
+    unsavedLooksTimer = setTimeout(() => saveLooksNow().catch(error => console.error(LOG_PREFIX, error)), 800);
 }
 
 /**
@@ -278,11 +338,33 @@ function updateModelSelects() {
     fillModelSelect($('#pp_model'), 'Same as Image Generation', settings.model);
 
     const character = groupId ? null : characters[characterId];
-    $('#pp_character_model_block').toggle(!!character);
     if (character) {
-        $('#pp_character_model_label').text(`Model for ${character.name}`);
         fillModelSelect($('#pp_character_model'), 'Same as above', settings.characterModels[character.avatar] || '');
     }
+}
+
+/** Shows the open character's looks and model, or hides that part in group chats and with no character. */
+async function updateCharacterBlock() {
+    // Save what was typed for the previous character before showing the next one
+    await saveLooksNow();
+
+    const { characters, characterId, groupId } = getContext();
+    const character = groupId ? null : characters[characterId];
+    $('#pp_character_block').toggle(!!character);
+    if (!character) {
+        return;
+    }
+
+    const { looks, avoid } = getCardLooks(character);
+    $('#pp_character_title').text(`${character.name}'s pictures`);
+    $('#pp_looks').val(looks);
+    $('#pp_avoid').val(avoid);
+    updateModelSelects();
+}
+
+function onChatChanged() {
+    refreshModelLists();
+    updateCharacterBlock().catch(error => console.error(LOG_PREFIX, error));
 }
 
 /**
@@ -416,8 +498,14 @@ function renderSettings() {
                 <div class="pp_kinds">${kindCheckboxes}</div>
                 <label for="pp_model"><small>Model for pictures</small></label>
                 <select id="pp_model" class="text_pole"></select>
-                <div id="pp_character_model_block">
-                    <label for="pp_character_model"><small id="pp_character_model_label">Model for this character</small></label>
+                <div id="pp_character_block" class="pp_character_block">
+                    <h4 id="pp_character_title">This character's pictures</h4>
+                    <label for="pp_looks"><small>Looks: added at the start of their selfies, and of pictures that name them</small></label>
+                    <textarea id="pp_looks" class="text_pole textarea_compact" rows="3" placeholder="1girl, adult, chestnut hair, shoulder-length hair, hazel eyes, freckles"></textarea>
+                    <label for="pp_avoid"><small>Avoid: added to the negative prompt for those pictures</small></label>
+                    <textarea id="pp_avoid" class="text_pole textarea_compact" rows="2" placeholder="child, aged down"></textarea>
+                    <small class="pp_help">Saved on the character's card, so it travels with it. If Looks is empty, Image Generation's Character-specific prompt prefix is used.</small>
+                    <label for="pp_character_model"><small>Model</small></label>
                     <select id="pp_character_model" class="text_pole"></select>
                 </div>
                 <label for="pp_max"><small>Most pictures made automatically per message</small></label>
@@ -430,8 +518,7 @@ function renderSettings() {
                 <small class="pp_help">
                     Uses the source, size and style set in Image Generation, and its model unless one is chosen above.
                     The model list is the one Image Generation shows for its current source.
-                    Selfies, and pictures that name the character, start with the character's prompt prefix
-                    (Image Generation → Character-specific prompt prefix), so put the character's looks there.
+                    Selfies, and pictures that name the character, start with the character's Looks (open their chat to edit them).
                     <code>/phonephotos</code> makes the missing pictures in the last message.
                 </small>
             </div>
@@ -472,8 +559,9 @@ function renderSettings() {
         settings.model = String($(this).val() ?? '');
         save();
     });
+    $('#pp_looks, #pp_avoid').on('input', onLooksInput);
     $('#pp_character_model').on('change', function () {
-        const key = getCharacterKey();
+        const key = findCharacter()?.character?.avatar;
         if (!key) {
             return;
         }
@@ -521,10 +609,10 @@ jQuery(() => {
 
     context.messageFormatter.addHook(formatMessage, { stage: context.messageFormatter.stage.AFTER_MARKDOWN });
     context.eventSource.on(context.eventTypes.MESSAGE_RECEIVED, onMessageReceived);
-    context.eventSource.on(context.eventTypes.CHAT_CHANGED, refreshModelLists);
+    context.eventSource.on(context.eventTypes.CHAT_CHANGED, onChatChanged);
     $(document).on('click', '#chat .custom-pp-generate, #chat .custom-pp-regen', onPictureButtonClick);
     $('.phone-photos-settings .inline-drawer-toggle').on('click', refreshModelLists);
-    refreshModelLists();
+    onChatChanged();
 
     // Messages already on screen were rendered before the hook existed
     refreshAllMessages();

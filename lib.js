@@ -123,15 +123,25 @@ export function chooseModel({ characterModel = '', defaultModel = '', available 
 }
 
 /**
- * Builds the image prompt for a marker. Selfies, and pictures that name the character, start with
- * {{charPrefix}}, which the Image Generation extension replaces with the character's prompt prefix.
+ * Whether a picture shows the character: every selfie, and any picture whose description names them.
  * @param {Pick<Marker, 'kind' | 'description'>} marker
- * @param {{ characterName?: string, tags?: Record<string, string> }} options
+ * @param {string} characterName
+ * @returns {boolean}
+ */
+export function isAboutCharacter(marker, characterName) {
+    return marker.kind === 'selfie' || mentionsName(marker.description, characterName);
+}
+
+/**
+ * Builds the image prompt for a marker. Pictures of the character start with their looks, or, if none
+ * are saved, with {{charPrefix}}, which Image Generation replaces with its character prompt prefix.
+ * @param {Pick<Marker, 'kind' | 'description'>} marker
+ * @param {{ characterName?: string, tags?: Record<string, string>, looks?: string }} options
  * @returns {string}
  */
-export function buildPrompt(marker, { characterName = '', tags = {} } = {}) {
-    const aboutCharacter = marker.kind === 'selfie' || mentionsName(marker.description, characterName);
-    return [aboutCharacter ? '{{charPrefix}}' : '', tags[marker.kind] ?? '', marker.description]
+export function buildPrompt(marker, { characterName = '', tags = {}, looks = '' } = {}) {
+    const characterPart = isAboutCharacter(marker, characterName) ? (String(looks).trim() || '{{charPrefix}}') : '';
+    return [characterPart, tags[marker.kind] ?? '', marker.description]
         .map(part => String(part).trim().replace(/^,+|,+$/g, '').trim())
         .filter(Boolean)
         .join(', ');
