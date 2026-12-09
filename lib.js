@@ -77,6 +77,31 @@ export function parseMarkers(text) {
     });
 }
 
+/** Time stamps texting-style messages put before each text, such as **[Elena 22:31]** */
+const TIME_STAMP = /\*{0,2}\[[^\]\n]{0,40}\d{1,2}:\d{2}[^\]\n]{0,10}\]\*{0,2}/g;
+
+/**
+ * Splits a message where a photo is sent. A picture shows that moment, so what the message says after it
+ * (she gets changed, they move on, another photo) must not reach its prompt.
+ * @param {string} text Raw message text
+ * @param {string} markerKey The photo's key (see makeKey)
+ * @returns {{ before: string, after: string }} before: up to and with the marker; after: the rest, '' when
+ *   nothing but time stamps, emoji or punctuation follows
+ */
+export function splitAtMarker(text, markerKey) {
+    const source = String(text ?? '');
+    for (const match of source.matchAll(MARKER)) {
+        if (makeKey(match[1].toLowerCase(), match[2].trim()) !== markerKey) {
+            continue;
+        }
+        const end = match.index + match[0].length;
+        const rest = source.slice(end);
+        const words = rest.replace(TIME_STAMP, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+        return { before: source.slice(0, end), after: words ? rest.trim() : '' };
+    }
+    return { before: source, after: '' };
+}
+
 /**
  * Replaces each photo marker in rendered message HTML with what render returns.
  * @param {string} html Rendered message HTML
@@ -407,7 +432,7 @@ export function usesTrackerModule(module, choices = {}) {
  * The tracker modules zTracker has switched on, in its order. A module that doesn't run by itself after
  * each reply (auto off) is one you run when you choose, such as a body sheet: its latest notes stay valid.
  * @param {any} zTrackerSettings extensionSettings.zTracker
- * @returns {{ id: string, name: string, auto: boolean }[] | null} null when zTracker keeps no module list
+ * @returns {TrackerModule[] | null} null when zTracker keeps no module list
  */
 export function getTrackerModules(zTrackerSettings) {
     const modules = zTrackerSettings?.modules;
@@ -421,7 +446,29 @@ export function getTrackerModules(zTrackerSettings) {
             id: module.id,
             name: String(module.name || module.id),
             auto: module.auto?.mode !== undefined ? module.auto.mode !== 'none' : module.auto?.enabled !== false,
+            // Older zTracker kept the direction in auto.mode
+            direction: String((module.auto?.mode !== undefined ? module.auto.mode : module.auto?.direction) || 'both'),
+            skipFirst: Number(module.generation?.skipFirstXMessages) || 0,
         }));
+}
+
+/**
+ * @typedef {{ id: string, name: string, auto: boolean, direction: string, skipFirst: number }} TrackerModule
+ *   direction: which messages it runs on by itself: 'responses' (the character's), 'inputs' (yours) or 'both';
+ *   skipFirst: it doesn't run on messages before this index
+ */
+
+/**
+ * The modules that should have written notes on a character's message by themselves but haven't: zTracker
+ * failed, was stopped, or never ran there. A picture made without them would follow the message before.
+ * @param {{ extra?: any } | undefined} message
+ * @param {number} messageId
+ * @param {TrackerModule[]} modules The modules whose notes pictures use
+ * @returns {TrackerModule[]}
+ */
+export function findMissingTrackerNotes(message, messageId, modules) {
+    return modules.filter(module => module.auto && module.direction !== 'inputs' && messageId >= module.skipFirst
+        && !message?.extra?.zTracker?.byId?.[module.id]?.value);
 }
 
 /** Tracker fields a picture needs most: read first, and shortened rather than left out */
@@ -780,6 +827,13 @@ export function mergeBasePrompts(prompt, bases) {
     return ensureTags([...looks, ...scene].join(', '), lead);
 }
 
+/** How the writer is told which moment zTracker's notes describe */
+const TRACKER_HEADINGS = {
+    latest: 'Scene notes (latest):',
+    before: 'Scene notes (from before the latest message: what it says up to the photo happened after them, and wins where they differ):',
+    after: 'Scene notes (from the end of the latest message, after the photo was sent: where they differ from the messages up to the photo, the messages win):',
+};
+
 /**
  * Builds the request that asks the chat model to write a picture's prompt, from what the cards and the
  * scene say about it.
@@ -788,16 +842,19 @@ export function mergeBasePrompts(prompt, bases) {
  *   photographer: string,
  *   sheets?: { name: string, text: string }[],
  *   tracker?: string,
+ *   trackerWhen?: 'latest' | 'before' | 'after',
  *   recent?: string,
  *   style: string,
  *   bases?: { name: string, prompt: string, outfit?: string }[],
  * }} options sheets: what the cards, lorebook and persona say about people and places;
- *   tracker: zTracker's latest scene notes; recent: the latest messages;
+ *   tracker: zTracker's scene notes; trackerWhen: the latest ones, ones from before the message the photo is in (the
+ *   message goes on after the photo), or ones from after the photo (there are no earlier ones);
+ *   recent: the latest messages, the last one ending where the photo is sent;
  *   bases: base prompts of added cards' characters in the picture, put into the prompt word for word,
  *   with the outfit from their last picture in this chat; the reply then starts with an Outfit line for each
  * @returns {{ systemPrompt: string, prompt: string }}
  */
-export function buildWriterRequest({ marker, photographer, sheets = [], tracker = '', recent = '', style, bases = [] }) {
+export function buildWriterRequest({ marker, photographer, sheets = [], tracker = '', trackerWhen = 'latest', recent = '', style, bases = [] }) {
     const format = STYLE_PRESETS[style]?.format ?? 'tags';
     const formatRules = {
         tags: 'Write comma-separated Danbooru tags: the people count first (1girl, 1boy, 1girl 1boy, no humans), then for each person their hair, eyes, face, skin and body, '
@@ -868,10 +925,10 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         sections.push(`Base prompts:\n\n${bases.map(describe).join('\n\n')}`);
     }
     if (tracker) {
-        sections.push(`Scene notes (latest):\n${tracker}`);
+        sections.push(`${TRACKER_HEADINGS[trackerWhen] ?? TRACKER_HEADINGS.latest}\n${tracker}`);
     }
     if (recent) {
-        sections.push(`Latest messages:\n${recent}`);
+        sections.push(`Latest messages (the last one ends where the photo is sent: nothing after it is in the photo):\n${recent}`);
     }
     sections.push(`The photo:\nKind: ${kindLabel}\nTaken by: ${photographer}\nDescription: ${marker.description}`);
     return { systemPrompt, prompt: `${sections.join('\n\n')}\n\nPrompt:` };

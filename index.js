@@ -21,6 +21,8 @@ import {
     escapeHtml,
     findLatestOutfit,
     findLoreEntries,
+    splitAtMarker,
+    findMissingTrackerNotes,
     findTrackerOutfit,
     findTrackerValues,
     formatTracker,
@@ -56,7 +58,8 @@ const SOURCES = { imagegen: 'Image Generation (its current source)', kyrune: 'Ky
 
 const DEFAULT_SETTINGS = Object.freeze({
     enabled: true,
-    autoGenerate: true,
+    /** Make pictures as soon as a message arrives; off: tap each one, so nothing is made when something went wrong */
+    autoGenerate: false,
     autoKinds: Object.freeze({ photo: true, selfie: true, screenshot: false }),
     tags: Object.freeze({ photo: '', selfie: 'selfie, looking at viewer', screenshot: '' }),
     maxPerMessage: 3,
@@ -108,7 +111,7 @@ const DEFAULT_SETTINGS = Object.freeze({
 /** Old default screenshot tags, which made the model draw a phone screen instead of the photo in it */
 const OLD_SCREENSHOT_TAGS = 'phone screenshot, user interface';
 /** How much of each source the prompt writer gets */
-const LIMITS = { card: 3000, lore: 1000, persona: 1500, message: 700, recentMessages: 6 };
+const LIMITS = { card: 3000, lore: 1000, persona: 1500, message: 700, photoMessage: 1500, recentMessages: 6 };
 
 /** Answer limits for the prompt model. Generous, because a reasoning model's thinking counts toward them */
 const ANSWER_TOKENS = { prompt: 2000, description: 1000, base: 1000 };
@@ -150,6 +153,11 @@ function getSettings() {
                 settings[key][innerKey] ??= innerValue;
             }
         }
+    }
+    // Pictures used to be made automatically by default; switched off once, then it's the user's choice again
+    if (!settings.autoGenerateReset) {
+        settings.autoGenerate = false;
+        settings.autoGenerateReset = true;
     }
     if (!SOURCES[settings.source]) {
         settings.source = 'imagegen';
@@ -444,7 +452,8 @@ async function getScene(marker, message) {
     const messageId = context.chat.indexOf(message);
     const substitute = (text) => context.substituteParams(String(text ?? ''));
 
-    const trackerFound = findSceneTracker(messageId);
+    const moment = getPhotoMoment(marker, message, messageId);
+    const trackerFound = moment.tracker;
     const tracker = trackerFound
         ? trackerFound.values
             .map(entry => ({ name: entry.name, text: formatTracker(entry.value) }))
@@ -468,12 +477,46 @@ async function getScene(marker, message) {
         sheets.push({ name: `${userName} (the user)`, text: clip(substitute(persona), LIMITS.persona) });
     }
 
+    // The photo's own message ends where the photo is sent, keeping the part closest to it
+    const lead = moment.before.trim();
+    const upToPhoto = lead.length > LIMITS.photoMessage ? `…${lead.slice(-(LIMITS.photoMessage - 1)).trimStart()}` : lead;
     const recent = context.chat.slice(Math.max(0, messageId - LIMITS.recentMessages + 1), messageId + 1)
         .filter(entry => entry && !entry.is_system)
-        .map(entry => `${entry.name}: ${clip(entry.mes, LIMITS.message)}`)
+        .map(entry => `${entry.name}: ${entry === message ? upToPhoto : clip(entry.mes, LIMITS.message)}`)
         .join('\n\n');
 
-    return { characterName, sheets, tracker, recent };
+    return { characterName, sheets, tracker, trackerWhen: moment.when, recent };
+}
+
+/**
+ * The moment a photo is sent: its message up to the photo, and zTracker's notes for that moment. zTracker
+ * writes its notes for the end of a message, so when the message goes on after the photo (she gets changed,
+ * they move on, another photo), those notes could put later things into it. Then the notes from before the
+ * message are used, and the writer reads what happened between them and the photo; only when there are
+ * none, the later notes, marked as such.
+ * @param {import('./lib.js').Marker | null} marker null: a photo added at the end of the message
+ * @param {any} message
+ * @param {number} messageId
+ * @returns {{ before: string, when: 'latest' | 'before' | 'after', tracker: ReturnType<typeof findTrackerValues> }}
+ */
+function getPhotoMoment(marker, message, messageId) {
+    const { before, after } = marker ? splitAtMarker(message.mes, marker.key) : { before: String(message.mes ?? ''), after: '' };
+    const latest = () => findSceneTracker(messageId);
+    if (!after) {
+        return { before, when: 'latest', tracker: latest() };
+    }
+    // Notes that run after each reply describe a moment; a body sheet run once holds for the whole chat
+    const settings = getSettings();
+    const momentIds = new Set(getPictureModules().filter(module => module.auto).map(module => module.id));
+    if (settings.photoModule) {
+        momentIds.add(settings.photoModule);
+    }
+    const earlier = messageId > 0 ? findSceneTracker(messageId - 1) : null;
+    if (earlier?.values.some(entry => momentIds.has(entry.id))) {
+        return { before, when: 'before', tracker: earlier };
+    }
+    const later = latest();
+    return { before, when: later ? 'after' : 'latest', tracker: later };
 }
 
 /**
@@ -488,7 +531,7 @@ async function getScene(marker, message) {
  */
 async function writePrompt(marker, message, style, bases = []) {
     const scene = await getScene(marker, message);
-    const request = buildWriterRequest({ marker, photographer: scene.characterName, sheets: scene.sheets, tracker: scene.tracker, recent: scene.recent, style, bases });
+    const request = buildWriterRequest({ marker, photographer: scene.characterName, sheets: scene.sheets, tracker: scene.tracker, trackerWhen: scene.trackerWhen, recent: scene.recent, style, bases });
     try {
         const reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.prompt);
         const rated = takeRatingLine(reply);
@@ -605,7 +648,9 @@ async function getPictureBases(marker, message, style, onStage) {
     const messageId = chat.indexOf(message);
     const sender = findCharacter(message)?.character;
     const named = (character) => getNameVariants(character.name).some(name => mentionsName(marker.description, name));
-    const trackerValues = findSceneTracker(messageId)?.values ?? [];
+    // Notes from after the photo could dress them in what they wear later
+    const moment = getPhotoMoment(marker, message, messageId);
+    const trackerValues = moment.when === 'after' ? [] : moment.tracker?.values ?? [];
     const bases = [];
     for (const [avatar, entry] of Object.entries(settings.basePrompts)) {
         const character = characters.find(x => x.avatar === avatar);
@@ -1346,17 +1391,23 @@ async function sendPhotoForMessage(messageId) {
     let toast = null;
     let reply = '';
     try {
-        // If zTracker is still writing notes for this message, the photo should fit them
+        // The photo is written from zTracker's notes for this message: none without them
         let waitToast = null;
-        const ready = await waitForTracker(messageId, chatId, {
+        const problem = await checkTrackerOnce(messageId, chatId, {
             onStage: (stage) => {
+                if (waitToast) {
+                    toastr.clear(waitToast);
+                }
                 waitToast = toastr.info(stage, TOAST_TITLE, { timeOut: 0, extendedTimeOut: 0 });
             },
         });
         if (waitToast) {
             toastr.clear(waitToast);
         }
-        if (!ready) {
+        if (problem !== null) {
+            if (problem) {
+                toastr.warning(problem, TOAST_TITLE, { timeOut: 20000, extendedTimeOut: 10000 });
+            }
             return;
         }
         const scene = await getScene(null, message);
@@ -1425,23 +1476,43 @@ const ZTRACKER_BUSY = '.ztracker-full-tracker-status';
 const TRACKER_WAIT = { start: 3000, quiet: 2000, max: 5 * 60 * 1000, poll: 250 };
 
 /**
+ * Whether zTracker is installed and switched on in SillyTavern's extension list. Its settings stay behind
+ * when it's switched off, but then no notes come, so pictures don't wait for them.
+ * @returns {boolean}
+ */
+function isTrackerOn() {
+    const { extensionSettings } = getContext();
+    const disabled = Array.isArray(extensionSettings.disabledExtensions) ? extensionSettings.disabledExtensions : [];
+    return !!getTrackerModules(extensionSettings.zTracker) && !disabled.some(name => /ztracker/i.test(String(name)));
+}
+
+/**
+ * The zTracker modules whose notes pictures use: none when zTracker's notes are turned off here or zTracker is off.
+ * @returns {import('./lib.js').TrackerModule[]}
+ */
+function getPictureModules() {
+    const settings = getSettings();
+    if (!settings.useTracker || !isTrackerOn()) {
+        return [];
+    }
+    return getTrackerModules(getContext().extensionSettings.zTracker)?.filter(module => usesTrackerModule(module, settings.trackerModules)) ?? [];
+}
+
+/**
  * Waits while zTracker writes notes for this message, so the picture's prompt uses what happens in it
  * rather than the message before. Only when a module chosen for pictures runs by itself after replies.
  * @param {number} messageId
  * @param {string} chatId
  * @param {{ justArrived?: boolean, onStage?: (stage: string) => void }} [options]
  *   justArrived: the message came in just now, so zTracker may not have started yet
- * @returns {Promise<boolean>} false when the chat changed while waiting
+ * @returns {Promise<'ready' | 'gone' | 'busy'>} gone: the chat changed; busy: zTracker was still at it after TRACKER_WAIT.max
  */
 async function waitForTracker(messageId, chatId, { justArrived = false, onStage = () => {} } = {}) {
-    const settings = getSettings();
-    const modules = getTrackerModules(getContext().extensionSettings.zTracker)
-        ?.filter(module => module.auto && usesTrackerModule(module, settings.trackerModules));
-    if (!settings.useTracker || !modules?.length) {
-        return true;
+    const stillHere = () => getContext().getCurrentChatId() === chatId;
+    if (!getPictureModules().some(module => module.auto)) {
+        return stillHere() ? 'ready' : 'gone';
     }
     const busy = () => !!document.querySelector(`#chat .mes[mesid="${messageId}"] ${ZTRACKER_BUSY}`);
-    const stillHere = () => getContext().getCurrentChatId() === chatId;
     const pause = () => new Promise(resolve => setTimeout(resolve, TRACKER_WAIT.poll));
     const started = Date.now();
 
@@ -1450,71 +1521,132 @@ async function waitForTracker(messageId, chatId, { justArrived = false, onStage 
         await pause();
     }
     if (!busy()) {
-        return stillHere();
+        return stillHere() ? 'ready' : 'gone';
     }
 
     onStage('Waiting for zTracker\'s scene notes…');
     let quietSince = 0;
     while (Date.now() - started < TRACKER_WAIT.max) {
         if (!stillHere()) {
-            return false;
+            return 'gone';
         }
         if (busy()) {
             quietSince = 0;
         } else {
             quietSince ||= Date.now();
             if (Date.now() - quietSince >= TRACKER_WAIT.quiet) {
-                return true;
+                return 'ready';
             }
         }
         await pause();
     }
-    console.warn(LOG_PREFIX, 'zTracker is still busy; making the picture with the notes there are');
-    return stillHere();
+    console.warn(LOG_PREFIX, 'zTracker is still busy after the longest wait; no picture');
+    return stillHere() ? 'busy' : 'gone';
 }
 
 /**
  * Runs the zTracker module chosen under "Run before each picture" on a message that has no notes from it
  * yet, through zTracker's /ztracker-generate command. A module kept off zTracker's after-each-reply run
- * then costs a call only for messages with pictures. Pictures go ahead with the other notes if it fails.
+ * then costs a call only for messages with pictures.
  * @param {number} messageId
  * @param {string} chatId
  * @param {(stage: string) => void} onStage
- * @returns {Promise<boolean>} false when the chat changed meanwhile
+ * @returns {Promise<string | null>} null when its notes are there (or none is chosen); '' when the chat changed;
+ *   otherwise why it didn't run
  */
 async function runPhotoModule(messageId, chatId, onStage) {
     const settings = getSettings();
     const context = getContext();
     const id = settings.photoModule;
-    if (!settings.useTracker || !id) {
-        return true;
+    if (!settings.useTracker || !id || !isTrackerOn()) {
+        return null;
     }
     const module = getTrackerModules(context.extensionSettings.zTracker)?.find(x => x.id === id);
     if (!module) {
-        warnOnce(`photo-module-${id}`, `The zTracker module "${id}" set to run before each picture is off or gone, so pictures use the other notes.`);
-        return true;
+        return `The zTracker module "${id}" set to run before each picture is off or deleted in zTracker. Switch it on, or set Run before each picture to None.`;
     }
-    if (context.chat[messageId]?.extra?.zTracker?.byId?.[id]?.value) {
-        return true;
+    const hasNotes = () => !!getContext().chat[messageId]?.extra?.zTracker?.byId?.[id]?.value;
+    if (hasNotes()) {
+        return null;
     }
     // Module ids are made of letters, digits and dashes; anything else can't be put into a command safely
-    if (!/^[\w-]+$/.test(id) || typeof context.executeSlashCommandsWithOptions !== 'function') {
-        return true;
+    if (!/^[\w-]+$/.test(id)) {
+        return `zTracker's ${module.name} has an id ("${id}") that can't be run from Phone Photos.`;
+    }
+    if (typeof context.executeSlashCommandsWithOptions !== 'function') {
+        return `zTracker's ${module.name} can't be run from Phone Photos in this version of SillyTavern.`;
     }
     onStage(`Running zTracker's ${module.name}…`);
+    let failure = '';
     try {
         const result = await context.executeSlashCommandsWithOptions(`/ztracker-generate module=${id} silent=true ${messageId}`, {
             handleParserErrors: false,
             handleExecutionErrors: false,
         });
         if (String(result?.pipe) !== 'true') {
-            warnOnce(`photo-module-failed-${id}`, `zTracker's ${module.name} didn't finish, so pictures use the other notes. Check that it works when you run it on a message by hand.`);
+            failure = 'didn\'t finish';
         }
     } catch (error) {
         console.warn(LOG_PREFIX, `zTracker's ${module.name} failed`, error);
-        warnOnce(`photo-module-failed-${id}`, `zTracker's ${module.name} failed (${error?.message || error}), so pictures use the other notes.`);
+        failure = `failed (${error?.message || error})`;
     }
-    return getContext().getCurrentChatId() === chatId;
+    if (getContext().getCurrentChatId() !== chatId) {
+        return '';
+    }
+    if (failure || !hasNotes()) {
+        return `zTracker's ${module.name} ${failure || 'wrote no notes'} on this message. Run it on the message by hand to see what's wrong, then try again.`;
+    }
+    return null;
+}
+
+/**
+ * Makes sure a message's zTracker notes are there before a picture's prompt is written from them: waits
+ * while zTracker works, runs the photo module, then checks that every module that runs after replies wrote
+ * notes on this message. Without them the picture would follow an older moment, so none is made.
+ * @param {number} messageId
+ * @param {string} chatId
+ * @param {{ justArrived?: boolean, onStage?: (stage: string) => void }} [options]
+ * @returns {Promise<string | null>} null when pictures can go ahead; '' when the chat changed; otherwise why not
+ */
+async function checkTracker(messageId, chatId, options = {}) {
+    const waited = await waitForTracker(messageId, chatId, options);
+    if (waited === 'gone') {
+        return '';
+    }
+    if (waited === 'busy') {
+        return `zTracker was still writing notes for this message after ${TRACKER_WAIT.max / 60000} minutes, so no picture was made. Try again once it's done.`;
+    }
+    const ran = await runPhotoModule(messageId, chatId, options.onStage ?? (() => {}));
+    if (ran !== null) {
+        return ran && `${ran.replace(/\.$/, '')}. No picture was made.`;
+    }
+    const missing = findMissingTrackerNotes(getContext().chat[messageId], messageId, getPictureModules());
+    if (missing.length) {
+        const names = missing.map(module => module.name).join(' and ');
+        return `zTracker has no ${names} notes on this message (it failed, was stopped, or didn't run there), so no picture was made. `
+            + 'Run zTracker on the message, then try again.';
+    }
+    return null;
+}
+
+/** Tracker checks running, by chat and message: a picture tapped meanwhile shares the running check */
+const checking = new Map();
+
+/**
+ * checkTracker, once at a time per message, so tapping two pictures in one message doesn't start zTracker twice.
+ * @param {number} messageId
+ * @param {string} chatId
+ * @param {{ justArrived?: boolean, onStage?: (stage: string) => void }} [options]
+ * @returns {Promise<string | null>}
+ */
+function checkTrackerOnce(messageId, chatId, options = {}) {
+    const key = `${chatId}|${messageId}`;
+    if (!checking.has(key)) {
+        checking.set(key, checkTracker(messageId, chatId, options).finally(() => checking.delete(key)));
+    } else {
+        options.onStage?.('Waiting for zTracker\'s notes…');
+    }
+    return checking.get(key);
 }
 
 /**
@@ -1550,7 +1682,8 @@ async function generatePhotos(messageId, { keys = null, kinds = null, limit = In
     }
 
     let made = 0;
-    let waited = !!promptOverride.trim();
+    // An edited prompt (✎) is used as it is, so it doesn't need the notes
+    let checked = !!promptOverride.trim();
     for (const marker of targets) {
         const pendingKey = getPendingKey(chatId, messageId, marker.key);
         if (pending.has(pendingKey)) {
@@ -1560,18 +1693,22 @@ async function generatePhotos(messageId, { keys = null, kinds = null, limit = In
         refreshMessage(messageId, chatId);
 
         let picture = null;
+        let stop = false;
         try {
-            // The prompt is written from zTracker's notes for this message, once they exist
-            if (!waited) {
-                waited = true;
-                if (!await waitForTracker(messageId, chatId, { justArrived, onStage: stage => setStage(job, stage) })) {
-                    break;
-                }
-                if (!await runPhotoModule(messageId, chatId, stage => setStage(job, stage))) {
-                    break;
+            // The prompt is written from zTracker's notes for this message: none is made without them
+            if (!checked) {
+                checked = true;
+                const problem = await checkTrackerOnce(messageId, chatId, { justArrived, onStage: stage => setStage(job, stage) });
+                if (problem !== null) {
+                    stop = true;
+                    if (problem) {
+                        toastr.warning(problem, TOAST_TITLE, { timeOut: 20000, extendedTimeOut: 10000 });
+                    }
                 }
             }
-            picture = await requestPicture(marker, message, { promptOverride, onStage: stage => setStage(job, stage) });
+            if (!stop) {
+                picture = await requestPicture(marker, message, { promptOverride, onStage: stage => setStage(job, stage) });
+            }
         } catch (error) {
             console.error(LOG_PREFIX, 'Picture generation failed', error);
             toastr.error(`The ${KIND_LABELS[marker.kind].toLowerCase()} wasn't made: ${error?.message || error}`, TOAST_TITLE);
@@ -1593,6 +1730,9 @@ async function generatePhotos(messageId, { keys = null, kinds = null, limit = In
         }
 
         refreshMessage(messageId, chatId);
+        if (stop) {
+            break;
+        }
     }
 
     return made;
@@ -1800,7 +1940,8 @@ function renderSettings() {
                 <small class="pp_help">
                     How people look comes from the character's card, the lorebook entries for anyone named or present, your persona, and a zTracker body sheet if you use one.
                     Clothes, place, time, pose and expressions come from the photo's description, zTracker's latest notes and the last ${LIMITS.recentMessages} messages.
-                    While zTracker is writing notes for a message, its pictures wait for them.
+                    While zTracker is writing notes for a message, its pictures wait for them; if they don't come, no picture is made.
+                    A photo shows only what happened up to it in its message.
                     Put anything that must stay the same in every picture (hair, eyes, build, chest, tattoos) in the card's description or the person's lorebook entry.
                 </small>
 
