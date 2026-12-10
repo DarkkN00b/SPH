@@ -683,6 +683,37 @@ export function findTrackerOutfit(values, names) {
 }
 
 /**
+ * A person's looks in this chat from a sheet that keeps them in tags, such as the Looks sheet: any entry with
+ * a name and a looks field (and undressed). The latest one wins.
+ * @param {{ name: string, value: Record<string, any>, messageId: number }[]} values
+ * @param {string[]} names The person's names (see getNameVariants)
+ * @returns {{ looks: string, undressed: string, messageId: number } | null}
+ */
+export function findTrackerLooks(values, names) {
+    const wanted = names.map(name => String(name).trim().toLowerCase()).filter(Boolean);
+    const same = (name) => wanted.some(want => want === name || name.startsWith(`${want} `) || want.startsWith(`${name} `));
+    /** @type {{ looks: string, undressed: string, messageId: number } | null} */
+    let best = null;
+    const visit = (node, entry, depth) => {
+        if (!node || typeof node !== 'object' || depth > 4) {
+            return;
+        }
+        const name = typeof node.name === 'string' ? node.name.trim().toLowerCase() : '';
+        const looks = typeof node.looks === 'string' ? node.looks.trim() : '';
+        if (name && looks && same(name) && (!best || entry.messageId > best.messageId)) {
+            best = { looks, undressed: typeof node.undressed === 'string' ? node.undressed.trim() : '', messageId: entry.messageId };
+        }
+        for (const child of Object.values(node)) {
+            visit(child, entry, depth + 1);
+        }
+    };
+    for (const entry of values ?? []) {
+        visit(entry.value, entry, 0);
+    }
+    return best;
+}
+
+/**
  * @typedef {{ keys?: string[], key?: string[], comment?: string, content?: string, disable?: boolean, enabled?: boolean }} LoreEntry
  */
 

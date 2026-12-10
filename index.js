@@ -30,6 +30,7 @@ import {
     takeIntentLine,
     textSentWith,
     findMissingTrackerNotes,
+    findTrackerLooks,
     findTrackerOutfit,
     findTrackerValues,
     formatTracker,
@@ -69,6 +70,7 @@ import { generateKyruneImage, listKyruneModels } from './kyrune.js';
 import {
     CHAT_NOTES_KEY,
     FIELD_KINDS,
+    LOOKS_SHEET,
     NEW_INDEX,
     NOTES_KEY,
     STARTER_SHEET,
@@ -232,11 +234,34 @@ function getSettings() {
             ? settings.sheets.map(normalizeSheet).filter(Boolean)
             : importZTrackerSheets(settings) ?? [normalizeSheet(STARTER_SHEET)];
     }
+    // The Looks sheet is added once; deleted, it stays gone until it's added again under Sheets
+    if (!settings.looksSheetAdded) {
+        settings.looksSheetAdded = true;
+        addLooksSheet(settings);
+    }
     return settings;
 }
 
 /** Whether the saved sheets were checked this session */
 let sheetsChecked = false;
+
+/**
+ * Adds the Looks sheet, reading the other sheets (a body sheet has what a card leaves out); none when there's one.
+ * @param {any} settings Phone Photos' settings
+ * @returns {import('./sheets.js').Sheet | null} the sheet added
+ */
+function addLooksSheet(settings) {
+    if (settings.sheets.some(sheet => sheet.role === 'looks')) {
+        return null;
+    }
+    const taken = new Set(settings.sheets.map(sheet => sheet.id));
+    const id = taken.has(LOOKS_SHEET.id) ? `${LOOKS_SHEET.id}-${Date.now().toString(36)}` : LOOKS_SHEET.id;
+    const sheet = normalizeSheet({ ...structuredClone(LOOKS_SHEET), id, reads: [...taken] });
+    if (sheet) {
+        settings.sheets.push(sheet);
+    }
+    return sheet;
+}
 
 /**
  * Sheets made from zTracker's switched-on modules, keeping which ones pictures used; null when zTracker has none.
@@ -799,13 +824,17 @@ function getCardText(character) {
 /** Base prompt keys for people who aren't cards: you, by persona name, and a card's side characters */
 const PERSONA_KEY = 'persona:';
 const CAST_KEY = 'cast:';
+/** Someone made up in the roleplay, known only from the Looks sheet: never kept in basePrompts */
+const LOOK_KEY = 'look:';
 
 /**
- * Someone a base prompt is kept for: a card's character, you, or a side character of a card.
- * @typedef {{ key: string, name: string, text: string, looks?: unknown, kind?: 'persona' | 'cast', owner?: string }} BaseSubject
- *   key: where basePrompts keeps them (a card's avatar, or a persona: or cast: key); text: what the prompt
- *   model writes it from; looks: the picture tags their card carries for them (data.extensions.phone_photos.base,
- *   or .people by name for side characters), read by readCarriedLooks; owner: a side character's card
+ * Someone a base prompt is kept for: a card's character, you, or a side character of a card; or someone made
+ * up in the roleplay, whose looks only the Looks sheet keeps.
+ * @typedef {{ key: string, name: string, text: string, looks?: unknown, kind?: 'persona' | 'cast' | 'look', owner?: string }} BaseSubject
+ *   key: where basePrompts keeps them (a card's avatar, or a persona: or cast: key; a look: key is never kept);
+ *   text: what the prompt model writes it from; looks: the picture tags their card carries for them
+ *   (data.extensions.phone_photos.base, or .people by name for side characters), read by readCarriedLooks;
+ *   owner: a side character's card
  */
 
 /**
@@ -892,6 +921,94 @@ async function findSubject(key, entry) {
     return character ? cardSubject(character) : null;
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// The Looks sheet: how everyone looks in a chat, which pictures follow over base prompts
+
+/** People the Looks sheet was asked for this session, by `${chatId}|${name}`: left out, they aren't asked for again */
+const looksAsked = new Set();
+
+/**
+ * The sheet pictures take everyone's looks from; null when there's none or sheets are off.
+ * @returns {import('./sheets.js').Sheet | null}
+ */
+function getLooksSheet() {
+    return isSheetTrackerOn() ? getSheets().find(sheet => sheet.role === 'looks') ?? null : null;
+}
+
+/**
+ * The Looks sheet's record in the open chat, as findTrackerLooks reads it; [] when it has none.
+ * @param {import('./sheets.js').Sheet | null} sheet
+ * @returns {{ id: string, name: string, value: Record<string, any>, messageId: number }[]}
+ */
+function getChatLooks(sheet) {
+    const { chat } = getContext();
+    return sheet ? findNotes(chat, chat.length - 1, [sheet], getChatNotes())?.values ?? [] : [];
+}
+
+/**
+ * Someone's looks in the open chat, in the model type's tags; null when the Looks sheet doesn't have them,
+ * or the model type takes sentences.
+ * @param {ReturnType<typeof getChatLooks>} chatLooks
+ * @param {string} name
+ * @param {string} style
+ * @returns {{ base: string, undressed: string } | null}
+ */
+function readChatLooks(chatLooks, name, style) {
+    const own = chatLooks.length ? findTrackerLooks(chatLooks, getNameVariants(name)) : null;
+    return own ? readCarriedLooks({ tags: own.looks, undressed: own.undressed }, style) : null;
+}
+
+/**
+ * The base prompts kept for the open chat's people, for the Looks sheet to start from: its cards' characters
+ * (or the tags their cards carry), their side characters, and you. Tags only: a natural-language model
+ * type's base prompts are sentences.
+ * @returns {string}
+ */
+function describeKnownLooks() {
+    const settings = getSettings();
+    const lines = [];
+    /**
+     * @param {string} name
+     * @param {string} key
+     * @param {unknown} carried
+     * @param {string} style
+     */
+    const add = (name, key, carried, style) => {
+        if (STYLE_PRESETS[style]?.format === 'natural') {
+            return;
+        }
+        const entry = settings.basePrompts[key];
+        const kept = String(entry?.prompts?.[style] ?? '').trim();
+        const known = kept ? { base: kept, undressed: String(entry.undressed?.[style] ?? '').trim() } : readCarriedLooks(carried, style);
+        if (known?.base) {
+            lines.push(`${name}: ${known.base}${known.undressed ? ` | undressed: ${known.undressed}` : ''}`);
+        }
+    };
+    const cards = getChatCharacters();
+    for (const character of cards) {
+        const style = getCardStyle(character.avatar);
+        add(character.name, character.avatar, character.data?.extensions?.[MODULE]?.base, style);
+        const carried = readCarriedCast(character.data?.extensions?.[MODULE]?.people);
+        const cast = new Map(Object.keys(carried).map(name => [name.toLowerCase(), name]));
+        for (const [key, entry] of Object.entries(settings.basePrompts)) {
+            if (subjectKind(key) === 'cast' && entry?.owner === character.avatar && entry.name) {
+                cast.set(String(entry.name).toLowerCase(), String(entry.name));
+            }
+        }
+        for (const name of cast.values()) {
+            const looks = Object.entries(carried).find(([own]) => own.toLowerCase() === name.toLowerCase())?.[1];
+            add(name, `${CAST_KEY}${character.avatar}:${name}`, looks, style);
+        }
+    }
+    const persona = personaSubject();
+    if (persona) {
+        add(persona.name, persona.key, null, cards[0] ? getCardStyle(cards[0].avatar) : chooseStyle('', settings.promptStyle));
+    }
+    return lines.length
+        ? `Base prompts already kept (keep these tags word for word and add only what they leave out, such as chest size):\n${lines.join('\n')}`
+        : '';
+}
+
 /**
  * Someone's base prompt for a model type, with what only shows undressed, saved: the tags their card
  * carries for them, word for word, or else written by the prompt model from what's known about them.
@@ -956,7 +1073,9 @@ function getStartOutfit(avatar) {
  * The base prompts of the people in a picture: added cards' characters (the sender when it shows them, a
  * selfie or a photo naming them, and anyone else whose name the description gives), you when it names you,
  * and the sender's side characters it names, from their card's lorebook or the tags their card carries.
- * Missing ones are written now. Each comes with the outfit they wore in their latest picture before this one
+ * Missing ones are written now. With a Looks sheet and a tag model type, the looks it keeps for someone in
+ * this chat come first, and people made up in the roleplay are in it too when the photo names them; for
+ * anyone it lacks, it's written now. Each comes with the outfit they wore in their latest picture before this one
  * in the chat, or the outfit a tracker keeps for them when that's newer.
  * @param {import('./lib.js').Marker} marker
  * @param {any} message
@@ -1011,22 +1130,43 @@ async function getPictureBases(marker, message, style, onStage) {
         const found = findNamedPeople(await getLoreEntries(sender), { description: marker.description, cast: castNames, exclude: [...cards, ...added, context.name1].filter(Boolean) });
         cast = found.map(person => castSubject(sender, person));
     }
+    // The Looks sheet keeps how everyone looks in this chat; a tag model type follows it over base prompts
+    const looksSheet = STYLE_PRESETS[style]?.format === 'natural' ? null : getLooksSheet();
+    let chatLooks = getChatLooks(looksSheet);
+    // Someone made up in the roleplay, whom the Looks sheet or the scene notes name: only the Looks sheet knows them
+    /** @type {BaseSubject[]} */
+    const madeUp = [];
+    if (looksSheet) {
+        const known = new Set([...people, ...(unnamedSender ? [unnamedSender] : []), ...(persona ? [persona] : []), ...cast]
+            .map(subject => subject.name)
+            .concat(getChatCharacters().map(character => character.name), String(context.name1 ?? ''))
+            .flatMap(name => getNameVariants(name)).map(name => name.toLowerCase()));
+        const names = [...getTrackerNames(chatLooks), ...getTrackerNames(moment.tracker?.values ?? [])];
+        for (const name of names) {
+            const variants = getNameVariants(name);
+            if (variants.some(variant => known.has(variant.toLowerCase())) || !named(name)) {
+                continue;
+            }
+            variants.forEach(variant => known.add(variant.toLowerCase()));
+            madeUp.push({ key: `${LOOK_KEY}${name}`, name, text: '', kind: 'look' });
+        }
+    }
     const mentioned = [...people, ...(personaNamed ? [persona] : []), ...cast];
     if (settings.autoCards) {
         people.push(...mentioned.slice(people.length));
     }
-    // A photo someone else took of the sender often calls them her (or him), not by name
-    if (unnamedSender) {
-        /** @param {BaseSubject} subject */
-        const genderOf = subject => guessGender(String(settings.basePrompts[subject.key]?.prompts?.[style] ?? readCarriedLooks(subject.looks, style)?.base ?? ''), subject.text);
-        if (refersToSender(marker.description, genderOf(unnamedSender), mentioned.map(genderOf))) {
-            people.unshift(unnamedSender);
-        }
-    }
-    const bases = [];
-    for (const subject of people) {
+    people.push(...madeUp);
+    /**
+     * Someone in the picture with their base prompt, written now when it's missing; null when they were removed.
+     * @param {BaseSubject} subject
+     * @returns {Promise<{ subject: BaseSubject, prompt: string, undressed: string, error: any } | null>}
+     */
+    const prepare = async (subject) => {
         if (settings.removedCards[subject.key]) {
-            continue;
+            return null;
+        }
+        if (subject.kind === 'look') {
+            return { subject, prompt: '', undressed: '', error: null };
         }
         let entry = settings.basePrompts[subject.key];
         if (!entry) {
@@ -1039,23 +1179,70 @@ async function getPictureBases(marker, message, style, onStage) {
             renderCards();
             renderCardResults();
         }
+        // Written even when the Looks sheet has them: it's where the Looks sheet starts, in any chat
         let prompt = entry.prompts?.[style];
+        let error = null;
         if (typeof prompt !== 'string') {
             onStage(`Writing ${subject.name}'s base prompt…`);
             try {
                 prompt = await writeBasePrompt(subject, style);
-            } catch (error) {
-                console.warn(LOG_PREFIX, 'Base prompt failed', error);
-                warnOnce(`base-${subject.key}`, `${subject.name}'s base prompt couldn't be written (${error?.cause?.message || error?.message || error}), so their description was used instead.`);
-                continue;
+            } catch (failed) {
+                console.warn(LOG_PREFIX, 'Base prompt failed', failed);
+                prompt = '';
+                error = failed;
             }
         }
-        if (prompt.trim()) {
-            const last = findLatestOutfit(chat, messageId, subject.key, { excludeKey: marker.key, start: getStartOutfit(subject.key) });
-            const tracked = findTrackerOutfit(trackerValues, getNameVariants(subject.name));
-            const outfit = tracked && (!last || tracked.messageId >= last.messageId) ? tracked.outfit : last?.outfit ?? '';
-            bases.push({ avatar: subject.key, name: subject.name, prompt: prompt.trim(), undressed: String(entry.undressed?.[style] ?? '').trim(), outfit });
+        return { subject, prompt: prompt.trim(), undressed: String(entry.undressed?.[style] ?? '').trim(), error };
+    };
+    const found = [];
+    for (const subject of people) {
+        const item = await prepare(subject);
+        if (item) {
+            found.push(item);
         }
+    }
+    // Someone who may be in the picture whom the Looks sheet doesn't have yet: it's written now, once a session
+    // for each. Before the sender's "her" is settled: it says whether the others are men or women
+    if (looksSheet && messageId >= 0) {
+        const chatId = context.getCurrentChatId();
+        const asked = (subject) => looksAsked.has(`${chatId}|${subject.name.toLowerCase()}`);
+        const missing = [...found.map(item => item.subject), ...(unnamedSender && !settings.removedCards[unnamedSender.key] ? [unnamedSender] : [])]
+            .filter(subject => !readChatLooks(chatLooks, subject.name, style) && !asked(subject));
+        if (missing.length) {
+            missing.forEach(subject => looksAsked.add(`${chatId}|${subject.name.toLowerCase()}`));
+            onStage(`Writing ${looksSheet.name}…`);
+            const result = await runSheet(looksSheet, messageId);
+            if (!result.ok && !result.cancelled) {
+                warnOnce(`looks-${chatId}`, `${looksSheet.name} couldn't be written (${result.error}), so base prompts were used. Write it again from the 👁 in the bar.`);
+            }
+            chatLooks = getChatLooks(looksSheet);
+        }
+    }
+    // A photo someone else took of the sender often calls them her (or him), not by name
+    if (unnamedSender) {
+        /** @param {BaseSubject} subject */
+        const genderOf = subject => guessGender(String(readChatLooks(chatLooks, subject.name, style)?.base ?? settings.basePrompts[subject.key]?.prompts?.[style]
+            ?? readCarriedLooks(subject.looks, style)?.base ?? ''), subject.text);
+        if (refersToSender(marker.description, genderOf(unnamedSender), [...mentioned, ...madeUp].map(genderOf))) {
+            const item = await prepare(unnamedSender);
+            if (item) {
+                found.unshift(item);
+            }
+        }
+    }
+    const bases = [];
+    for (const { subject, prompt, undressed, error } of found) {
+        const own = readChatLooks(chatLooks, subject.name, style);
+        if (!own && !prompt) {
+            if (error) {
+                warnOnce(`base-${subject.key}`, `${subject.name}'s base prompt couldn't be written (${error?.cause?.message || error?.message || error}), so their description was used instead.`);
+            }
+            continue;
+        }
+        const last = findLatestOutfit(chat, messageId, subject.key, { excludeKey: marker.key, start: getStartOutfit(subject.key) });
+        const tracked = findTrackerOutfit(trackerValues, getNameVariants(subject.name));
+        const outfit = tracked && (!last || tracked.messageId >= last.messageId) ? tracked.outfit : last?.outfit ?? '';
+        bases.push({ avatar: subject.key, name: subject.name, prompt: own?.base || prompt, undressed: own ? own.undressed : undressed, outfit });
     }
     return bases;
 }
@@ -1779,6 +1966,7 @@ function renderSheetFields(selectId) {
     const sheet = getSheet(current) ?? settings.sheets[0];
     const box = $('#pp_sheet_fields').empty();
     $('#pp_sheet_delete').toggle(!!sheet);
+    $('#pp_sheet_looks').toggle(!settings.sheets.some(item => item.role === 'looks'));
     if (!sheet) {
         box.append($('<small class="pp_help">').text('No sheets yet: add one, or import zTracker\'s modules.'));
         return;
@@ -2642,6 +2830,7 @@ async function writeSheet(job) {
         readNotes,
         previous,
         transcript,
+        known: sheet.role === 'looks' ? describeKnownLooks() : '',
     };
 
     let error = '';
@@ -3986,10 +4175,12 @@ function renderSettings() {
                     <div id="pp_sheet_fields" class="pp_sheet_fields"></div>
                     <div class="pp_buttons">
                         <div id="pp_sheet_import" class="menu_button" title="Make sheets from zTracker's switched-on modules; a sheet made from the same module before is replaced">Import zTracker's modules</div>
+                        <div id="pp_sheet_looks" class="menu_button" title="The sheet pictures take everyone's looks from, per chat">Add the Looks sheet</div>
                     </div>
                     <small class="pp_help">
                         A sheet written after every reply is kept with that reply (and its swipe), and the next reply waits for it.
                         A sheet kept for the whole chat, like a body sheet, is written when you ask, from the 👁 in the bar, and stays until you write it again.
+                        The Looks sheet is also written when a picture needs someone it doesn't have yet, and pictures take everyone's looks from it.
                         Each message shows its sheets above its text: ↻ writes one again, ✎ edits it in a form, and its name folds it.
                         If writing one fails, the last one still counts. zTracker's notes in your chats count until a sheet writes its own.
                     </small>
@@ -4001,6 +4192,8 @@ function renderSettings() {
                     It goes into every picture they're in, word for word, so they look the same each time. Edit it if something's off.
                     A card can carry its own picture tags (data.extensions.phone_photos.base, and .people for its side characters), and then those are used as they are.
                     You get one too, from your persona, when a picture shows you; so do a card's side characters from its lorebook when a picture names them.
+                    With the Looks sheet (under Sheets), each chat keeps everyone's looks in tags, starting from these base prompts and filling in what they leave out
+                    (chest size from a body sheet, say), and pictures in that chat follow it instead. It also keeps people made up in the roleplay.
                     Their outfit is tracked per chat: each picture saves what they wear, and the next one starts from it, changing only what the story changes.
                 </small>
                 <label class="checkbox_label" for="pp_auto_cards">
@@ -4208,6 +4401,14 @@ function renderSettings() {
             settings.sheets = settings.sheets.filter(item => item !== sheet);
             save();
             renderSheetFields();
+            renderAllSheets();
+        }
+    });
+    $('#pp_sheet_looks').on('click', () => {
+        const sheet = addLooksSheet(settings);
+        if (sheet) {
+            save();
+            renderSheetFields(sheet.id);
             renderAllSheets();
         }
     });

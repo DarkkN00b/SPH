@@ -82,6 +82,17 @@ Each model type gets its own base prompt, written the first time a picture needs
 
 `base` is for the card's character; `people` for side characters, by name (a string of tags, or `{ "tags", "undressed" }`; plain `Name: tags` lines work too). The tags go to every tag model type; for a natural-language model type, add `"natural": "one or two sentences"`, or the prompt model writes one. Looks that only show undressed are moved to Undressed, and hair words tag models don't know are fixed, as with a written base prompt. **Write again** goes back to the card's tags.
 
+## The Looks sheet: everyone's looks, per chat
+
+A base prompt is written from the card, so it only knows what the card says: a card that gives no chest size makes the model guess one in every picture, and someone made up in the roleplay (her date, a coworker, a neighbour) has no base prompt at all. The **Looks** sheet keeps how everyone in a chat looks, as tags, and pictures in that chat follow it instead of the base prompts.
+
+- **One entry per person:** the character, you, side characters, and anyone the roleplay made up. Each has **looks** (1girl or 1boy, hair colour, length and cut, eyes, face, skin, build, chest size, tattoos and piercings that show dressed) and **undressed** (what only shows undressed), plus **changed**, for what the story changed for good.
+- **Where it comes from:** the base prompts already kept, word for word, with only what they leave out added; then the card; then the other sheets (a body sheet's chest size, say) for what the card leaves out; then the roleplay. Clothes, how hair is worn, makeup and expression stay out: they come from the scene, as before.
+- **When it's written:** the first time a picture needs someone it doesn't have yet, before that picture's prompt is written. Someone it still leaves out isn't asked for again that session. It's kept for the whole chat, shown in the message it was written at, and can be written again with ↻, or from the 👁, or edited in its form like any sheet. Change an entry there and every later picture follows it.
+- **How pictures use it:** for a tag model type, a person's Looks entry goes into the prompt in place of their base prompt, and their undressed tags in place of Undressed, as described above. Someone made up in the roleplay is in a picture when its description names them and the Looks sheet or the scene notes know them; they get no base prompt and aren't listed under **Characters**, but their outfit is tracked per chat like everyone's. Natural-language model types keep using base prompts.
+
+It's added once, on its own, reading every sheet you had. Delete it to go back to base prompts only; **Add the Looks sheet** under **Sheets** brings it back.
+
 ## Model types
 
 Different image model families want different prompts. Set **Model type** to match the model you use; it isn't detected.
@@ -140,7 +151,7 @@ Under **Extensions → Phone Photos**:
 - Show pictures in place of markers; make them automatically for new messages (off by default), and for which kinds; add the photo when a message only tells of sending one
 - **Pictures:** source, Kyrune key, model, model type, quality tags and negative prompt for that type, rating tags, style tags
 - **Prompts:** write prompts from the cards and the scene, prompt model; with sheets off: use zTracker's notes, which zTracker modules, and a zTracker module to run before each picture
-- **Sheets:** keep sheets, switch zTracker off, the model that writes them, whether the chat model reads them, each sheet's fields and settings, add, delete, and import zTracker's modules
+- **Sheets:** keep sheets, switch zTracker off, the model that writes them, whether the chat model reads them, each sheet's fields and settings, add, delete, import zTracker's modules, and add the Looks sheet back
 - **Characters:** add the people in pictures on their own (the chat's characters, you, and their side characters); add cards; see, edit or rewrite each one's base prompt and Undressed looks for its model type; see or edit their outfit and hair in the open chat
 - **[Character]'s pictures** (one-on-one chats): sending photos on their own (saved on the card), and a model and model type for just that character (saved in your settings, because model names depend on your source)
 - **Layout:** most pictures per message; portrait or landscape for each picture (default 832×1216 or 1216×832: selfies and screenshots are portrait, photos are portrait unless the description sounds like a wide scene); descriptions under pictures; extra tags for each kind (default for selfies: `selfie, looking at viewer`)

@@ -80,6 +80,65 @@ export const STARTER_SHEET = Object.freeze({
 });
 
 /**
+ * How everyone in a chat looks, as tags pictures use word for word: kept for the whole chat, written when a
+ * picture first needs someone it doesn't have, changed only when the story changes someone for good.
+ * Seeded from the base prompts, the card, and the other sheets (a body sheet's chest size).
+ */
+export const LOOKS_SHEET = Object.freeze({
+    id: 'looks',
+    name: 'Looks',
+    role: 'looks',
+    runs: 'ask',
+    keep: 'chat',
+    systemPrompt: '',
+    instructions: 'Keep how everyone in this roleplay looks, for the image model that draws its pictures: the character, the user\'s character, '
+        + 'and everyone else who has appeared, one entry each. Only what stays the same from scene to scene.\n'
+        + 'Write looks and undressed as Danbooru tags, with plain colour words (brown hair, not chestnut hair; green eyes, not emerald eyes).\n'
+        + 'looks: first 1girl or 1boy, then hair colour, hair length, its texture and a cut that stays (wavy hair, bangs, bob cut, undercut), eye colour, '
+        + 'face details (freckles, mole, beard, glasses they always wear), skin, build, chest size for women (small, medium, large or huge breasts), '
+        + 'and permanent marks that show when dressed (tattoos, piercings, scars) with where they are.\n'
+        + 'undressed: what only shows undressed: nipples and areolae, pubic hair or shaved, genitals for men, piercings or tattoos there; empty when nothing says.\n'
+        + 'Leave out clothes, how hair is worn (ponytail, bun, hair down), makeup, expression, wetness and anything else that changes.\n'
+        + 'Where it comes from, in this order: the base prompts already kept for someone (keep those tags word for word and only add what they leave out); '
+        + 'the character card, for what it states; the other sheets (a body sheet), for what the card leaves out, such as chest size; then the roleplay. '
+        + 'For someone the roleplay only mentions, take what it says and add plain looks that fit; invent nothing striking.\n'
+        + 'Keep every entry word for word unless the roleplay has changed it for good (dyed or cut hair, a new tattoo or piercing); then change only that, '
+        + 'and say what in changed.\n'
+        + 'Everyone is an adult; describe them as adults.',
+    schema: Object.freeze({
+        type: 'object',
+        properties: {
+            people: {
+                type: 'array',
+                description: 'Everyone, one entry each',
+                items: {
+                    type: 'object',
+                    properties: {
+                        name: { type: 'string', description: 'Their first name, as the roleplay calls them' },
+                        looks: { type: 'string', description: 'Danbooru tags for how they always look dressed' },
+                        undressed: { type: 'string', description: 'Danbooru tags for what only shows undressed' },
+                        changed: { type: 'string', description: 'What the roleplay changed for good, and when; empty when nothing' },
+                    },
+                    required: ['name', 'looks', 'undressed'],
+                },
+            },
+        },
+        required: ['people'],
+    }),
+    lore: Object.freeze([]),
+    dice: '',
+    reads: Object.freeze([]),
+    messages: 12,
+    maxTokens: 4000,
+    header: 'Looks:',
+    chatModel: false,
+    pictures: false,
+    importFrom: '',
+    show: true,
+    template: '',
+});
+
+/**
  * A sheet with every field present and of the right type, or null when it can't be one.
  * @param {any} raw
  * @returns {Sheet | null}
@@ -123,6 +182,8 @@ export function normalizeSheet(raw) {
         importFrom: String(raw.importFrom ?? ''),
         show: raw.show !== false,
         template: String(raw.template ?? ''),
+        // 'looks': the sheet pictures take everyone's looks from (see LOOKS_SHEET)
+        role: raw.role === 'looks' ? 'looks' : '',
     };
 }
 
@@ -303,12 +364,13 @@ export function buildSheetInjection(entries) {
  * @param {{
  *   sheet: Sheet, messageId: number, characterName: string, userName: string, card: string, persona: string,
  *   lore: string, readNotes: { header: string, value: any }[], previous: any,
- *   transcript: { id: number, name: string, text: string }[], retry?: boolean,
+ *   transcript: { id: number, name: string, text: string }[], known?: string, retry?: boolean,
  * }} options lore: the lorebook entries and dice, macros already filled in; previous: the sheet as it was,
- *   carried forward; retry: the last reply wasn't usable JSON
+ *   carried forward; known: a section of what's already settled (the base prompts, for the Looks sheet);
+ *   retry: the last reply wasn't usable JSON
  * @returns {{ systemPrompt: string, prompt: string }}
  */
-export function buildSheetRequest({ sheet, messageId, characterName, userName, card, persona, lore, readNotes, previous, transcript, retry = false }) {
+export function buildSheetRequest({ sheet, messageId, characterName, userName, card, persona, lore, readNotes, previous, transcript, known = '', retry = false }) {
     const schemaText = JSON.stringify(sheet.schema, null, 1);
     const exampleText = JSON.stringify(schemaExample(sheet.schema), null, 1);
     const instructions = sheet.instructions.includes('{{schema}}')
@@ -331,6 +393,9 @@ export function buildSheetRequest({ sheet, messageId, characterName, userName, c
         if (lines.length) {
             sections.push(`${entry.header}\n${lines.join('\n')}`);
         }
+    }
+    if (String(known).trim()) {
+        sections.push(String(known).trim());
     }
     if (previous && typeof previous === 'object') {
         const what = sheet.keep === 'chat' ? `The ${sheet.name} as it is now: update it from the roleplay, keeping what still holds`
