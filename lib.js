@@ -1345,6 +1345,12 @@ const LOOK_GUARDS = [
     ['blonde hair', ['orange hair']],
     ['medium hair', ['long hair', 'very long hair']],
     ['short hair', ['very long hair']],
+    // Breasts grow: sagging breasts and the weight LoRAs, trained on big ones, drew large as huge
+    ['flat chest', ['medium breasts', 'large breasts', 'huge breasts', 'gigantic breasts']],
+    ['small breasts', ['large breasts', 'huge breasts', 'gigantic breasts']],
+    ['medium breasts', ['large breasts', 'huge breasts', 'gigantic breasts']],
+    ['large breasts', ['huge breasts', 'gigantic breasts']],
+    ['huge breasts', ['gigantic breasts']],
 ];
 
 /**
@@ -3027,7 +3033,7 @@ export function chooseLoras(prompt, loras, { architecture = '', max = KYRUNE_MAX
     const kept = splitTags(prompt);
     const extra = [];
     for (const lora of chosen) {
-        for (const tag of splitTags(lora.add ?? '')) {
+        for (const tag of loraTriggers(lora.add, tags)) {
             if (![...kept, ...extra].some(own => own.toLowerCase() === tag.toLowerCase())) {
                 extra.push(tag);
             }
@@ -3037,6 +3043,33 @@ export function chooseLoras(prompt, loras, { architecture = '', max = KYRUNE_MAX
     kept.splice(sentence < 0 ? kept.length : sentence, 0, ...extra);
     return { prompt: extra.length ? kept.join(', ') : String(prompt ?? ''), loras: chosen.map(lora => ({ id: lora.id, strength: loraStrength(lora.strength) })) };
 }
+
+/**
+ * A LoRA's trigger words for a prompt, from its "Add to the prompt" field: parts split by ";", each added always,
+ * or, written "tags = triggers", only when the prompt has one of those tags (a grab of her breast gets the breast's
+ * trigger, of her ass the ass's).
+ * @param {string | undefined} add
+ * @param {string[]} promptTags The prompt's tags
+ * @returns {string[]}
+ */
+export function loraTriggers(add, promptTags) {
+    const has = new Set((promptTags ?? []).map(tag => String(tag).toLowerCase()));
+    return String(add ?? '').split(';').flatMap((part) => {
+        const equals = part.indexOf('=');
+        if (equals < 0) {
+            return splitTags(part);
+        }
+        return splitTags(part.slice(0, equals)).some(tag => has.has(tag.toLowerCase())) ? splitTags(part.slice(equals + 1)) : [];
+    });
+}
+
+/** Grabs of each part, as the prompt model tags them, and the Squishy LoRA's triggers for that part */
+const SQUISHY_PARTS = [
+    ['grabbing another\'s breast, grabbing another\'s breasts, grabbing own breast, grabbing own breasts, hand on another\'s breast, hands on another\'s breast, '
+        + 'hands on another\'s breasts, hand on breast, hands on breasts, breast grab, breast hold, groping', 'breast grab, fingers_sinking_in_breast, breast_grab_skindentation'],
+    ['grabbing another\'s ass, grabbing own ass, hand on another\'s ass, hands on another\'s ass, ass grab', 'ass grab, fingers_sinking_in_ass, ass_grab_skindentation'],
+    ['grabbing another\'s thigh, grabbing own thigh, hand on another\'s thigh, hands on another\'s thighs, thigh grab', 'thigh grab, fingers_sinking_in_thigh, thigh_grab_skindentation'],
+];
 
 /**
  * LoRAs known by their name on Kyrune (an upload's id is its owner's own) and how they're used: when the key has
@@ -3051,6 +3084,18 @@ export const LORA_PRESETS = [
     // wherever they show; its trigger is breasts. At 1 it hardly showed on MiaoMiao; 2 is the most (3 drew the same)
     { label: 'Breast Gravity', match: /breasts?[\s_-]*gravity|gravity[\s_-]*slider|perky[\s_-]*sagging/i, architecture: 'anima',
         when: 'breasts, nipples, cleavage, topless, nude, completely nude, large breasts, huge breasts, gigantic breasts', add: 'breasts', strength: 2 },
+    // Fingers sinking into what they grab (civitai.com/models/894348, vAnima): each part has its own triggers. At 0.8
+    // the hair drifted greenish; 0.6 squeezed as well
+    { label: 'Squishy', match: /squish/i, architecture: 'anima',
+        when: SQUISHY_PARTS.map(([tags]) => tags).join(', '), add: SQUISHY_PARTS.map(([tags, triggers]) => `${tags} = ${triggers}`).join('; '), strength: 0.6 },
+    // Breasts hanging with their weight on all fours or bent over (civitai.com/models/2558725, anima-v4.1); little
+    // style drift (trained by block weight)
+    { label: 'Hanging Breasts', match: /hanging[\s_-]*breasts/i, architecture: 'anima',
+        when: 'hanging breasts, all fours, doggystyle, bent over, top-down bottom-up', add: 'hanging breasts', strength: 0.8 },
+    // Her bottom pressed up and rippling as he thrusts from behind (civitai.com/models/2625147, v0.2.3): ar_v02 is
+    // its trigger for one ripple
+    { label: 'Ass Ripple', match: /(?:ass|butt)[\s_-]*ripple/i, architecture: 'anima',
+        when: 'doggystyle, sex from behind, prone bone, reverse cowgirl position, ass ripple', add: 'ass ripple, ar_v02', strength: 0.8 },
 ];
 
 /**
