@@ -3133,16 +3133,17 @@ export const LORA_PRESETS = [
     { label: 'Squishy', match: /squish/i, architecture: 'anima',
         when: SQUISHY_PARTS.map(([tags]) => tags).join(', '), add: SQUISHY_PARTS.map(([tags, triggers]) => `${tags} = ${triggers}`).join('; '), strength: 0.6 },
     // A hand grabbing her bottom (civitai.com/models/2906062, V1): its trigger is Grab_butt; its author saw glitches
-    // near 1. With Squishy, his view from behind came straight on with both hands on her, not from the side
+    // near 1. With Squishy, his view from behind came straight on with both hands on her, not from the side;
+    // her face still showed when she looked back, and without it her bottom swelled
     { label: 'Ass Grab', match: /ass[\s_-]*grab|grab[\s_-]*butt/i, architecture: 'anima',
         when: SQUISHY_PARTS[1][0], add: 'Grab_butt', strength: 0.5 },
     // Breasts sagging apart with their weight (civitai.com/models/139131, anima-v4.1, by Hanging Breasts' author).
     // The only one that spread them to the sides when she lies on her back, so it's used lying down. Elsewhere it
     // stretched them bigger (leaning over him they went round as balloons), and in her own view it drew a man in
-    // front of her or two pairs
+    // front of her or two pairs. At 0.5 they spread as well as at 0.8 and grew less
     { label: 'Sagging Breasts', match: /^sagging[\s_-]*breasts/i, architecture: 'anima',
         when: 'female pov, prone bone, lying on stomach, on stomach = 0; lying on back, on back, lying on side, on side, lying, missionary, mating press, breasts apart',
-        add: 'sagging breasts, breasts apart', strength: 0.8 },
+        add: 'sagging breasts, breasts apart', strength: 0.5 },
     // A slider, perky (below 0) to sagging (civitai.com/models/2533936, its Anima version): breasts with weight,
     // wherever they show; its trigger is breasts. At 1 it hardly showed on MiaoMiao; 2 is the most. Without it,
     // leaning over him her breasts went round as balloons (one seed of two)
