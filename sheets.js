@@ -99,10 +99,8 @@ const LOOKS_INSTRUCTIONS_1 = 'Keep how everyone in this roleplay looks, for the 
 const LOOKS_INSTRUCTIONS_2 = LOOKS_INSTRUCTIONS_1.replace('Everyone is an adult;', 'Only what they have: never what they lack (no piercings, no tattoos), '
     + 'because an image model draws every word it gets.\nEveryone is an adult;');
 
-/** Earlier versions of the Looks sheet's instructions, replaced while unedited */
-export const OLD_LOOKS_INSTRUCTIONS = Object.freeze([LOOKS_INSTRUCTIONS_1, LOOKS_INSTRUCTIONS_2]);
-
-const LOOKS_INSTRUCTIONS = 'Keep how everyone in this roleplay looks, for the image model that draws its pictures: the character, the user\'s character, '
+/** The third (0.12.0), which gave the chest's size but not its shape */
+const LOOKS_INSTRUCTIONS_3 = 'Keep how everyone in this roleplay looks, for the image model that draws its pictures: the character, the user\'s character, '
     + 'and everyone else who has appeared, one entry each. Only what stays the same from scene to scene.\n'
     + 'Write looks and undressed as Danbooru tags, with plain colour words (brown hair, not chestnut hair; green eyes, not emerald eyes).\n'
     + 'looks: first 1girl or 1boy, then hair colour, hair length, its texture and a cut that stays (wavy hair, bangs, bob cut, undercut), eye colour, '
@@ -119,6 +117,13 @@ const LOOKS_INSTRUCTIONS = 'Keep how everyone in this roleplay looks, for the im
     + 'has changed it for good (dyed or cut hair, a new tattoo or piercing); then change only that, and say what in changed.\n'
     + 'Only what they have: never what they lack (no piercings, no tattoos), because an image model draws every word it gets.\n'
     + 'Everyone is an adult; describe them as adults.';
+
+/** Earlier versions of the Looks sheet's instructions, replaced while unedited */
+export const OLD_LOOKS_INSTRUCTIONS = Object.freeze([LOOKS_INSTRUCTIONS_1, LOOKS_INSTRUCTIONS_2, LOOKS_INSTRUCTIONS_3]);
+
+// The chest's shape too, as the card gives it: without one, big breasts are drawn as round balloons
+const LOOKS_INSTRUCTIONS = LOOKS_INSTRUCTIONS_3.replace('chest size for women (small, medium, large or huge breasts), ',
+    'chest size for women (small, medium, large or huge breasts) and its shape when the card gives one (sagging breasts, perky breasts), ');
 
 /**
  * How everyone in a chat looks, as tags: kept for the whole chat, written when a picture first needs someone

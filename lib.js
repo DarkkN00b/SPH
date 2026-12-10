@@ -611,7 +611,9 @@ const CAMERA_HOW = [
 ];
 
 /** A description of someone's own view: "her own view", "through his eyes", "a POV" */
-const POV_DESCRIPTION = /\b(?:pov|point of view|first[- ]person|own (?:view|eyes|perspective)|through (?:her|his|their|my) (?:own )?eyes|(?:from|in|through) (?:her|his|their) (?:view|perspective))\b/i;
+const POV_DESCRIPTION = /\b(?:pov|point of view|first[- ]person|own (?:view|eyes|perspective)|through (?:her|his|their|my) (?:own )?eyes|(?:from|in|through) (?:her|his|their|my) (?:view|perspective))\b|^\W*(?:my|her|his|their) (?:view|perspective)\b/i;
+/** …or what they see of someone else, rather than themself: "from my pillow looking up at Daniel above me" */
+const SEEN_BY_ME = /\blooking (?:up|down) at (?!(?:my|her|him|them)sel)[^,.;]*?\b(?:above|over|under|beneath|below|in front of) me\b/i;
 /** …or someone's by name: "Daniel's view", "from Daniel's POV" */
 const NAMED_POV = /\b(\p{Lu}[\p{L}-]*)['’]s (?:view|POV|pov|perspective|point of view)\b/u;
 
@@ -656,7 +658,8 @@ export function readCamera(camera, { kind, description = '', prompt = '', photog
     }
     // Someone's own view, by the description: theirs, whatever the line says
     const povName = String(description).match(NAMED_POV)?.[1] ?? '';
-    if (povName || POV_DESCRIPTION.test(description) || said?.[0] === 'pov') {
+    const seen = SEEN_BY_ME.test(description) && !/\b(?:selfie|mirror)\b/i.test(description);
+    if (povName || POV_DESCRIPTION.test(description) || seen || said?.[0] === 'pov') {
         const own = povName ? people.find(item => getNameVariants(item.name).some(variant => mentionsName(povName, variant))) : null;
         // Whether it's the sender's own eyes: a woman's pov is female pov
         const senderPov = povName ? getNameVariants(photographer).some(variant => mentionsName(povName, variant)) : self || !who;
@@ -1238,15 +1241,19 @@ export function fillFromLooks(base, undressed, looks, style) {
         return { base, undressed };
     }
     const tags = splitTags(base);
-    const chest = tags.some(tag => CHEST_TAG.test(tag)) ? '' : splitTags(looks.base).find(tag => CHEST_TAG.test(tag)) ?? '';
+    const ownChest = tags.some(tag => CHEST_TAG.test(tag));
+    const chest = ownChest ? '' : splitTags(looks.base).find(tag => CHEST_TAG.test(tag)) ?? '';
+    // Its shape (sagging, perky) with it, unless the base prompt gives one or sizes the chest itself
+    const shape = ownChest || tags.some(tag => BREAST_SHAPE.test(tag)) ? '' : splitTags(looks.base).find(tag => BREAST_SHAPE.test(tag)) ?? '';
     // Undressed looks it may add: those on a part of the body, not marks the card doesn't give (moles, scars)
     const bare = splitTags(undressed).length ? undressed : splitTags(looks.undressed).filter(tag => undressedPart(tag)).join(', ');
-    if (chest) {
+    const added = [chest, shape].filter(Boolean);
+    if (added.length) {
         // Before a closing sentence, if the base prompt has one
         const sentence = tags.findIndex(isSentence);
-        tags.splice(sentence < 0 ? tags.length : sentence, 0, chest);
+        tags.splice(sentence < 0 ? tags.length : sentence, 0, ...added);
     }
-    return { base: chest ? tags.join(', ') : base, undressed: bare };
+    return { base: added.length ? tags.join(', ') : base, undressed: bare };
 }
 
 /**
@@ -1397,7 +1404,59 @@ export function getMarkGuards(prompt) {
     if (/\b(?:pussy|vaginal|cumdrip|orgasm)\b/i.test(text) && !/\bfemale ejaculation\b/i.test(text)) {
         guards.push('female ejaculation');
     }
+    // A soft penis stays soft
+    if (/\bflaccid\b/i.test(text) && !/\berection\b/i.test(text)) {
+        guards.push('erection');
+    }
     return guards;
+}
+
+/** A breast shape the prompt gives (hanging breasts is one too: it has weight) */
+const BREAST_SHAPE = /^(?:sagging|perky|pointy|hanging) breasts$/i;
+
+/**
+ * Big breasts with weight: anime models draw large ones as round balloons that defy gravity, so with no shape
+ * given (perky breasts in a base prompt keeps them perky) large, huge and gigantic breasts sag, and perky goes in
+ * the negative.
+ * @param {string} prompt
+ * @returns {{ prompt: string, negative: string[] }}
+ */
+export function addBreastWeight(prompt) {
+    const tags = splitTags(prompt);
+    const size = tags.findIndex(tag => /^(?:large|huge|gigantic) breasts$/i.test(tag));
+    if (size < 0 || tags.some(tag => BREAST_SHAPE.test(tag))) {
+        return { prompt: String(prompt ?? ''), negative: [] };
+    }
+    tags.splice(size + 1, 0, 'sagging breasts');
+    return { prompt: tags.join(', '), negative: ['perky breasts'] };
+}
+
+/** Acts a penis is hard for */
+const HARD_ACT = /^(?:sex|vaginal|anal|fellatio|irrumatio|deepthroat|handjob|paizuri|footjob|thigh sex|ejaculation|projectile cum|erection|cum in pussy|cum in ass)$/i;
+
+/** Touching it, which it's hard for too */
+const HARD_TOUCH = /^(?:holding (?:another's )?penis|penis grab|licking penis|kissing penis|penis (?:to|on|in|over|between) [\w' ]+|precum)$/i;
+
+/**
+ * A penis is soft out of an act: flaccid goes from sex, a blowjob, a handjob or his coming, which it'd turn
+ * limp; and once he's done (after sex), a naked man in the picture gets it, or the model draws him still hard.
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function fixFlaccid(prompt) {
+    const tags = splitTags(prompt);
+    const flaccid = (tag) => /^flaccid$/i.test(tag);
+    if (tags.some(tag => HARD_ACT.test(tag) || HARD_TOUCH.test(tag))) {
+        return tags.some(flaccid) ? dropTags(tags, flaccid).join(', ') : String(prompt ?? '');
+    }
+    const done = tags.some(tag => /^after sex$/i.test(tag)) && tags.some(tag => /^\d\+?boys?$/i.test(tag))
+        && tags.some(tag => /^(?:nude|completely nude|naked|penis)$/i.test(tag));
+    if (!done || tags.some(flaccid)) {
+        return String(prompt ?? '');
+    }
+    const sentence = tags.findIndex(isSentence);
+    tags.splice(sentence < 0 ? tags.length : sentence, 0, 'flaccid');
+    return tags.join(', ');
 }
 
 /** Where cum lands on her face or chest, and where the shot itself belongs (inside her, on her stomach) */
@@ -1926,9 +1985,13 @@ export function fixPovBody(prompt, { hands, onlyMan = false }) {
     const lyingBack = hisView && tags.some(tag => /^(?:on back|lying on back|missionary|mating press)$/i.test(tag));
     const kept = dropTags(tags, tag => (!hands && /^pov hands$/i.test(tag)) || (onlyMan && hisView && FACELESS_MAN.test(tag))
         || (lyingBack && /^(?:looking up|head back|head tilt|upside-down)$/i.test(tag)))
-        .map(tag => (hisView && /^(?:arms around (?:another's )?neck|arm around (?:another's )?neck)$/i.test(tag) ? 'reaching towards viewer' : tag));
+        .map(tag => (hisView && /^(?:arms around (?:another's )?neck|arm around (?:another's )?neck)$/i.test(tag) ? 'reaching towards viewer' : tag))
+        // His own body comes in at the bottom, nearest his eyes: "his hips at the top of the frame" turned her upside down
+        .map(tag => (hisView && isSentence(tag) ? tag.replace(HIS_BODY_AT_TOP, '$1$2bottom $3') : tag));
     return [...new Set(kept)].join(', ');
 }
+/** "his hips … at the top of the frame", with nothing of hers in between */
+const HIS_BODY_AT_TOP = /\b(his|the man's)\b((?:(?!\b(?:her|hers|she)\b)[^.;])*?)\btop (of the (?:frame|picture|image|shot|photo)|edge)\b/gi;
 /** Sex acts in the writer's tags, which bare whoever is in them whatever their outfit line says */
 const BARING_ACT = /\b(?:sex|vaginal|anal|fellatio|handjob|paizuri|cunnilingus|fingering|masturbation|penis|pussy|vulva|vagina)\b/i;
 /** Through someone's own eyes, the writer's tags that put their chest in view, or the rest of them */
@@ -2134,6 +2197,8 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + '(a selfie: the phone is the camera, so none shows), mirror (a mirror selfie), propped up (set down or on a timer), or pov (through their own eyes). '
         + 'A phone photo is shot from where the phone is, nowhere else: most photos someone in the scene takes are their pov, what they see, '
         + `with their hands, arms, legs or body below the face where they'd see them${format === 'natural' ? '' : ' (a man\'s is pov, a woman\'s female pov)'}, and never their face. `
+        + 'A description of what they see rather than of them (from my pillow looking up at him, her view kneeling in front of him, looking down at him under me) '
+        + 'is their pov, never a selfie. '
         + 'Never an angle no one there could shoot from (from the side or across the room while both are busy), unless it\'s propped up. '
         + 'Make the prompt match: an arm\'s-length selfie has no phone in it and isn\'t pov; a pov isn\'t a selfie. '
         + 'An arm reaches only so far: an arm\'s-length selfie shows them from the thighs up at most (no full body); a picture of all of them is a mirror selfie, '
@@ -2154,7 +2219,12 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + 'the act (sex, vaginal, anal, fellatio, deepthroat, handjob, paizuri, cunnilingus, fingering, masturbation), its position (missionary, cowgirl position, '
         + 'reverse cowgirl position, doggystyle, sex from behind, standing sex, against wall, standing split (one leg up), suspended congress (held up off the floor, legs around him), prone bone, spooning, mating press, kneeling; anal for anal sex), hetero for a man and a woman, '
         + 'the parts in view (penis, pussy, ass, breasts, nipples, testicles) and how bodies touch (hands on another\'s hips, hand on another\'s head, grabbing another\'s ass, '
-        + 'leg lock, arm around neck). In a man\'s pov of sex his face isn\'t in it: faceless male, with only his hands, penis, abs or thighs in view. '
+        + 'leg lock, arm around neck). Bare breasts have weight, as the pose gives it: hanging breasts on all fours, bent over or leaning over him, '
+        + 'breasts apart lying on her back, bouncing breasts as she rides him or is taken hard; a hand on them squeezes, the flesh giving around the fingers '
+        + '(grabbing another\'s breast, deep skin). A penis is hard for an act (sex, fellatio, handjob, paizuri) and as he comes; a naked man in the picture otherwise '
+        + '(resting after sex, lying beside her, standing by the bed, out of the shower) has it soft: flaccid. '
+        + 'In a man\'s pov of sex his face isn\'t in it: faceless male, with only his hands, penis, abs or thighs in view, coming into the frame at its bottom edge, '
+        + 'nearest his eyes, while she faces him the right way up, her head towards the top, never upside down. '
         + 'A pov is framed from the eyes: the other person faces the camera close up (close-up, upper body or cowboy shot, from above or from below as they lie or stand), '
         + 'looking at the viewer or lost in it, and nothing needs the holder\'s head or back in view (her hands on his chest, not her arms around his neck). '
         + 'Cum the same way. While he comes, it\'s ejaculation, his penis in view, and where it lands (facial, cum in mouth, cum on breasts, cum on stomach, cum on body, '
@@ -2389,10 +2459,23 @@ export function parseWriterReply(reply, style) {
         text = text.replace(/\s*\n\s*/g, ' ');
     }
     text = text.replace(/^["'“]|["'”]$/g, '').trim();
-    if (!text || text.length > 1500 || /^(i can(no|')?t|i'm sorry|sorry|i won'?t|i am unable|as an ai)/i.test(text)) {
+    if (!text || text.length > 1500 || /^(i can(no|')?t|i'm sorry|sorry|i won'?t|i am unable|as an ai)/i.test(text) || WRITER_TROUBLE.test(text)) {
         return null;
     }
     return text;
+}
+
+/** A service's own note in place of the reply: the model ran out of room thinking, or the reply was cut */
+const WRITER_TROUBLE = /\b(?:whole response length|raise (?:the )?max(?:imum)? tokens|turn (?:off )?thinking(?: off)?|max(?:imum)? tokens reached|ran out of tokens)\b/i;
+
+/**
+ * Whether a writer's reply has any of the lines asked for (Why, Camera, Rating, Outfit, Place, Prompt): a
+ * reply without one is a service's note or a cut-off thought, not a prompt.
+ * @param {string} reply
+ * @returns {boolean}
+ */
+export function hasWriterLines(reply) {
+    return /^\s*[*_#]{0,3}\s*(?:why|camera|rating|outfit\b[^:\n]{0,60}|place|prompt)[*_]{0,3}\s*:/im.test(String(reply ?? ''));
 }
 
 /**
@@ -2953,6 +3036,70 @@ export function chooseLoras(prompt, loras, { architecture = '', max = KYRUNE_MAX
     const sentence = kept.findIndex(isSentence);
     kept.splice(sentence < 0 ? kept.length : sentence, 0, ...extra);
     return { prompt: extra.length ? kept.join(', ') : String(prompt ?? ''), loras: chosen.map(lora => ({ id: lora.id, strength: loraStrength(lora.strength) })) };
+}
+
+/**
+ * LoRAs known by their name on Kyrune (an upload's id is its owner's own) and how they're used: when the key has
+ * one, it's put in the LoRA list with these, ready to use. Tested on Kyrune (2026-12-10).
+ * @type {{ label: string, match: RegExp, architecture: string, when: string, add: string, strength: number }[]}
+ */
+export const LORA_PRESETS = [
+    // Her own view down her body (civitai.com/models/427349, its Anima version): its trigger is the whole phrase,
+    // at the strength of the author's examples
+    { label: 'Female POV', match: /^female[\s_-]*pov\b/i, architecture: 'anima', when: 'female pov', add: 'female pov looking down her breasts', strength: 0.7 },
+    // A slider, perky (below 0) to sagging (civitai.com/models/2533936, its Anima version): breasts with weight,
+    // wherever they show; its trigger is breasts. At 1 it hardly showed on MiaoMiao; 2 is the most (3 drew the same)
+    { label: 'Breast Gravity', match: /breasts?[\s_-]*gravity|gravity[\s_-]*slider|perky[\s_-]*sagging/i, architecture: 'anima',
+        when: 'breasts, nipples, cleavage, topless, nude, completely nude, large breasts, huge breasts, gigantic breasts', add: 'breasts', strength: 2 },
+];
+
+/**
+ * A LoRA's built-in use, by its name and architecture; null when there's none.
+ * @param {string} name A Kyrune LoRA's name
+ * @param {string} [architecture] Its architecture, when known
+ * @returns {{ label: string, when: string, add: string, strength: number } | null}
+ */
+export function findLoraPreset(name, architecture = '') {
+    const found = LORA_PRESETS.find(preset => preset.match.test(String(name ?? '').trim()) && (!architecture || preset.architecture === architecture));
+    return found ? { label: found.label, when: found.when, add: found.add, strength: found.strength } : null;
+}
+
+/**
+ * The key's LoRAs with a built-in use that aren't in the list yet, as list entries; none that was taken out of it.
+ * @param {{ id: string, name: string, architecture?: string, category?: string }[] | null | undefined} available Kyrune's list for the key
+ * @param {LoraChoice[] | null | undefined} added The LoRA list
+ * @param {string[]} [removed] Ids taken out of the list, which stay out
+ * @returns {LoraChoice[]}
+ */
+export function presetLoras(available, added, removed = []) {
+    const skip = new Set([...(Array.isArray(added) ? added : []).map(lora => String(lora?.id ?? '')), ...(Array.isArray(removed) ? removed : []).map(String)]);
+    const found = [];
+    for (const lora of Array.isArray(available) ? available : []) {
+        const preset = lora?.id && !skip.has(String(lora.id)) ? findLoraPreset(lora.name, lora.architecture) : null;
+        if (preset) {
+            skip.add(String(lora.id));
+            found.push({ id: String(lora.id), name: lora.name, architecture: lora.architecture ?? '', category: lora.category ?? '', strength: preset.strength, when: preset.when, add: preset.add });
+        }
+    }
+    return found;
+}
+
+/** Words that ask for a photo or 2.5D look, in a prompt, the style tags or a model's name ("RealSkin", "3D") */
+const REAL_LOOK = /(?:^|[^a-z])(?:real|photo|3d|2\.5d|semi-real)/i;
+
+/**
+ * Negative tags that keep an anime model's picture drawn: with no face in it (her own view) or a hairy, bearded
+ * man, it drifts into a 2.5D, half-photo look. None when the prompt, the style tags or the model ask for that look,
+ * or the negative already has them.
+ * @param {{ prompt?: string, negative?: string, styleTags?: string, model?: string }} picture model: the model's name
+ * @returns {string[]}
+ */
+export function getRealismGuards({ prompt = '', negative = '', styleTags = '', model = '' } = {}) {
+    if ([prompt, styleTags, model].some(text => REAL_LOOK.test(String(text ?? '')))) {
+        return [];
+    }
+    const own = splitTags(negative).map(tag => tag.toLowerCase());
+    return ['realistic', 'photorealistic', '3d'].filter(tag => !own.includes(tag));
 }
 
 /**

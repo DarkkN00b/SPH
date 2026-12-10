@@ -62,7 +62,13 @@ import {
     withoutComicEffects,
     addDepthOfField,
     withoutCumRope,
+    fixFlaccid,
+    addBreastWeight,
+    getRealismGuards,
+    hasWriterLines,
     chooseLoras,
+    findLoraPreset,
+    presetLoras,
     kyruneSampling,
     findSamplingPreset,
     mergeSampling,
@@ -194,6 +200,8 @@ const DEFAULT_SETTINGS = Object.freeze({
      * architecture, every picture or only when the prompt has one of its tags, with its trigger words
      */
     loras: Object.freeze([]),
+    /** Ids of LoRAs with a built-in use (lib.js LORA_PRESETS) taken out of `loras`: they aren't put back */
+    lorasRemoved: Object.freeze([]),
     /** How Kyrune draws with each model (steps, cfg, sampler, scheduler), by model id ('' for Kyrune's default model); empty fields keep Kyrune's defaults */
     samplingByModel: Object.freeze({}),
     /**
@@ -211,7 +219,8 @@ const OLD_SCREENSHOT_TAGS = 'phone screenshot, user interface';
 const LIMITS = { card: 3000, lore: 1000, persona: 1500, message: 700, photoMessage: 1500, recentMessages: 6, sentPhotoMessage: 4000, sentWith: 400, sheetMessage: 6000, sheetCard: 12000 };
 
 /** Answer limits for the prompt model. Generous, because a reasoning model's thinking counts toward them */
-const ANSWER_TOKENS = { prompt: 2000, description: 1000, base: 1000 };
+// The prompt's room covers a thinking model's thoughts too: at 2000 one ran out before writing it
+const ANSWER_TOKENS = { prompt: 4000, description: 1000, base: 1000 };
 
 /** Warnings already shown this session, so each shows once */
 const warned = new Set();
@@ -269,6 +278,9 @@ function getSettings() {
     }
     if (!Array.isArray(settings.loras)) {
         settings.loras = [];
+    }
+    if (!Array.isArray(settings.lorasRemoved)) {
+        settings.lorasRemoved = [];
     }
     moveUndressedLooks(settings.basePrompts);
     if (!sheetsChecked) {
@@ -820,7 +832,12 @@ async function writePrompt(marker, message, style, bases = [], place = '') {
         recent: scene.recent, sentWith: scene.sentWith, doing: String(marker.doing ?? ''), style, bases, place,
     });
     try {
-        const reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.prompt);
+        let reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.prompt);
+        // A reply with none of the lines asked for and no prompt in it is the service's note (out of room thinking): once more
+        if (!hasWriterLines(reply) && !parseWriterReply(reply, style)) {
+            console.warn(LOG_PREFIX, 'The prompt model\'s reply had none of the lines asked for; asking again:', reply);
+            reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.prompt);
+        }
         const why = takeIntentLine(reply);
         const held = takeCameraLine(why.text);
         const where = takePlaceLine(held.text);
@@ -1550,9 +1567,11 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         body = addPovAngle(fixPovBody(body, { hands: !idleHands, onlyMan: viewer === 'male' && !others.includes('male') }));
         // A phone photo, not a manga panel: no motion or emphasis lines (an orgasm keeps its trembling); and a close
         // shot's soft background, as a phone camera gives it
-        const plain = withoutComicEffects(withoutCumRope(body));
-        body = addDepthOfField(plain.prompt, { propped: cameraMode === 'propped' });
-        avoid.push(...plain.negative);
+        const plain = withoutComicEffects(fixFlaccid(withoutCumRope(body)));
+        // Big breasts with weight, not balloons, unless someone's shape says otherwise
+        const weighed = addBreastWeight(plain.prompt);
+        body = addDepthOfField(weighed.prompt, { propped: cameraMode === 'propped' });
+        avoid.push(...plain.negative, ...weighed.negative);
         if (settings.ratingTags) {
             // Tag models draw nudity and sex reliably only with a rating tag that allows them
             const rated = ratePicture(body, { style, rating: writerRating });
@@ -1635,6 +1654,7 @@ async function loadKyruneLoras(force = false) {
             kyruneLoras = loras;
             kyruneLorasKey = key;
             kyruneMaxLoras = max;
+            addPresetLoras();
             return loras;
         })
         .catch((error) => {
@@ -1645,6 +1665,24 @@ async function loadKyruneLoras(force = false) {
             kyruneLorasLoading = null;
         });
     return kyruneLorasLoading;
+}
+
+/**
+ * Puts the key's LoRAs that have a built-in use (lib.js LORA_PRESETS) in the LoRA list, ready to use: an upload
+ * such as Female POV works once it's on Kyrune. One taken out of the list stays out.
+ */
+function addPresetLoras() {
+    const settings = getSettings();
+    const found = presetLoras(kyruneLoras, settings.loras, settings.lorasRemoved);
+    if (!found.length) {
+        return;
+    }
+    settings.loras.push(...found);
+    console.debug(LOG_PREFIX, 'LoRAs added with their built-in use', found.map(lora => lora.name));
+    getContext().saveSettingsDebounced();
+    if ($('#pp_lora_list').length) {
+        renderLoraBlock();
+    }
 }
 
 /**
@@ -1852,10 +1890,18 @@ async function requestPicture(marker, message, options = {}) {
     const character = findCharacter(message)?.character;
     // A POV on one of your messages goes to the character's gallery too
     const characterName = message.is_user ? character?.name || context.name2 : message.name || context.name2;
-    const { prompt, negative, style, outfits, intent, place, propped } = await preparePicture(marker, message, { ...options, onStage });
+    const { prompt, negative: written, style, outfits, intent, place, propped } = await preparePicture(marker, message, { ...options, onStage });
     const orientation = settings.autoOrientation ? (propped ? 'landscape' : chooseOrientation(marker)) : '';
     const size = orientation ? getDimensions(orientation, settings.size) : null;
     const model = await pickModel(character);
+    if (useKyrune) {
+        // The model's name and LoRAs (the list puts in those with a built-in use, such as Female POV)
+        await Promise.all([loadKyruneModels().catch(() => null), loadKyruneLoras().catch(() => null)]);
+    }
+    // An anime model's picture stays drawn, not 2.5D, unless the prompt, style tags or model ask for that look
+    const realism = STYLE_PRESETS[style]?.format === 'natural' ? []
+        : getRealismGuards({ prompt, negative: written, styleTags: settings.styleTags, model: useKyrune ? getModelInfo(model)?.text ?? '' : model });
+    const negative = [written, ...realism].filter(Boolean).join(', ');
     console.debug(LOG_PREFIX, { source: settings.source, prompt, negative, style, model: model || '(default)', size: size ? `${size.width}x${size.height} ${orientation}` : '(Image Generation\'s)' });
 
     let url = '';
@@ -1867,7 +1913,6 @@ async function requestPicture(marker, message, options = {}) {
         const { width, height } = size ?? { width: Number(sd?.width) || settings.size.short, height: Number(sd?.height) || settings.size.long };
         // The LoRAs for this model and what the prompt shows, with their trigger words
         if (settings.loras.length) {
-            await Promise.all([loadKyruneModels().catch(() => null), loadKyruneLoras().catch(() => null)]);
             ({ prompt: sent, loras } = chooseLoras(prompt, settings.loras, { architecture: getModelArchitecture(model), max: kyruneMaxLoras || KYRUNE_MAX_LORAS }));
             if (loras.length) {
                 console.debug(LOG_PREFIX, 'LoRAs', loras);
@@ -4734,7 +4779,11 @@ function renderSettings() {
         if (!lora || settings.loras.some(item => item.id === lora.id)) {
             return;
         }
-        settings.loras.push({ id: lora.id, name: lora.name, architecture: lora.architecture, category: lora.category, strength: lora.strength, when: '', add: '' });
+        // One with a built-in use comes with it; the rest with Kyrune's strength, for every picture
+        const preset = findLoraPreset(lora.name, lora.architecture);
+        settings.loras.push({ id: lora.id, name: lora.name, architecture: lora.architecture, category: lora.category,
+            strength: preset?.strength ?? lora.strength, when: preset?.when ?? '', add: preset?.add ?? '' });
+        settings.lorasRemoved = settings.lorasRemoved.filter(id => id !== lora.id);
         save();
         renderLoraBlock();
     });
@@ -4753,7 +4802,11 @@ function renderSettings() {
         save();
     });
     $('#pp_lora_list').on('click', '.pp_lora_remove', function () {
-        settings.loras.splice(Number($(this).closest('.pp_lora_row').attr('data-index')), 1);
+        const [removed] = settings.loras.splice(Number($(this).closest('.pp_lora_row').attr('data-index')), 1);
+        // One with a built-in use isn't put back by itself
+        if (removed?.id && !settings.lorasRemoved.includes(removed.id)) {
+            settings.lorasRemoved.push(removed.id);
+        }
         save();
         renderLoraBlock();
     });
