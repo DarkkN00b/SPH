@@ -1,9 +1,11 @@
 // Phone Photos: turns [📷 Photo: …], [📷 Selfie: …] and [📷 Screenshot: …] markers in character messages into
-// real pictures. The prompt is written from the character cards and the scene; the picture is made with Kyrune
-// (built in) or with whatever source is selected in SillyTavern's Image Generation extension.
+// real pictures, and on request shows what the user sees (POV). The prompt is written from the character cards
+// and the scene; the picture is made with Kyrune (built in) or with whatever source is selected in SillyTavern's
+// Image Generation extension.
 import {
     FREQUENCIES,
     KINDS,
+    POV_KEY,
     PROMPT_STYLES,
     SAFETY_NEGATIVE,
     STYLE_PRESETS,
@@ -12,6 +14,7 @@ import {
     buildBasePromptRequest,
     buildFallbackPrompt,
     buildNudge,
+    buildPovRequest,
     buildSentPhotoRequest,
     buildWriterRequest,
     chooseModel,
@@ -48,6 +51,7 @@ import {
     parseBasePromptReply,
     parseDescriptionReply,
     parseMarkers,
+    parsePovReply,
     parseSentPhotoReply,
     parseWriterReply,
     ratePicture,
@@ -61,7 +65,7 @@ import { generateKyruneImage, listKyruneModels } from './kyrune.js';
 const MODULE = 'phone_photos';
 const LOG_PREFIX = '[Phone Photos]';
 const TOAST_TITLE = 'Phone Photos';
-const KIND_LABELS = { photo: 'Photo', selfie: 'Selfie', screenshot: 'Screenshot' };
+const KIND_LABELS = { photo: 'Photo', selfie: 'Selfie', screenshot: 'Screenshot', pov: 'POV' };
 const SOURCES = { imagegen: 'Image Generation (its current source)', kyrune: 'Kyrune' };
 
 const DEFAULT_SETTINGS = Object.freeze({
@@ -272,42 +276,54 @@ function setStage(job, stage) {
 // Showing pictures in messages
 
 /**
- * HTML shown in place of one marker. Class names get a `custom-` prefix from SillyTavern's sanitizer.
+ * HTML shown in place of one marker, or under a message for what the user sees there (POV). Class names get
+ * a `custom-` prefix from SillyTavern's sanitizer.
  * @param {import('./lib.js').Marker} marker
- * @param {{ url: string, prompt?: string, style?: string, intent?: string } | undefined} photo
+ * @param {{ url: string, prompt?: string, style?: string, intent?: string, doing?: string } | undefined} photo
  * @param {Job | undefined} job Set while the picture is being made
  * @param {boolean} canGenerate
  */
 function renderMarker(marker, photo, job, canGenerate) {
     const settings = getSettings();
+    const pov = marker.kind === 'pov';
     const label = KIND_LABELS[marker.kind];
     const key = escapeHtml(marker.key);
     const description = escapeHtml(marker.description);
-    const caption = `<span class="pp-caption">📷 ${label}: ${description}</span>`;
+    const icon = pov ? 'fa-eye' : 'fa-camera';
+    const caption = pov
+        ? (description ? `<span class="pp-caption">👁 You see: ${description}</span>` : '')
+        : `<span class="pp-caption">📷 ${label}: ${description}</span>`;
     const isPending = !!job;
     const status = job ? `<span class="pp-status" data-pp-job="${job.id}">${escapeHtml(formatStatus(job))}</span>` : '';
+    const kindClass = pov ? ' pp-pov' : '';
 
     if (photo?.url) {
         const url = escapeHtml(photo.url);
         const about = photo.prompt ? `Prompt (${STYLE_PRESETS[photo.style]?.label ?? 'unknown type'}): ${photo.prompt}` : `${label}: ${marker.description}`;
-        const tooltip = escapeHtml(photo.intent ? `Why it was sent: ${photo.intent}\n\n${about}` : about);
+        const notes = pov
+            ? `${photo.doing ? `You're doing: ${photo.doing}\n` : ''}You see: ${marker.description}\n\n`
+            : photo.intent ? `Why it was sent: ${photo.intent}\n\n` : '';
+        const tooltip = escapeHtml(`${notes}${about}`);
         // While it's being made again, the old picture stays, dimmed, under what's happening
         const overlay = isPending
-            ? `<span class="pp-overlay"><span class="pp-overlay-title"><i class="fa-solid fa-camera fa-beat-fade"></i> Making it again</span>${status}</span>`
+            ? `<span class="pp-overlay"><span class="pp-overlay-title"><i class="fa-solid ${icon} fa-beat-fade"></i> ${pov ? 'Looking again' : 'Making it again'}</span>${status}</span>`
             : '';
-        return `<span class="pp-photo pp-ready${isPending ? ' pp-busy' : ''}">`
+        const again = pov
+            ? 'Look again: what you\'re doing and seeing is written afresh from the scene as it is now, then the picture is made (spends a credit)'
+            : 'Make this picture again, with a new prompt written from the scene as it is now (spends a credit)';
+        return `<span class="pp-photo pp-ready${kindClass}${isPending ? ' pp-busy' : ''}">`
             + `<span class="pp-frame"><img class="pp-img" src="${url}" alt="${description}" title="${tooltip}" data-pp-key="${key}">${overlay}</span>`
-            + `<span class="pp-bar">${settings.showCaptions ? caption : '<span class="pp-spacer"></span>'}`
+            + `<span class="pp-bar">${settings.showCaptions && caption ? caption : '<span class="pp-spacer"></span>'}`
             + (canGenerate && !isPending
                 ? `<button type="button" class="pp-edit" data-pp-key="${key}" title="See or change the prompt, then make the picture again (spends a credit)">✎</button>`
-                + `<button type="button" class="pp-regen" data-pp-key="${key}" title="Make this picture again, with a new prompt written from the scene as it is now (spends a credit)">↻</button>`
+                + `<button type="button" class="pp-regen" data-pp-key="${key}" title="${again}">↻</button>`
                 : '')
             + `</span></span>`;
     }
 
     if (isPending) {
-        return `<span class="pp-photo pp-pending"><span class="pp-placeholder pp-working">`
-            + `<span class="pp-overlay-title"><i class="fa-solid fa-camera fa-beat-fade"></i> Sending ${label.toLowerCase()}</span>${status}`
+        return `<span class="pp-photo pp-pending${kindClass}"><span class="pp-placeholder pp-working">`
+            + `<span class="pp-overlay-title"><i class="fa-solid ${icon} fa-beat-fade"></i> ${pov ? 'Looking through your eyes' : `Sending ${label.toLowerCase()}`}</span>${status}`
             + `</span>${caption}</span>`;
     }
 
@@ -323,10 +339,7 @@ function renderMarker(marker, photo, job, canGenerate) {
  */
 function formatMessage(html, formatContext) {
     const settings = getSettings();
-    if (!settings.enabled || formatContext.isUser || formatContext.isSystem || formatContext.isReasoning) {
-        return html;
-    }
-    if (!/📷|📸/u.test(html)) {
+    if (!settings.enabled || formatContext.isSystem || formatContext.isReasoning) {
         return html;
     }
 
@@ -336,10 +349,21 @@ function formatMessage(html, formatContext) {
     const chatId = context.getCurrentChatId();
     const photos = getPhotos(message);
 
+    // What you see at this message goes under it: the text has no marker for it, so the story never reads it as sent
+    const povPhoto = photos[POV_KEY];
+    const povJob = message ? pending.get(getPendingKey(chatId, messageId, POV_KEY)) : undefined;
+    const povHtml = povPhoto?.url || povJob
+        ? renderMarker({ index: -1, kind: 'pov', description: String(povPhoto?.description ?? ''), key: POV_KEY }, povPhoto, povJob, !!message)
+        : '';
+
+    // Photo markers are the character's
+    if (formatContext.isUser || !/📷|📸/u.test(html)) {
+        return html + povHtml;
+    }
     return replaceMarkersInHtml(html, (marker) => {
         const job = message ? pending.get(getPendingKey(chatId, messageId, marker.key)) : undefined;
         return renderMarker(marker, photos[marker.key], job, !!message);
-    });
+    }) + povHtml;
 }
 
 /**
@@ -365,16 +389,16 @@ function refreshAllMessages() {
     document.querySelectorAll('#chat .mes[mesid]').forEach((element) => {
         const messageId = Number(element.getAttribute('mesid'));
         const message = context.chat[messageId];
-        if (message && !message.is_user && parseMarkers(message.mes).length) {
+        if (message && (getPhotos(message)[POV_KEY] || (!message.is_user && parseMarkers(message.mes).length))) {
             refreshMessage(messageId, chatId);
         }
     });
 }
 
 /**
- * @typedef {{ url: string, prompt: string, negative: string, style: string, model: string, outfits?: Record<string, string>, intent?: string }} Picture
+ * @typedef {{ url: string, prompt: string, negative: string, style: string, model: string, outfits?: Record<string, string>, intent?: string, doing?: string }} Picture
  *   outfits: what each added character in it wears, by avatar; the next picture of them starts from it;
- *   intent: why it was sent, as the prompt writer saw it
+ *   intent: why it was sent, as the prompt writer saw it; doing: for a POV, what the user is doing
  */
 
 /**
@@ -491,25 +515,31 @@ function formatSceneTracker(found) {
 /**
  * What the prompt writer knows about a picture: how the people look (from the cards, lorebook and persona)
  * and what's happening (zTracker's scene notes and the latest messages).
- * @param {import('./lib.js').Marker | null} marker
+ * @param {import('./lib.js').Marker | null} marker null: a photo added at the end of the message; kind 'pov':
+ *   what the user sees at the end of the message
  * @param {any} message
+ * @returns {Promise<{ characterName: string, sheets: { name: string, text: string }[], tracker: string,
+ *   trackerWhen: 'latest' | 'before' | 'after', recent: string, sentWith: string }>} characterName: who takes the photo,
+ *   or whose eyes a POV is
  */
 async function getScene(marker, message) {
     const context = getContext();
+    const pov = marker?.kind === 'pov';
     const character = findCharacter(message)?.character;
-    const characterName = message.name || context.name2;
     const userName = context.name1;
+    const characterName = pov ? userName : message.name || context.name2;
     const messageId = context.chat.indexOf(message);
     const substitute = (text) => context.substituteParams(String(text ?? ''));
 
-    const moment = getPhotoMoment(marker, message, messageId);
+    // A POV has no marker in the message: it's at the end of it
+    const moment = getPhotoMoment(pov ? null : marker, message, messageId);
     const trackerFound = moment.tracker;
     const tracker = formatSceneTracker(trackerFound);
     const present = trackerFound ? getTrackerNames(trackerFound.values) : [];
 
     const sheets = [];
     if (character?.description) {
-        sheets.push({ name: `${characterName} (sends the photo)`, text: clip(substitute(character.description), LIMITS.card) });
+        sheets.push({ name: pov ? character.name : `${characterName} (sends the photo)`, text: clip(substitute(character.description), LIMITS.card) });
     }
     const description = marker?.description ?? '';
     const lore = findLoreEntries(await getLoreEntries(character), { description, names: present.filter(name => name !== characterName) });
@@ -517,8 +547,8 @@ async function getScene(marker, message) {
         sheets.push({ name: entry.title, text: clip(substitute(entry.content), LIMITS.lore) });
     }
     const persona = String(context.powerUserSettings?.persona_description ?? '').trim();
-    if (persona && (mentionsName(description, userName) || present.includes(userName))) {
-        sheets.push({ name: `${userName} (the user)`, text: clip(substitute(persona), LIMITS.persona) });
+    if (persona && (pov || mentionsName(description, userName) || present.includes(userName))) {
+        sheets.push({ name: pov ? `${userName} (the user: the view is through their eyes)` : `${userName} (the user)`, text: clip(substitute(persona), LIMITS.persona) });
     }
 
     // The photo's own message ends where the photo is sent, keeping the part closest to it
@@ -582,7 +612,7 @@ async function writePrompt(marker, message, style, bases = []) {
     const scene = await getScene(marker, message);
     const request = buildWriterRequest({
         marker, photographer: scene.characterName, sheets: scene.sheets, tracker: scene.tracker, trackerWhen: scene.trackerWhen,
-        recent: scene.recent, sentWith: scene.sentWith, style, bases,
+        recent: scene.recent, sentWith: scene.sentWith, doing: String(marker.doing ?? ''), style, bases,
     });
     try {
         const reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.prompt);
@@ -710,7 +740,9 @@ async function getPictureBases(marker, message, style, onStage) {
     const bases = [];
     for (const [avatar, entry] of Object.entries(settings.basePrompts)) {
         const character = characters.find(x => x.avatar === avatar);
-        const inPicture = character && (character === sender ? isAboutCharacter(marker, message.name || character.name) || named(character) : named(character));
+        // A POV is through the user's eyes: whoever it names is in view
+        const ownPhoto = character === sender && marker.kind !== 'pov';
+        const inPicture = character && (ownPhoto ? isAboutCharacter(marker, message.name || character.name) || named(character) : named(character));
         if (!inPicture) {
             continue;
         }
@@ -776,7 +808,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         return finish(prompt, saved?.outfits, avoid, String(saved?.intent ?? ''));
     }
 
-    const kindTags = String(settings.tags[marker.kind] ?? '');
+    // A POV always gets pov, the tag for a first-person view
+    const kindTags = marker.kind === 'pov' ? 'pov' : String(settings.tags[marker.kind] ?? '');
     const bases = await getPictureBases(marker, message, style, onStage);
     let body = '';
     let writerRating = '';
@@ -1031,7 +1064,8 @@ async function requestPicture(marker, message, options = {}) {
     }
 
     const character = findCharacter(message)?.character;
-    const characterName = message.name || context.name2;
+    // A POV on one of your messages goes to the character's gallery too
+    const characterName = message.is_user ? character?.name || context.name2 : message.name || context.name2;
     const { prompt, negative, style, outfits, intent } = await preparePicture(marker, message, { ...options, onStage });
     const orientation = settings.autoOrientation ? chooseOrientation(marker) : '';
     const size = orientation ? getDimensions(orientation, settings.size) : null;
@@ -1621,6 +1655,112 @@ async function sendPhotoForMessage(messageId) {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// POV: what you see, only when you ask
+
+/**
+ * The POV notes, Phone Photos' own tracker, run only when asked: what the user is doing and seeing at the
+ * end of a message, from the cards, persona, zTracker's notes and the latest messages.
+ * @param {any} message
+ * @returns {Promise<{ doing: string, seeing: string } | null>} null when the prompt model gave nothing usable
+ */
+async function writePovNotes(message) {
+    const scene = await getScene({ index: -1, kind: 'pov', description: '', key: POV_KEY }, message);
+    const request = buildPovRequest({ viewer: scene.characterName, sheets: scene.sheets, tracker: scene.tracker, recent: scene.recent });
+    const reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.description);
+    const notes = parsePovReply(reply);
+    if (!notes) {
+        console.warn(LOG_PREFIX, 'Unusable POV notes:', reply);
+    }
+    return notes;
+}
+
+/**
+ * Shows what the user sees at a message, through their own eyes: writes the POV notes, then makes the
+ * picture from them and keeps it under the message. The message text isn't changed, so the story never
+ * reads it as a photo sent. Making it again writes the notes afresh, unless a prompt is given (✎).
+ * @param {number} messageId
+ * @param {{ promptOverride?: string }} [options] promptOverride: the same view, made with this prompt
+ * @returns {Promise<boolean>} whether a picture was made and kept
+ */
+async function makePov(messageId, { promptOverride = '' } = {}) {
+    const context = getContext();
+    const message = context.chat[messageId];
+    if (!message || message.is_system) {
+        toastr.warning('Pick a message to see from.', TOAST_TITLE);
+        return false;
+    }
+    const chatId = context.getCurrentChatId();
+    const swipeId = message.swipe_id ?? 0;
+    const pendingKey = getPendingKey(chatId, messageId, POV_KEY);
+    if (pending.has(pendingKey)) {
+        return false;
+    }
+    const job = startJob(pendingKey);
+    refreshMessage(messageId, chatId);
+    const onStage = (/** @type {string} */ stage) => setStage(job, stage);
+
+    /** @type {Picture | null} */
+    let picture = null;
+    let marker = null;
+    try {
+        const saved = getPhotos(message)[POV_KEY];
+        if (promptOverride.trim() && saved) {
+            // ✎: the same view, made with the prompt as given
+            marker = { index: -1, kind: 'pov', key: POV_KEY, description: String(saved.description ?? ''), doing: String(saved.doing ?? '') };
+        } else {
+            // What you see follows the scene notes at this message, as a photo does
+            const problem = await checkTrackerOnce(messageId, chatId, { onStage });
+            if (problem !== null) {
+                if (problem) {
+                    toastr.warning(problem, TOAST_TITLE, { timeOut: 20000, extendedTimeOut: 10000 });
+                }
+            } else {
+                onStage('Seeing what you see…');
+                const notes = await writePovNotes(message);
+                if (notes) {
+                    marker = { index: -1, kind: 'pov', key: POV_KEY, description: notes.seeing, doing: notes.doing };
+                } else {
+                    toastr.warning('The prompt model didn\'t say what you see. Try again.', TOAST_TITLE);
+                }
+            }
+        }
+        if (marker) {
+            picture = await requestPicture(marker, message, { promptOverride, onStage });
+        }
+    } catch (error) {
+        console.error(LOG_PREFIX, 'POV failed', error);
+        toastr.error(`What you see wasn't made: ${error?.cause?.message || error?.message || error}`, TOAST_TITLE);
+    } finally {
+        pending.delete(pendingKey);
+    }
+
+    const current = getContext();
+    const stillThere = current.getCurrentChatId() === chatId && current.chat[messageId] === message;
+    if (picture && marker && stillThere) {
+        storePhoto(message, swipeId, marker, { ...picture, ...(marker.doing ? { doing: marker.doing } : {}) });
+        await current.saveChat();
+        if (picture.outfits) {
+            renderCards();
+        }
+    } else if (picture) {
+        toastr.info('The picture is in the character\'s gallery, but the chat changed before it could be attached.', TOAST_TITLE);
+    }
+    refreshMessage(messageId, chatId);
+    return !!(picture && marker && stillThere);
+}
+
+/** @returns {number} The last message that isn't a system message, or -1 */
+function findLastMessageId() {
+    const { chat } = getContext();
+    for (let i = chat.length - 1; i >= 0; i--) {
+        if (chat[i] && !chat[i].is_system) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 function onChatChanged() {
     refreshModelLists();
     updateNudge();
@@ -1957,7 +2097,8 @@ function onPictureButtonClick(event) {
         return;
     }
     // Generate and ↻ write a new prompt from the scene as it is now; ✎ is for keeping or changing the saved one
-    generatePhotos(messageId, { keys: [key] }).catch(error => console.error(LOG_PREFIX, error));
+    const making = key === POV_KEY ? makePov(messageId) : generatePhotos(messageId, { keys: [key] });
+    making.catch(error => console.error(LOG_PREFIX, error));
 }
 
 /**
@@ -1988,7 +2129,7 @@ function onPictureClick(event) {
     if (photo?.description) {
         const caption = document.createElement('div');
         caption.classList.add('pp_viewer_caption');
-        caption.textContent = `📷 ${KIND_LABELS[photo.kind] ?? 'Photo'}: ${photo.description}`;
+        caption.textContent = photo.kind === 'pov' ? `👁 You see: ${photo.description}` : `📷 ${KIND_LABELS[photo.kind] ?? 'Photo'}: ${photo.description}`;
         caption.addEventListener('click', e => e.stopPropagation());
         container.append(caption);
     }
@@ -2025,10 +2166,16 @@ async function onEditPromptClick(event) {
     const intro = `<h3>Picture prompt</h3><p>${typeLabel ? `Written for ${escapeHtml(typeLabel)}. ` : ''}`
         + 'Click Make again to make a new picture with this prompt, as it is or changed (spends a credit). Clear it to have a new prompt written, as ↻ does.'
         + (photo?.intent ? `<br><small>Why it was sent: ${escapeHtml(photo.intent)}</small>` : '')
+        + (photo?.kind === 'pov' && photo.doing ? `<br><small>You're doing: ${escapeHtml(photo.doing)}</small>` : '')
+        + (photo?.kind === 'pov' ? `<br><small>You see: ${escapeHtml(photo.description ?? '')}</small>` : '')
         + (photo?.negative ? `<br><small>Negative: ${escapeHtml(photo.negative)}</small>` : '')
         + '</p>';
     const result = await context.callGenericPopup(intro, context.POPUP_TYPE.INPUT, photo?.prompt ?? '', { rows: 8, wide: true, leftAlign: true, okButton: 'Make again', cancelButton: 'Cancel' });
     if (result === null || result === false || result === undefined) {
+        return;
+    }
+    if (key === POV_KEY) {
+        await makePov(messageId, { promptOverride: String(result) });
         return;
     }
     await generatePhotos(messageId, { keys: [key], promptOverride: String(result) });
@@ -2397,6 +2544,29 @@ function registerCommand() {
         ],
         helpString: 'The character sends a photo from the moment of a message: the prompt model writes the description, it is added to the message, and the picture is made.',
     }));
+
+    SlashCommandParser.addCommandObject(SlashCommand.fromProps({
+        name: 'pov',
+        callback: async (_args, value) => {
+            const text = String(value ?? '').trim();
+            const messageId = text === '' ? findLastMessageId() : Number(text);
+            if (!Number.isInteger(messageId) || !getContext().chat[messageId]) {
+                toastr.warning('No such message.', TOAST_TITLE);
+                return 'false';
+            }
+            return String(await makePov(messageId));
+        },
+        unnamedArgumentList: [
+            SlashCommandArgument.fromProps({
+                description: 'message ID (default: the last message)',
+                typeList: [ARGUMENT_TYPE.NUMBER],
+                isRequired: false,
+            }),
+        ],
+        returns: 'true when the picture was made',
+        helpString: 'Shows what you see right now, through your own eyes: the prompt model writes what you are doing and seeing at a message, '
+            + 'then the picture is made and shown under the message. The message text is not changed.',
+    }));
 }
 
 function addMessageButton() {
@@ -2407,13 +2577,45 @@ function addMessageButton() {
     const button = document.createElement('div');
     button.className = 'mes_button pp_send_photo fa-solid fa-camera';
     button.title = 'Send a photo from this moment (uses the prompt model and a picture credit)';
-    buttons.prepend(button);
+    const pov = document.createElement('div');
+    pov.className = 'mes_button pp_pov fa-solid fa-eye';
+    pov.title = 'POV: see what you see at this message, through your own eyes (uses the prompt model and a picture credit)';
+    buttons.prepend(button, pov);
+}
+
+/** The wand menu item: what you see at the last message */
+function addWandButton() {
+    const menu = document.getElementById('extensionsMenu');
+    if (!menu || document.getElementById('pp_pov_wand')) {
+        return;
+    }
+    const item = $(`
+        <div id="pp_pov_wand" class="list-group-item flex-container flexGap5" title="See what you see right now, through your own eyes (uses the prompt model and a picture credit)">
+            <div class="fa-solid fa-eye extensionsMenuExtensionButton"></div>
+            <span>POV: what you see</span>
+        </div>`);
+    item.on('click', () => {
+        const messageId = findLastMessageId();
+        if (messageId < 0) {
+            toastr.warning('There\'s no message to see from yet.', TOAST_TITLE);
+            return;
+        }
+        makePov(messageId).catch(error => console.error(LOG_PREFIX, error));
+    });
+    $(menu).append(item);
 }
 
 function onSendPhotoClick(event) {
     const messageId = Number(event.currentTarget.closest('.mes')?.getAttribute('mesid'));
     if (Number.isInteger(messageId)) {
         sendPhotoForMessage(messageId).catch(error => console.error(LOG_PREFIX, error));
+    }
+}
+
+function onPovClick(event) {
+    const messageId = Number(event.currentTarget.closest('.mes')?.getAttribute('mesid'));
+    if (Number.isInteger(messageId)) {
+        makePov(messageId).catch(error => console.error(LOG_PREFIX, error));
     }
 }
 
@@ -2432,7 +2634,9 @@ jQuery(() => {
     $(document).on('click', '#chat .custom-pp-img', onPictureClick);
     $(document).on('click', '#chat .custom-pp-edit', (event) => onEditPromptClick(event).catch(error => console.error(LOG_PREFIX, error)));
     addMessageButton();
+    addWandButton();
     $(document).on('click', '#chat .pp_send_photo', onSendPhotoClick);
+    $(document).on('click', '#chat .pp_pov', onPovClick);
     $('.phone-photos-settings .inline-drawer-toggle').on('click', refreshModelLists);
     // zTracker's modules may have changed since the panel was built
     $('.phone-photos-settings .inline-drawer-toggle').on('click', renderTrackerModules);

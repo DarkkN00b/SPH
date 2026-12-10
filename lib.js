@@ -534,7 +534,7 @@ export function getTrackerModules(zTrackerSettings) {
  */
 
 /**
- * The modules that should have written notes on a character's message by themselves but have none of their
+ * The modules that should have written notes on a message by themselves but have none of their
  * own there: zTracker failed, was stopped, never ran there, or didn't run on this swipe (whose notes were
  * copied from another). A picture made without them would follow another moment.
  * @param {any} message
@@ -543,7 +543,9 @@ export function getTrackerModules(zTrackerSettings) {
  * @returns {TrackerModule[]}
  */
 export function findMissingTrackerNotes(message, messageId, modules) {
-    return modules.filter(module => module.auto && module.direction !== 'inputs' && messageId >= module.skipFirst
+    // A module runs by itself on the character's messages, the user's, or both
+    const otherSide = message?.is_user ? 'responses' : 'inputs';
+    return modules.filter(module => module.auto && module.direction !== otherSide && messageId >= module.skipFirst
         && !getOwnTrackerValue(message, module.id));
 }
 
@@ -759,9 +761,27 @@ const LOOK_GUARDS = [
     ['short hair', ['very long hair']],
 ];
 
+/** Eye colours a negative prompt can hold, as tag models know them */
+const EYE_COLOURS = ['blue', 'green', 'red', 'purple', 'yellow', 'pink', 'aqua', 'grey', 'orange', 'brown'];
+
+/** Other words for those colours, in eye and other tags */
+const COLOUR_WORDS = {
+    gray: 'grey', silver: 'grey', violet: 'purple', lavender: 'purple', golden: 'yellow', gold: 'yellow',
+    cyan: 'aqua', teal: 'aqua', crimson: 'red', scarlet: 'red', emerald: 'green', ginger: 'orange',
+};
+
+/** Eye colours close enough to one another that guarding against one would fight the other */
+const NEAR_EYE_COLOURS = { brown: ['orange'], hazel: ['green', 'brown', 'yellow'], amber: ['yellow', 'orange', 'brown'], yellow: ['orange'], orange: ['yellow', 'brown'] };
+
+/** Eye colours tag models give a hair colour on their own: red hair gets green eyes */
+const HAIR_EYE_HABITS = [[/\b(?:red|orange|ginger) hair\b/, 'green'], [/\bblonde? hair\b/, 'blue'], [/\b(?:white|silver) hair\b/, 'red']];
+
 /**
- * Negative tags that keep a picture's hair as the prompt says: brown hair keeps red and orange out, medium
- * hair keeps long hair out. A guard is skipped when someone in the picture does have that look.
+ * Negative tags that keep a picture's looks as the prompt says. Hair: brown hair keeps red and orange out,
+ * medium hair keeps long hair out. Eyes, when the prompt gives a colour: when it does for everyone in the
+ * picture, the other eye colours are kept out; otherwise those likely to creep in, from the prompt's other
+ * colours (a purple sweater) and the model's habits (red hair, green eyes). A guard is skipped when someone
+ * in the picture does have that look.
  * @param {string} prompt
  * @returns {string[]}
  */
@@ -769,15 +789,34 @@ export function getLookGuards(prompt) {
     const text = String(prompt ?? '').toLowerCase();
     const has = tag => new RegExp(`(^|[^a-z])${tag}([^a-z]|$)`).test(text);
     const guards = [];
+    const add = (tag) => {
+        if (!has(tag) && !guards.includes(tag)) {
+            guards.push(tag);
+        }
+    };
     for (const [look, avoid] of LOOK_GUARDS) {
-        if (!has(look)) {
-            continue;
+        if (has(look)) {
+            avoid.forEach(add);
         }
-        for (const tag of avoid) {
-            if (!has(tag) && !guards.includes(tag)) {
-                guards.push(tag);
-            }
-        }
+    }
+
+    const colour = word => COLOUR_WORDS[word] ?? word;
+    const tags = splitTags(text);
+    const eyes = tags.map(tag => tag.match(/^(?:(?:light|dark)\s+)?([a-z]+)\s+eyes$/)?.[1]).filter(word => word && (EYE_COLOURS.includes(colour(word)) || NEAR_EYE_COLOURS[word]));
+    if (!eyes.length) {
+        return guards;
+    }
+    const kept = new Set(eyes.flatMap(word => [colour(word), ...(NEAR_EYE_COLOURS[colour(word)] ?? [])]));
+    let avoid = EYE_COLOURS;
+    if (eyes.length < (countPeople(tags) ?? 1)) {
+        // Someone's eye colour isn't given: keep out only what would creep into the given ones
+        const others = tags.filter(tag => !/\beyes$/.test(tag)).flatMap(tag => tag.split(/[\s-]+/)).map(colour);
+        const habits = HAIR_EYE_HABITS.filter(([hair]) => hair.test(text)).map(([, eye]) => eye);
+        avoid = EYE_COLOURS.filter(eye => others.includes(eye) || habits.includes(eye));
+    }
+    avoid.filter(eye => !kept.has(eye)).forEach(eye => add(`${eye} eyes`));
+    if (!has('heterochromia')) {
+        guards.push('heterochromia');
     }
     return guards;
 }
@@ -1013,9 +1052,12 @@ const TRACKER_HEADINGS = {
  *   trackerWhen?: 'latest' | 'before' | 'after',
  *   recent?: string,
  *   sentWith?: string,
+ *   doing?: string,
  *   style: string,
  *   bases?: { name: string, prompt: string, outfit?: string }[],
- * }} options sheets: what the cards, lorebook and persona say about people and places;
+ * }} options marker: the photo, or with kind 'pov' what the user sees (its description) through their own eyes;
+ *   photographer: who takes it, or whose eyes a POV is; doing: for a POV, what they're doing;
+ *   sheets: what the cards, lorebook and persona say about people and places;
  *   tracker: zTracker's scene notes; trackerWhen: the latest ones, ones from before the message the photo is in (the
  *   message goes on after the photo), or ones from after the photo (there are no earlier ones);
  *   recent: the latest messages, the last one ending where the photo is sent;
@@ -1024,15 +1066,17 @@ const TRACKER_HEADINGS = {
  *   with the outfit from their last picture in this chat; the reply then starts with an Outfit line for each
  * @returns {{ systemPrompt: string, prompt: string }}
  */
-export function buildWriterRequest({ marker, photographer, sheets = [], tracker = '', trackerWhen = 'latest', recent = '', sentWith = '', style, bases = [] }) {
+export function buildWriterRequest({ marker, photographer, sheets = [], tracker = '', trackerWhen = 'latest', recent = '', sentWith = '', doing = '', style, bases = [] }) {
     const format = STYLE_PRESETS[style]?.format ?? 'tags';
+    // A POV isn't sent to anyone: it's what the user sees right now
+    const pov = marker.kind === 'pov';
     const formatRules = {
         tags: 'Write comma-separated Danbooru tags: the people count first (1girl, 1boy, 1girl 1boy, no humans), then for each person their hair, eyes, face, skin and body, '
             + 'then clothes, pose and expression, then the place, lighting and framing (selfie, mirror selfie, upper body, full body, close-up, from above, from below). '
             + DANBOORU_WORDS,
         hybrid: 'Write comma-separated Danbooru tags: the people count first (1girl, 1boy, no humans), then each person\'s hair, eyes, face, skin and body, clothes, pose, place and framing. '
             + DANBOORU_WORDS + ' End with one short plain sentence describing the scene.',
-        natural: 'Write 2 to 4 plain sentences describing a realistic smartphone photo: who is in it and how they look, their clothes, pose and expression, '
+        natural: `Write 2 to 4 plain sentences describing a realistic ${pov ? 'first-person view' : 'smartphone photo'}: who is in it and how they look, their clothes, pose and expression, `
             + 'the place, lighting and camera angle. No tags and no lists.',
     }[format];
     const ownEyes = 'When the photo is seen through someone\'s own eyes (their perspective, looking down at themself), their face, eyes and expression aren\'t in it, '
@@ -1050,17 +1094,22 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
     // Tag models need a rating tag to draw nudity and sex as asked; it's added from this line (see ratePicture)
     const rated = format !== 'natural';
     // Knowing why the photo is sent keeps a goodnight selfie from turning into something else, and the other way round
-    const whyRule = `Start your reply with a line "Why: " and one short sentence on why ${photographer} sends this photo and what they want the one getting it to see `
+    const whyRule = pov ? '' : `Start your reply with a line "Why: " and one short sentence on why ${photographer} sends this photo and what they want the one getting it to see `
         + '(to show off a new dress, to prove where they are, to tease, to say good morning), from the latest messages, what they write with it and the description. '
         + 'Make the picture for that reason: what it\'s meant to show is in frame and in focus, and the framing, pose and expression suit it. '
         + 'A photo about something else (the view, a meal, a goodnight hello) is framed on that, and needn\'t show more of their body than that takes, whatever they wear.'
         + (rated || bases.length ? '' : ' Then write "Prompt: " and the prompt.');
-    const ratingRule = !rated ? '' : 'After the Why line, write a line "Rating: " and one word for how much the picture shows: '
+    const povRule = !pov ? '' : `POV: this isn't a photo but what ${photographer} sees with their own eyes right now, a first-person view, as the Seeing note says. `
+        + `${photographer} isn't in it, except their own hands, arms, legs or body where they'd see them, never their face. Everyone else is seen from ${photographer}'s eyes. `
+        + { tags: `Tag it pov, add female pov when ${photographer} is a woman, and pov hands when their hands show.`,
+            hybrid: `Tag it pov, add female pov when ${photographer} is a woman, and pov hands when their hands show; say it in the sentence too (seen through their eyes).`,
+            natural: 'Say so plainly: a first-person view through their eyes.' }[format];
+    const ratingRule = !rated ? '' : `${pov ? 'Start your reply with' : 'After the Why line, write'} a line "Rating: " and one word for how much the picture shows: `
         + 'general (nothing sexual and no more skin than in public), sensitive (underwear, swimwear, cleavage or a suggestive pose), '
         + 'questionable (bare breasts or nipples, or nudity with the genitals out of view) or explicit (genitals in view, sex or cum). '
         + 'Leave rating tags (general, sensitive, nsfw, explicit) out of the prompt: they are added from this line.'
         + (bases.length ? '' : ' Then write "Prompt: " and the prompt.');
-    const outfitLines = `After the ${rated ? 'Rating' : 'Why'} line, write one line per person: ${bases.map(base => `"Outfit ${base.name}: "`).join(', ')} and `
+    const outfitLines = `${rated ? 'After the Rating line, write' : pov ? 'Start your reply with' : 'After the Why line, write'} one line per person: ${bases.map(base => `"Outfit ${base.name}: "`).join(', ')} and `
         + (format === 'natural' ? 'a short list of' : 'the tags for')
         + ' everything they are wearing right now and how it\'s worn (black dress, dress pulled up, bra pull, high heels; nude when they wear nothing). '
         + 'Start from their outfit so far, when given, and change only what the photo description, scene notes or latest messages say changed. ';
@@ -1072,8 +1121,8 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
             + 'and everything else in the picture.';
 
     const systemPrompt = [
-        'You write the prompt an image model uses to draw a photo sent in a texting roleplay. Reply with the lines asked for below and the prompt: '
-            + 'no other explanations, quality tags, score tags or artist names.',
+        `You write the prompt an image model uses to draw ${pov ? `what ${photographer}, the user in a roleplay, sees through their own eyes` : 'a photo sent in a texting roleplay'}. `
+            + 'Reply with the lines asked for below and the prompt: no other explanations, quality tags, score tags or artist names.',
         formatRules,
         'Everyone is an adult; describe them as adults.',
         'How people look comes from their character sheet: keep hair colour and length, eye colour, skin, face details (freckles, beard, glasses), build and chest exactly as the sheet says, '
@@ -1088,6 +1137,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         `Selfie: ${photographer} takes it of themself, at arm's length or in a mirror. Photo: taken by ${photographer}, who isn't in it unless the description says so. `
             + 'Screenshot: show only the picture inside it (such as a profile photo), with no phone, app screen or text.',
         viewRules,
+        povRule,
         whyRule,
         ratingRule,
         baseRule,
@@ -1108,13 +1158,17 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         sections.push(`${TRACKER_HEADINGS[trackerWhen] ?? TRACKER_HEADINGS.latest}\n${tracker}`);
     }
     if (recent) {
-        sections.push(`Latest messages (the last one ends where the photo is sent: nothing after it is in the photo):\n${recent}`);
+        sections.push(pov
+            ? `Latest messages (what ${photographer} sees is at the end of the last one):\n${recent}`
+            : `Latest messages (the last one ends where the photo is sent: nothing after it is in the photo):\n${recent}`);
     }
-    if (sentWith) {
+    if (sentWith && !pov) {
         sections.push(`What ${photographer} writes right after sending it (not in the photo, but it can tell why they send it):\n${sentWith}`);
     }
-    sections.push(`The photo:\nKind: ${kindLabel}\nTaken by: ${photographer}\nDescription: ${marker.description}`);
-    const replyLines = ['Why: …', rated ? 'Rating: …' : '', ...bases.map(base => `Outfit ${base.name}: …`), 'Prompt: …'].filter(Boolean);
+    sections.push(pov
+        ? `The view:\nSeen by: ${photographer}, through their own eyes\n${doing ? `Doing: ${doing}\n` : ''}Seeing: ${marker.description}`
+        : `The photo:\nKind: ${kindLabel}\nTaken by: ${photographer}\nDescription: ${marker.description}`);
+    const replyLines = [pov ? '' : 'Why: …', rated ? 'Rating: …' : '', ...bases.map(base => `Outfit ${base.name}: …`), 'Prompt: …'].filter(Boolean);
     return { systemPrompt, prompt: `${sections.join('\n\n')}\n\nReply with these lines:\n${replyLines.join('\n')}` };
 }
 
@@ -1448,6 +1502,76 @@ export function parseSentPhotoReply(reply) {
     return { kind: marker.kind, description: marker.description, after };
 }
 
+// ---------------------------------------------------------------------------------------------------------
+// POV: what the user sees right now, through their own eyes
+
+/** Where a POV picture is kept among a message's pictures: no marker in the text has this key */
+export const POV_KEY = 'pov';
+
+/**
+ * Builds the request for the POV notes: what the user is doing and seeing at the end of the latest message.
+ * They're written only when asked for, and become the description of a picture seen through the user's eyes.
+ * @param {{ viewer: string, sheets?: { name: string, text: string }[], tracker?: string, recent?: string }} options
+ *   viewer: the user's name; sheets: the persona and cards; tracker: zTracker's notes; recent: the latest messages
+ * @returns {{ systemPrompt: string, prompt: string }}
+ */
+export function buildPovRequest({ viewer, sheets = [], tracker = '', recent = '' }) {
+    const systemPrompt = [
+        `You keep track of what ${viewer}, the user in a roleplay, is doing and seeing right now, for a picture seen through ${viewer}'s own eyes.`,
+        'Work it out from the scene notes and the latest messages, as things are at the end of the last message: where they are, who is with them and what is happening.',
+        'Reply with these two lines and nothing else:',
+        `Doing: what ${viewer} is doing right now, in one short sentence: their pose, and what their hands and body are doing.`,
+        `Seeing: what is in front of ${viewer}'s eyes, as a camera at their eyes would show it, in one to three sentences: who is in view, by name, `
+            + 'with what they wear, their pose, what they are doing and their expression; '
+            + `${viewer}'s own hands, arms or body where they can see them; the place, the light and the angle (looking down at her, across the table). `
+            + 'Only what can be seen: no sounds, smells, thoughts or feelings.',
+        `When ${viewer} isn't with the others (they're texting), ${viewer} sees their own surroundings, such as the phone in their hand.`,
+        'Everyone is an adult; describe them as adults.',
+    ].join('\n');
+    const sections = [];
+    if (sheets.length) {
+        sections.push(`Character sheets:\n\n${sheets.map(sheet => `## ${sheet.name}\n${String(sheet.text).trim()}`).join('\n\n')}`);
+    }
+    if (tracker) {
+        sections.push(`Scene notes (latest):\n${tracker}`);
+    }
+    if (recent) {
+        sections.push(`Latest messages:\n${recent}`);
+    }
+    return { systemPrompt, prompt: [...sections, `What ${viewer} is doing and seeing now:`].join('\n\n') };
+}
+
+/**
+ * Reads the POV notes. A reply without the Seeing label is taken as what they see.
+ * @param {string} reply
+ * @returns {{ doing: string, seeing: string } | null} null for an empty reply or a refusal
+ */
+export function parsePovReply(reply) {
+    const text = String(reply ?? '').trim().replace(/^```[a-z]*\s*|\s*```$/gi, '').trim();
+    if (!text || /^(i can(no|')?t|i'm sorry|sorry|i won'?t|i am unable|as an ai)/i.test(text)) {
+        return null;
+    }
+    let doing = '';
+    const seeing = [];
+    let inSeeing = false;
+    for (const line of text.split('\n')) {
+        const clean = line.replace(/[*_]{1,3}/g, '').trim();
+        const label = clean.match(/^(doing|seeing|sees?|view)\s*:\s*(.*)$/i);
+        if (label) {
+            inSeeing = !/^doing$/i.test(label[1]);
+            if (inSeeing) {
+                seeing.push(label[2]);
+            } else {
+                doing = label[2];
+            }
+        } else if (clean && (inSeeing || !doing)) {
+            seeing.push(clean);
+        }
+    }
+    const view = clip(seeing.join(' ').trim(), 700);
+    return view ? { doing: clip(doing, 300), seeing: view } : null;
+}
+
 /** Words that suggest a photo was taken upright: one person, an outfit, a mirror shot */
 const PORTRAIT_HINTS = /\b(full[ -]?body|mirror|outfit|dress|standing|portrait|close[ -]?up|face)\b/i;
 
@@ -1461,7 +1585,7 @@ const LANDSCAPE_HINTS = /\b(panorama|panoramic|landscape|skyline|scenery|horizon
  * @returns {'portrait' | 'landscape'}
  */
 export function chooseOrientation(marker) {
-    if (marker.kind !== 'photo') {
+    if (marker.kind !== 'photo' && marker.kind !== 'pov') {
         return 'portrait';
     }
     if (PORTRAIT_HINTS.test(marker.description)) {

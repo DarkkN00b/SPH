@@ -261,3 +261,8 @@
     margin-top: 2px;
     opacity: 0.8;
 }
+
+/* What you see (POV), under the message it's from */
+.mes_text .custom-pp-pov {
+    margin-top: 0.8em;
+}
