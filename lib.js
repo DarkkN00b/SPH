@@ -714,6 +714,22 @@ function povFirst(tags) {
 /** A short tag that brings a phone into it (one arm out of frame holding phone); a longer one is a sentence */
 const PHONE_WORD = /\b(?:phone|cellphone|smartphone|cell phone|iphone)\b/i;
 
+/** The writer's words for eyes on the camera; Danbooru's eye contact is two people in the picture looking at each other */
+const AT_CAMERA = /^(?:eye contact|looking at camera|looking into (?:the )?camera|looking at the camera)$/i;
+
+/**
+ * Eyes on whoever holds the camera: looking at viewer, the tag the models know for it. Looking up into it, they
+ * stay open: with half-closed eyes she looked down on two seeds of four even with looking at viewer, and without
+ * them up at the camera on all four.
+ * @param {string[]} tags
+ * @returns {string[]}
+ */
+function eyesOnCamera(tags) {
+    const mapped = [...new Set(tags.map(tag => (AT_CAMERA.test(tag) ? 'looking at viewer' : tag)))];
+    const up = mapped.some(tag => /^looking at viewer$/i.test(tag)) && mapped.some(tag => /^(?:looking up|from above)$/i.test(tag));
+    return up ? mapped.filter(tag => !/^half-closed eyes$/i.test(tag)) : mapped;
+}
+
 /**
  * Makes the prompt match how the camera is held: in an arm's-length selfie the phone is the camera, so none
  * shows and it isn't anyone's eyes; through someone's own eyes it's their pov (female pov for a woman, pov
@@ -726,7 +742,8 @@ const PHONE_WORD = /\b(?:phone|cellphone|smartphone|cell phone|iphone)\b/i;
  * @returns {{ prompt: string, negative: string[] }}
  */
 export function fixCamera(prompt, mode, { female = false, hands = false, own = false } = {}) {
-    const tags = splitTags(prompt);
+    // Held by someone, eye contact is with them; propped up, it's between the two in it
+    const tags = mode && mode !== 'propped' && !own ? eyesOnCamera(splitTags(prompt)) : splitTags(prompt);
     const shortPhone = tag => PHONE_WORD.test(tag) && tag.split(/\s+/).length <= 7;
     /** Puts tags in, before the closing sentence if there's one */
     const ensure = (kept, wanted) => {
@@ -1996,6 +2013,35 @@ export function fixPovBody(prompt, { hands, onlyMan = false }) {
         .map(tag => (hisView && isSentence(tag) ? tag.replace(HIS_BODY_AT_TOP, '$1$2bottom $3') : tag));
     return [...new Set(kept)].join(', ');
 }
+/** Her legs around his waist in the writer's words: Danbooru's leg lock */
+const LEGS_AROUND = /^(?:her )?legs? (?:wrapped |locked )?around (?:his |the man's |another's |partner's )?(?:waist|hips|back)$/i;
+/** What holds him up off her: with it he kneeled upright and her legs went up in the air */
+const HELD_UP = /^(?:leaning forward|hands on bed|arm support|arms support|straight arms)$/i;
+
+/**
+ * Her legs wrapped around him as she lies on her back, both of them seen whole: leg lock alone came out as her legs
+ * up in the air while he kneeled upright, on four seeds of four. With crossed ankles and hug he lay on her and her
+ * legs wrapped around him on three; still held up on his arms (leaning forward, hands on bed), her legs went up
+ * again. Through someone's own eyes it stays as written: a hug there draws the one whose eyes they are.
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function fixLegLock(prompt) {
+    const tags = splitTags(prompt);
+    const lock = tags.some(tag => /^leg lock$/i.test(tag) || LEGS_AROUND.test(tag));
+    const onBack = tags.some(tag => /^(?:on back|lying on back|missionary)$/i.test(tag));
+    if (!lock || !onBack || tags.some(tag => POV_TAG.test(tag) || /^mating press$/i.test(tag))) {
+        return String(prompt ?? '');
+    }
+    // The writer's words for it become the tag where they were
+    const named = tags.some(tag => /^leg lock$/i.test(tag));
+    const first = tags.findIndex(tag => LEGS_AROUND.test(tag));
+    const kept = dropTags(tags.map((tag, i) => (!named && i === first ? 'leg lock' : tag)), tag => HELD_UP.test(tag) || LEGS_AROUND.test(tag));
+    const at = kept.findIndex(tag => /^leg lock$/i.test(tag));
+    kept.splice(at + 1, 0, ...['crossed ankles', 'hug'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    return kept.join(', ');
+}
+
 /** "his hips … at the top of the frame", with nothing of hers in between */
 const HIS_BODY_AT_TOP = /\b(his|the man's)\b((?:(?!\b(?:her|hers|she)\b)[^.;])*?)\btop (of the (?:frame|picture|image|shot|photo)|edge)\b/gi;
 /** Sex acts in the writer's tags, which bare whoever is in them whatever their outfit line says */
@@ -2225,7 +2271,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + 'the act (sex, vaginal, anal, fellatio, deepthroat, handjob, paizuri, cunnilingus, fingering, masturbation), its position (missionary, cowgirl position, '
         + 'reverse cowgirl position, doggystyle, sex from behind, standing sex, against wall, standing split (one leg up), suspended congress (held up off the floor, legs around him), prone bone, spooning, mating press, kneeling; anal for anal sex), hetero for a man and a woman, '
         + 'the parts in view (penis, pussy, ass, breasts, nipples, testicles) and how bodies touch (hands on another\'s hips, hand on another\'s head, grabbing another\'s ass, '
-        + 'leg lock, arm around neck). Bare breasts have weight, as the pose gives it: hanging breasts on all fours, bent over or leaning over him, '
+        + 'arm around neck; her legs around his waist as he lies on her is leg lock, crossed ankles, hug, never him held up off her on his hands). Bare breasts have weight, as the pose gives it: hanging breasts on all fours, bent over or leaning over him, '
         + 'breasts apart lying on her back, bouncing breasts as she rides him or is taken hard; a hand on them squeezes, the flesh giving around the fingers '
         + '(grabbing another\'s breast, deep skin). A penis is hard for an act (sex, fellatio, handjob, paizuri) and as he comes; a naked man in the picture otherwise '
         + '(resting after sex, lying beside her, standing by the bed, out of the shower) has it soft: flaccid. '
@@ -2301,7 +2347,8 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
             + '(bedroom eyes, half-closed eyes, biting lip, smirk, tongue out, wink), her body angled to show it off (leaning forward, arched back, hip cocked, looking over shoulder), '
             + 'and her hands drawing the eye to it (finger hooked in the waistband, pulling the strap down, holding the hem up).',
         'Give everyone whose face is in the picture a big, exaggerated expression that fits the moment, as anime draws it, never a blank, polite or posed one: '
-            + '4 or 5 tags for their eyes, eyebrows, mouth and face (half-closed eyes, wide eyes, looking up, looking back, wink, one eye closed, closed eyes, rolling eyes, '
+            + '4 or 5 tags for their eyes, eyebrows, mouth and face (looking at viewer for eyes on the camera, open when looking up into it, '
+            + 'and eye contact only for two in the picture looking at each other; half-closed eyes, wide eyes, looking up, looking back, wink, one eye closed, closed eyes, rolling eyes, '
             + 'raised eyebrow, furrowed brow, v-shaped eyebrows; open mouth, wide open mouth, parted lips, biting lip, tongue out, smirk, wide grin, :d, laughing, pout, '
             + 'moaning, panting; blush, heavy blush, full-face blush, flushed, sweat, tears, nose blush). Push the feeling past what it is: a smile is a wide grin or a laugh, '
             + 'teasing is a wink with the tongue out, pleasure is rolling eyes and an open mouth. Their body is caught mid-movement, not standing stiffly '
