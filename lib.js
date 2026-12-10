@@ -761,27 +761,10 @@ const LOOK_GUARDS = [
     ['short hair', ['very long hair']],
 ];
 
-/** Eye colours a negative prompt can hold, as tag models know them */
-const EYE_COLOURS = ['blue', 'green', 'red', 'purple', 'yellow', 'pink', 'aqua', 'grey', 'orange', 'brown'];
-
-/** Other words for those colours, in eye and other tags */
-const COLOUR_WORDS = {
-    gray: 'grey', silver: 'grey', violet: 'purple', lavender: 'purple', golden: 'yellow', gold: 'yellow',
-    cyan: 'aqua', teal: 'aqua', crimson: 'red', scarlet: 'red', emerald: 'green', ginger: 'orange',
-};
-
-/** Eye colours close enough to one another that guarding against one would fight the other */
-const NEAR_EYE_COLOURS = { brown: ['orange'], hazel: ['green', 'brown', 'yellow'], amber: ['yellow', 'orange', 'brown'], yellow: ['orange'], orange: ['yellow', 'brown'] };
-
-/** Eye colours tag models give a hair colour on their own: red hair gets green eyes */
-const HAIR_EYE_HABITS = [[/\b(?:red|orange|ginger) hair\b/, 'green'], [/\bblonde? hair\b/, 'blue'], [/\b(?:white|silver) hair\b/, 'red']];
-
 /**
- * Negative tags that keep a picture's looks as the prompt says. Hair: brown hair keeps red and orange out,
- * medium hair keeps long hair out. Eyes, when the prompt gives a colour: when it does for everyone in the
- * picture, the other eye colours are kept out; otherwise those likely to creep in, from the prompt's other
- * colours (a purple sweater) and the model's habits (red hair, green eyes). A guard is skipped when someone
- * in the picture does have that look.
+ * Negative tags that keep a picture's hair as the prompt says: brown hair keeps red and orange out, medium
+ * hair keeps long hair out. A guard is skipped when someone in the picture does have that hair. Eyes get none:
+ * eye colours in the negative prompt made models draw glowing, blank eyes.
  * @param {string} prompt
  * @returns {string[]}
  */
@@ -798,25 +781,6 @@ export function getLookGuards(prompt) {
         if (has(look)) {
             avoid.forEach(add);
         }
-    }
-
-    const colour = word => COLOUR_WORDS[word] ?? word;
-    const tags = splitTags(text);
-    const eyes = tags.map(tag => tag.match(/^(?:(?:light|dark)\s+)?([a-z]+)\s+eyes$/)?.[1]).filter(word => word && (EYE_COLOURS.includes(colour(word)) || NEAR_EYE_COLOURS[word]));
-    if (!eyes.length) {
-        return guards;
-    }
-    const kept = new Set(eyes.flatMap(word => [colour(word), ...(NEAR_EYE_COLOURS[colour(word)] ?? [])]));
-    let avoid = EYE_COLOURS;
-    if (eyes.length < (countPeople(tags) ?? 1)) {
-        // Someone's eye colour isn't given: keep out only what would creep into the given ones
-        const others = tags.filter(tag => !/\beyes$/.test(tag)).flatMap(tag => tag.split(/[\s-]+/)).map(colour);
-        const habits = HAIR_EYE_HABITS.filter(([hair]) => hair.test(text)).map(([, eye]) => eye);
-        avoid = EYE_COLOURS.filter(eye => others.includes(eye) || habits.includes(eye));
-    }
-    avoid.filter(eye => !kept.has(eye)).forEach(eye => add(`${eye} eyes`));
-    if (!has('heterochromia')) {
-        guards.push('heterochromia');
     }
     return guards;
 }
