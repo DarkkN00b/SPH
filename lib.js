@@ -2836,6 +2836,49 @@ export const KYRUNE_SAMPLING_DEFAULTS = Object.freeze({ steps: 20, cfg: 5, sampl
  */
 
 /**
+ * Settings that drew better than Kyrune's defaults on Kyrune, as each model's page recommends them, for
+ * models known by their name (a Kyrune upload's id is its owner's own). Steps stay at Kyrune's 20 unless
+ * the model is made for fewer. Tested side by side with the same seed (2026-12-10).
+ * @type {{ label: string, match: RegExp, architecture: string, choice: SamplingChoice }[]}
+ */
+export const SAMPLING_PRESETS = [
+    // A turbo merge: CFG 1 and 8 steps, or the hair and eyes come out the wrong colours
+    { label: 'BAS:NSFW', match: /\bBAS\b\s*[:+]?\s*NSFW|Better Anime Style for NSFW/i, architecture: 'anima', choice: { cfg: 1, steps: 8, sampler: 'euler' } },
+    { label: 'MiaoMiao Harem', match: /miao\s*miao\s*harem/i, architecture: 'anima', choice: { cfg: 4.5, sampler: 'euler', scheduler: 'normal' } },
+    { label: 'Nova Anime', match: /nova\s*anime/i, architecture: 'anima', choice: { cfg: 5, sampler: 'euler_ancestral', scheduler: 'normal' } },
+    { label: 'DaSiWa', match: /dasiwa/i, architecture: 'anima', choice: { cfg: 5, sampler: 'er_sde', scheduler: 'simple' } },
+    { label: 'Hassaku', match: /^(?!.*\bwai\b).*hassaku/i, architecture: 'anima', choice: { cfg: 3.5, sampler: 'er_sde' } },
+    { label: 'Unholy Desire Mix', match: /unholy\s*desire/i, architecture: 'anima', choice: { cfg: 2 } },
+];
+
+/**
+ * The built-in settings for a model, by its name and architecture; null when there are none.
+ * @param {string} name A Kyrune model's name
+ * @param {string} [architecture] Its architecture, when known
+ * @returns {{ label: string, choice: SamplingChoice } | null}
+ */
+export function findSamplingPreset(name, architecture = '') {
+    const found = SAMPLING_PRESETS.find(preset => preset.match.test(String(name ?? '')) && (!architecture || preset.architecture === architecture));
+    return found ? { label: found.label, choice: { ...found.choice } } : null;
+}
+
+/**
+ * A model's settings: what's typed for it, field by field, over its built-in preset.
+ * @param {SamplingChoice | null | undefined} preset
+ * @param {SamplingChoice | null | undefined} own
+ * @returns {SamplingChoice}
+ */
+export function mergeSampling(preset, own) {
+    const out = { ...(preset ?? {}) };
+    for (const [field, value] of Object.entries(own ?? {})) {
+        if (String(value ?? '').trim() !== '') {
+            out[field] = value;
+        }
+    }
+    return out;
+}
+
+/**
  * The sampling fields Kyrune's generation call takes (steps, cfg_scale, sampler, scheduler; undocumented but
  * honoured), from what's saved for a model: only those filled in, steps 1 to 100, CFG 0.5 to 30, names as typed.
  * @param {SamplingChoice | null | undefined} choice

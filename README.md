@@ -153,6 +153,19 @@ Cum on her face or breasts is splashes where it landed, even as it happens: `eja
 
 **How Kyrune draws (Kyrune).** Under **Model** are **Steps**, **CFG**, **Sampler** and **Scheduler** for the model chosen there, saved per model, as each model's page recommends them (MiaoMiao Harem 1.6, for example: 28–50 steps, CFG 3.5–5, euler, sgm_uniform). Empty fields keep Kyrune's defaults: 20 steps, CFG 5, the simple scheduler. Kyrune's generation call takes these as `steps`, `cfg_scale`, `sampler` and `scheduler`, though its documentation lists only steps; a model with its own entry gets it in every picture, a character's own model too.
 
+Some models have their settings built in, found by the model's name on Kyrune (an upload's id is its owner's own), and the empty fields show them. Each was tested on Kyrune against its defaults with the same seed and drew better or as well; typed fields go over them. Steps stay at 20 unless the model is made for fewer.
+
+| Model (name contains) | Sampler | Scheduler | CFG | Steps |
+|---|---|---|---|---|
+| BAS:NSFW | euler | – | 1 | 8 (a turbo merge: at CFG 5 the hair and eyes came out the wrong colours) |
+| MiaoMiao Harem | euler | normal | 4.5 | – |
+| Nova Anime | euler_ancestral | normal | 5 | – |
+| DaSiWa | er_sde | simple | 5 | – |
+| Hassaku | er_sde | – | 3.5 | – |
+| Unholy Desire (Anima) | – | – | 2 | – |
+
+An unknown sampler or scheduler name falls back to Kyrune's default without a word, so pick from the suggestions. Kyrune can't run Anima 2.9B uploads (about 5.4 GB files): they come back black or as noise, and are still charged; use the 2B versions (about 3.9 GB).
+
 **LoRAs (Kyrune).** Under the key, **LoRAs** lists Kyrune's LoRAs for the architecture of the model you chose (Anima, Illustrious, Pony…): yours first, then by category. Add one with **+**, and for each one set:
 - **Strength:** Kyrune's suggested strength to start with.
 - **Use when the prompt has:** tags that bring it in, such as `standing sex, against wall`. Leave it empty for every picture.

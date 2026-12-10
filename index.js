@@ -64,6 +64,8 @@ import {
     withoutCumRope,
     chooseLoras,
     kyruneSampling,
+    findSamplingPreset,
+    mergeSampling,
     KYRUNE_SAMPLING_DEFAULTS,
     KYRUNE_MAX_LORAS,
     loraStrength,
@@ -1657,6 +1659,35 @@ function getModelArchitecture(model) {
 }
 
 /**
+ * A Kyrune model's entry in the list (no model is Kyrune's default, the first); null when the list isn't loaded.
+ * @param {string} model
+ * @returns {{ value: string, text: string, architecture: string } | null}
+ */
+function getModelInfo(model) {
+    const models = kyruneModels ?? [];
+    return (model ? models.find(item => item.value === model) : models[0]) ?? null;
+}
+
+/**
+ * How Kyrune draws with a model: its built-in preset (by name), with what's typed for it over it.
+ * @param {string} model
+ * @returns {{ preset: { label: string, choice: import('./lib.js').SamplingChoice } | null, choice: import('./lib.js').SamplingChoice }}
+ */
+function getModelSamplingParts(model) {
+    const info = getModelInfo(model);
+    const preset = info ? findSamplingPreset(info.text, info.architecture) : null;
+    return { preset, choice: mergeSampling(preset?.choice, getSettings().samplingByModel[model || '']) };
+}
+
+/**
+ * @param {string} model
+ * @returns {import('./lib.js').SamplingChoice}
+ */
+function getModelSampling(model) {
+    return getModelSamplingParts(model).choice;
+}
+
+/**
  * @param {string} text
  * @param {boolean} [isError]
  */
@@ -1735,6 +1766,9 @@ async function saveToGallery(image, format, characterName) {
  */
 async function makeWithKyrune({ prompt, negative, model, width, height, loras = [], characterName, onStage }) {
     const settings = getSettings();
+    // The model's own settings: what's typed for it over its built-in preset (by its name, as ids are each owner's own)
+    await loadKyruneModels().catch(() => null);
+    const sampling = kyruneSampling(getModelSampling(model));
     onStage('Sending to Kyrune…');
     const result = await generateKyruneImage({
         key: settings.kyruneKey.trim(),
@@ -1744,7 +1778,7 @@ async function makeWithKyrune({ prompt, negative, model, width, height, loras = 
         width,
         height,
         loras,
-        sampling: kyruneSampling(settings.samplingByModel[model || '']),
+        sampling,
         onStatus: status => onStage(status === 'queued' ? 'Waiting in Kyrune\'s queue…' : 'Drawing the picture…'),
     });
     if (result.lorasIgnored) {
@@ -2529,6 +2563,8 @@ function updateModelSelects() {
     const { characters, characterId, groupId } = getContext();
     const defaultLabel = settings.source === 'kyrune' ? 'Kyrune\'s default' : 'Same as Image Generation';
     fillModelSelect($('#pp_model'), defaultLabel, settings.model);
+    // The model list loaded: the presets by model name can show now
+    $('#pp_model').trigger('pp:models');
 
     const character = groupId ? null : characters[characterId];
     if (character) {
@@ -4464,6 +4500,7 @@ function renderSettings() {
                         <label class="pp_lora_field"><small>Sampler</small><input type="text" id="pp_sampler" class="text_pole pp_sampling" data-field="sampler" list="pp_sampler_list" placeholder="Kyrune's"></label>
                         <label class="pp_lora_field"><small>Scheduler</small><input type="text" id="pp_scheduler" class="text_pole pp_sampling" data-field="scheduler" list="pp_scheduler_list" placeholder="${KYRUNE_SAMPLING_DEFAULTS.scheduler}"></label>
                     </div>
+                    <small id="pp_sampling_preset" class="pp_help"></small>
                     <datalist id="pp_sampler_list">${['euler', 'euler_ancestral', 'er_sde', 'res_multistep', 'dpmpp_2m', 'dpmpp_2m_sde', 'dpmpp_sde', 'uni_pc', 'ddim'].map(name => `<option value="${name}"></option>`).join('')}</datalist>
                     <datalist id="pp_scheduler_list">${['simple', 'sgm_uniform', 'beta', 'normal', 'karras', 'exponential', 'linear_quadratic'].map(name => `<option value="${name}"></option>`).join('')}</datalist>
                 </div>
@@ -4668,9 +4705,17 @@ function renderSettings() {
     // Steps, CFG, sampler and scheduler for the model chosen above; a model with them all empty keeps no entry
     const fillSamplingFields = () => {
         const entry = settings.samplingByModel[settings.model || ''] ?? {};
+        // An empty field shows what the picture gets: the model's preset, else Kyrune's default
+        const { preset } = getModelSamplingParts(settings.model);
         $('.pp_sampling').each(function () {
-            $(this).val(String(entry[$(this).data('field')] ?? ''));
+            const field = $(this).data('field');
+            $(this).val(String(entry[field] ?? ''));
+            const fallback = preset?.choice[field] ?? KYRUNE_SAMPLING_DEFAULTS[field];
+            $(this).attr('placeholder', String(fallback || 'Kyrune\'s'));
         });
+        $('#pp_sampling_preset').text(preset
+            ? `Preset for ${preset.label}: ${Object.entries(preset.choice).map(([key, value]) => `${key} ${value}`).join(', ')}. Type in a field to change it.`
+            : '');
     };
     $('.pp_sampling').on('input', function () {
         const id = settings.model || '';
@@ -4683,6 +4728,7 @@ function renderSettings() {
         save();
     });
     fillSamplingFields();
+    $('#pp_model').on('pp:models', fillSamplingFields);
     $('#pp_lora_add').on('click', () => {
         const lora = (kyruneLoras ?? []).find(item => item.id === String($('#pp_lora_pick').val() ?? ''));
         if (!lora || settings.loras.some(item => item.id === lora.id)) {
