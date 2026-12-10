@@ -713,6 +713,108 @@ export function findLoreEntries(entries, { description, names = [], max = 5 }) {
     return found;
 }
 
+/**
+ * Whether the text names someone with their name as written, capital and all: "Julian" counts, and so does
+ * "Julian's", but "the apartment" doesn't name a lorebook entry called The Apartment.
+ * @param {string} text
+ * @param {string} name
+ * @returns {boolean}
+ */
+function namesExactly(text, name) {
+    const trimmed = String(name ?? '').trim();
+    if (!trimmed) {
+        return false;
+    }
+    const escaped = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}])`, 'u').test(String(text));
+}
+
+/**
+ * The side characters a picture's description names, from a card's lorebook and the cast tags the card
+ * carries. A lorebook entry counts only when the description names it by its title (Julian), not by its
+ * other keys ("match", "the bar"), so places and notes stay out.
+ * @param {LoreEntry[]} entries
+ * @param {{ description: string, cast?: string[], exclude?: string[], max?: number }} options
+ *   cast: the names the card carries tags for; exclude: names that are someone else (the cards, you)
+ * @returns {{ name: string, text: string }[]} name: as the cast, or else the entry's title, gives it;
+ *   text: the entry, '' for cast tags without one
+ */
+export function findNamedPeople(entries, { description, cast = [], exclude = [], max = 4 }) {
+    const excluded = (name) => exclude.some(other => getNameVariants(other).some(variant => variant.toLowerCase() === name.toLowerCase()));
+    /** @type {Map<string, { name: string, text: string }>} */
+    const found = new Map();
+    for (const name of cast) {
+        if (getNameVariants(name).some(variant => namesExactly(description, variant)) && !excluded(name)) {
+            found.set(name.toLowerCase(), { name, text: '' });
+        }
+    }
+    for (const entry of entries ?? []) {
+        const content = String(entry?.content ?? '').trim();
+        if (!entry || entry.disable || entry.enabled === false || !content) {
+            continue;
+        }
+        const keys = (Array.isArray(entry.keys) ? entry.keys : (Array.isArray(entry.key) ? entry.key : [])).map(key => String(key).trim());
+        const variants = getNameVariants(String(entry.comment || keys[0] || ''));
+        if (!variants.some(variant => namesExactly(description, variant))) {
+            continue;
+        }
+        const named = cast.find(name => [...variants, ...keys].some(word => word.toLowerCase() === name.toLowerCase()));
+        const name = named ?? variants[1] ?? variants[0];
+        if (!excluded(name)) {
+            found.set(name.toLowerCase(), { name, text: content });
+        }
+    }
+    return [...found.values()].slice(0, max);
+}
+
+/**
+ * The base prompt a card carries for someone, for a model type: tags for every tag model (a string, or
+ * { tags, undressed }), or sentences for a natural-language one ({ natural }). Looks that only show
+ * undressed are moved out of the tags, as with a written base prompt.
+ * @param {unknown} looks
+ * @param {string} style
+ * @returns {{ base: string, undressed: string } | null} null when the card carries none for this kind of model
+ */
+export function readCarriedLooks(looks, style) {
+    /** @type {any} */
+    const given = typeof looks === 'string' ? { tags: looks } : (looks && typeof looks === 'object' && !Array.isArray(looks) ? looks : null);
+    if (!given) {
+        return null;
+    }
+    if (STYLE_PRESETS[style]?.format === 'natural') {
+        const text = String(given.natural ?? '').trim();
+        return text ? { base: text, undressed: '' } : null;
+    }
+    const tags = String(given.tags ?? '').trim();
+    if (!tags) {
+        return null;
+    }
+    const split = splitUndressedLooks(fixLookTags(tags));
+    const undressed = [...new Set([...splitTags(fixLookTags(String(given.undressed ?? ''))), ...splitTags(split.undressed)])].join(', ');
+    return { base: split.dressed, undressed };
+}
+
+/**
+ * The side characters' looks a card carries, by name: "Name: tags" lines, or an object by name whose
+ * values readCarriedLooks reads.
+ * @param {unknown} cast
+ * @returns {Record<string, unknown>}
+ */
+export function readCarriedCast(cast) {
+    if (typeof cast === 'string') {
+        /** @type {Record<string, unknown>} */
+        const found = {};
+        for (const line of cast.split(/\r?\n/)) {
+            const match = line.match(/^\s*([^:\n]{1,60}?)\s*:\s*(\S.*)$/);
+            if (match) {
+                found[match[1]] = match[2].trim();
+            }
+        }
+        return found;
+    }
+    return cast && typeof cast === 'object' && !Array.isArray(cast) ? { .../** @type {object} */ (cast) } : {};
+}
+
 /** Tag models only know real Danbooru tags: a fancy colour word such as chestnut gets drawn as the nearest thing it resembles. */
 const DANBOORU_WORDS = 'Use only real Danbooru tags: write colours plainly (brown hair, not chestnut hair; blonde hair, not honey hair; green eyes, not jade eyes), '
     + 'and hair length as the character sheet gives it, in Danbooru\'s terms: short hair (above the shoulders), medium hair (shoulder-length, to the collarbones), '

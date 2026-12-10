@@ -682,3 +682,12 @@
 .phone-photos-settings .pp-fields-add {
     width: fit-content;
 }
+
+/* A side character has no picture: an icon in its place */
+.phone-photos-settings .pp_card_icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--black30a, rgba(0, 0, 0, 0.3));
+    opacity: 0.8;
+}

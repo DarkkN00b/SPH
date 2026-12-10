@@ -25,6 +25,7 @@ import {
     escapeHtml,
     findLatestOutfit,
     findLoreEntries,
+    findNamedPeople,
     splitAtMarker,
     takeIntentLine,
     textSentWith,
@@ -55,6 +56,8 @@ import {
     parseSentPhotoReply,
     parseWriterReply,
     ratePicture,
+    readCarriedCast,
+    readCarriedLooks,
     replaceMarkersInHtml,
     splitUndressedLooks,
     takeOutfitLines,
@@ -791,27 +794,130 @@ function getCardText(character) {
     return clip(getContext().substituteParams(text.replace(/\{\{char\}\}|<char>/gi, name)), LIMITS.card + LIMITS.persona);
 }
 
+/** Base prompt keys for people who aren't cards: you, by persona name, and a card's side characters */
+const PERSONA_KEY = 'persona:';
+const CAST_KEY = 'cast:';
+
 /**
- * Has the prompt model write a card's base prompt for a model type, with what only shows undressed, and
- * saves them.
- * @param {any} character
- * @param {string} style
- * @returns {Promise<string>} the base prompt; '' when the card has no single character
+ * Someone a base prompt is kept for: a card's character, you, or a side character of a card.
+ * @typedef {{ key: string, name: string, text: string, looks?: unknown, kind?: 'persona' | 'cast', owner?: string }} BaseSubject
+ *   key: where basePrompts keeps them (a card's avatar, or a persona: or cast: key); text: what the prompt
+ *   model writes it from; looks: the picture tags their card carries for them (data.extensions.phone_photos.base,
+ *   or .people by name for side characters), read by readCarriedLooks; owner: a side character's card
  */
-function writeBasePrompt(character, style) {
-    const key = `${character.avatar}|${style}`;
+
+/**
+ * @param {any} character
+ * @returns {BaseSubject}
+ */
+function cardSubject(character) {
+    return { key: character.avatar, name: character.name, text: getCardText(character), looks: character.data?.extensions?.[MODULE]?.base };
+}
+
+/**
+ * A persona's avatar file, by its name; '' when there's none.
+ * @param {string} name
+ * @returns {string}
+ */
+function findPersonaAvatar(name) {
+    const personas = getContext().powerUserSettings?.personas ?? {};
+    return Object.entries(personas).find(([, personaName]) => personaName === name)?.[0] ?? '';
+}
+
+/**
+ * You, as your persona: the open one, or the one by this name.
+ * @param {string} [name]
+ * @returns {BaseSubject | null}
+ */
+function personaSubject(name) {
+    const context = getContext();
+    const power = context.powerUserSettings ?? {};
+    const own = String(name ?? context.name1 ?? '').trim();
+    if (!own) {
+        return null;
+    }
+    const text = own === context.name1 ? power.persona_description : power.persona_descriptions?.[findPersonaAvatar(own)]?.description;
+    return { key: `${PERSONA_KEY}${own}`, name: own, text: clip(context.substituteParams(String(text ?? '')), LIMITS.persona).trim(), kind: 'persona' };
+}
+
+/**
+ * A side character of a card: from their lorebook entry, with the tags the card carries for them.
+ * @param {any} character The card
+ * @param {{ name: string, text: string }} person
+ * @returns {BaseSubject}
+ */
+function castSubject(character, person) {
+    const cast = readCarriedCast(character.data?.extensions?.[MODULE]?.people);
+    const looks = Object.entries(cast).find(([name]) => name.toLowerCase() === person.name.toLowerCase())?.[1];
+    // {{char}} in a card's lorebook means that card's character
+    const text = person.text ? clip(getContext().substituteParams(person.text.replace(/\{\{char\}\}|<char>/gi, character.name)), LIMITS.lore).trim() : '';
+    return { key: `${CAST_KEY}${character.avatar}:${person.name}`, name: person.name, text, looks, kind: 'cast', owner: character.avatar };
+}
+
+/**
+ * Whether a base prompt is kept for you or a side character, not a card.
+ * @param {string} key
+ * @returns {'persona' | 'cast' | ''}
+ */
+function subjectKind(key) {
+    return key.startsWith(PERSONA_KEY) ? 'persona' : key.startsWith(CAST_KEY) ? 'cast' : '';
+}
+
+/**
+ * Who a saved base prompt is for, to write it again; null when they're gone (the card, or the persona).
+ * @param {string} key
+ * @param {any} entry
+ * @returns {Promise<BaseSubject | null>}
+ */
+async function findSubject(key, entry) {
+    const context = getContext();
+    const kind = subjectKind(key);
+    if (kind === 'persona') {
+        const name = key.slice(PERSONA_KEY.length);
+        return name === context.name1 || findPersonaAvatar(name) ? personaSubject(name) : null;
+    }
+    if (kind === 'cast') {
+        const owner = context.characters.find(x => x.avatar === entry?.owner);
+        if (!owner) {
+            return null;
+        }
+        const name = String(entry.name ?? key.slice(key.lastIndexOf(':') + 1));
+        const cast = Object.keys(readCarriedCast(owner.data?.extensions?.[MODULE]?.people));
+        const [person] = findNamedPeople(await getLoreEntries(owner), { description: name, cast, max: 1 });
+        return castSubject(owner, person ?? { name, text: '' });
+    }
+    const character = context.characters.find(x => x.avatar === key);
+    return character ? cardSubject(character) : null;
+}
+
+/**
+ * Someone's base prompt for a model type, with what only shows undressed, saved: the tags their card
+ * carries for them, word for word, or else written by the prompt model from what's known about them.
+ * @param {BaseSubject} subject
+ * @param {string} style
+ * @returns {Promise<string>} the base prompt; '' when they aren't one person (a scenario, a place) or nothing
+ *   describes them
+ */
+function writeBasePrompt(subject, style) {
+    const key = `${subject.key}|${style}`;
     if (writingBase.has(key)) {
         return writingBase.get(key);
     }
     const job = (async () => {
-        const request = buildBasePromptRequest({ name: character.name, text: getCardText(character), style });
-        const reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.base);
-        const written = parseBasePromptReply(reply, style);
-        if (written === null) {
-            console.warn(LOG_PREFIX, 'Unusable base prompt:', reply);
-            throw new Error('the prompt model didn\'t write a usable base prompt');
+        let written = readCarriedLooks(subject.looks, style);
+        if (!written) {
+            if (!subject.text.trim()) {
+                return '';
+            }
+            const request = buildBasePromptRequest({ name: subject.name, text: subject.text, style });
+            const reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.base);
+            written = parseBasePromptReply(reply, style);
+            if (written === null) {
+                console.warn(LOG_PREFIX, 'Unusable base prompt:', reply);
+                throw new Error('the prompt model didn\'t write a usable base prompt');
+            }
         }
-        const entry = getSettings().basePrompts[character.avatar];
+        const entry = getSettings().basePrompts[subject.key];
         // Removed while it was being written: nothing to save
         if (entry) {
             entry.prompts ??= {};
@@ -845,10 +951,11 @@ function getStartOutfit(avatar) {
 }
 
 /**
- * The base prompts of added cards' characters in a picture: the sender when it shows them (a selfie, or
- * a photo naming them), and anyone else whose name the description gives. Missing ones are written now.
- * Each comes with the outfit they wore in their latest picture before this one in the chat, or the outfit a
- * tracker module keeps for them (such as a photo module) when that's newer.
+ * The base prompts of the people in a picture: added cards' characters (the sender when it shows them, a
+ * selfie or a photo naming them, and anyone else whose name the description gives), you when it names you,
+ * and the sender's side characters it names, from their card's lorebook or the tags their card carries.
+ * Missing ones are written now. Each comes with the outfit they wore in their latest picture before this one
+ * in the chat, or the outfit a tracker keeps for them when that's newer.
  * @param {import('./lib.js').Marker} marker
  * @param {any} message
  * @param {string} style
@@ -857,14 +964,15 @@ function getStartOutfit(avatar) {
  */
 async function getPictureBases(marker, message, style, onStage) {
     const settings = getSettings();
-    const { characters, chat } = getContext();
+    const context = getContext();
+    const { characters, chat } = context;
     const messageId = chat.indexOf(message);
     const sender = findCharacter(message)?.character;
-    const named = (character) => getNameVariants(character.name).some(name => mentionsName(marker.description, name));
+    const named = (name) => getNameVariants(name).some(variant => mentionsName(marker.description, variant));
     // Notes from after the photo could dress them in what they wear later
     const moment = getPhotoMoment(marker, message, messageId);
     const trackerValues = moment.when === 'after' ? [] : moment.tracker?.values ?? [];
-    const avatars = new Set(Object.keys(settings.basePrompts));
+    const avatars = new Set(Object.keys(settings.basePrompts).filter(key => !subjectKind(key)));
     if (settings.autoCards) {
         for (const character of [sender, ...getChatCharacters()]) {
             if (character?.avatar && !settings.removedCards[character.avatar]) {
@@ -872,39 +980,63 @@ async function getPictureBases(marker, message, style, onStage) {
             }
         }
     }
-    const bases = [];
+    /** @type {BaseSubject[]} */
+    const people = [];
     for (const avatar of avatars) {
         const character = characters.find(x => x.avatar === avatar);
         // A POV is through the user's eyes: whoever it names is in view
         const ownPhoto = character === sender && marker.kind !== 'pov';
-        const inPicture = character && (ownPhoto ? isAboutCharacter(marker, message.name || character.name) || named(character) : named(character));
-        if (!inPicture) {
+        const inPicture = character && (ownPhoto ? isAboutCharacter(marker, message.name || character.name) || named(character.name) : named(character.name));
+        if (inPicture) {
+            people.push(cardSubject(character));
+        }
+    }
+    if (settings.autoCards) {
+        // You, when the photo shows you: a POV is through your eyes
+        const persona = marker.kind === 'pov' ? null : personaSubject();
+        if (persona && named(persona.name)) {
+            people.push(persona);
+        }
+        if (sender?.avatar) {
+            const cards = [sender, ...getChatCharacters()].map(character => character.name);
+            const added = Object.entries(settings.basePrompts).filter(([key]) => !subjectKind(key)).map(([, entry]) => String(entry?.name ?? ''));
+            const cast = Object.keys(readCarriedCast(sender.data?.extensions?.[MODULE]?.people));
+            const found = findNamedPeople(await getLoreEntries(sender), { description: marker.description, cast, exclude: [...cards, ...added, context.name1].filter(Boolean) });
+            people.push(...found.map(person => castSubject(sender, person)));
+        }
+    }
+    const bases = [];
+    for (const subject of people) {
+        if (settings.removedCards[subject.key]) {
             continue;
         }
-        let entry = settings.basePrompts[avatar];
+        let entry = settings.basePrompts[subject.key];
         if (!entry) {
-            // One of the chat's own characters, in their first picture: added on its own
-            entry = settings.basePrompts[avatar] = { name: character.name, prompts: {}, auto: true };
-            getContext().saveSettingsDebounced();
+            // In their first picture: added on their own
+            entry = settings.basePrompts[subject.key] = {
+                name: subject.name, prompts: {}, auto: true,
+                ...(subject.kind ? { kind: subject.kind } : {}), ...(subject.owner ? { owner: subject.owner } : {}),
+            };
+            context.saveSettingsDebounced();
             renderCards();
             renderCardResults();
         }
         let prompt = entry.prompts?.[style];
         if (typeof prompt !== 'string') {
-            onStage(`Writing ${character.name}'s base prompt…`);
+            onStage(`Writing ${subject.name}'s base prompt…`);
             try {
-                prompt = await writeBasePrompt(character, style);
+                prompt = await writeBasePrompt(subject, style);
             } catch (error) {
                 console.warn(LOG_PREFIX, 'Base prompt failed', error);
-                warnOnce(`base-${avatar}`, `${character.name}'s base prompt couldn't be written (${error?.cause?.message || error?.message || error}), so their card was used instead.`);
+                warnOnce(`base-${subject.key}`, `${subject.name}'s base prompt couldn't be written (${error?.cause?.message || error?.message || error}), so their description was used instead.`);
                 continue;
             }
         }
         if (prompt.trim()) {
-            const last = findLatestOutfit(chat, messageId, avatar, { excludeKey: marker.key, start: getStartOutfit(avatar) });
-            const tracked = findTrackerOutfit(trackerValues, getNameVariants(character.name));
+            const last = findLatestOutfit(chat, messageId, subject.key, { excludeKey: marker.key, start: getStartOutfit(subject.key) });
+            const tracked = findTrackerOutfit(trackerValues, getNameVariants(subject.name));
             const outfit = tracked && (!last || tracked.messageId >= last.messageId) ? tracked.outfit : last?.outfit ?? '';
-            bases.push({ avatar, name: character.name, prompt: prompt.trim(), undressed: String(entry.undressed?.[style] ?? '').trim(), outfit });
+            bases.push({ avatar: subject.key, name: subject.name, prompt: prompt.trim(), undressed: String(entry.undressed?.[style] ?? '').trim(), outfit });
         }
     }
     return bases;
@@ -1342,15 +1474,21 @@ function getAvatarThumbnail(avatar) {
 }
 
 /**
- * A card's picture and name, for the Characters lists.
- * @param {string} avatar
+ * A card's picture and name, for the Characters lists; yours is your persona's picture, and a side
+ * character, who has none, gets an icon.
+ * @param {string} avatar A card's avatar, or a persona: or cast: key
  * @param {string} name
  */
 function cardLabel(avatar, name) {
-    return [
-        $('<img class="pp_card_avatar" alt="">').attr('src', getAvatarThumbnail(avatar)),
-        $('<span class="pp_card_name">').text(name),
-    ];
+    const kind = subjectKind(avatar);
+    const personaAvatar = kind === 'persona' ? findPersonaAvatar(name) : '';
+    const thumbnail = getContext().getThumbnailUrl;
+    const picture = kind === 'cast' || (kind === 'persona' && !personaAvatar)
+        ? $('<i class="fa-solid fa-user pp_card_avatar pp_card_icon"></i>')
+        : $('<img class="pp_card_avatar" alt="">').attr('src', kind === 'persona'
+            ? (typeof thumbnail === 'function' ? thumbnail('persona', personaAvatar) : `/thumbnail?type=persona&file=${encodeURIComponent(personaAvatar)}`)
+            : getAvatarThumbnail(avatar));
+    return [picture, $('<span class="pp_card_name">').text(name)];
 }
 
 /** Lists the cards whose name matches the search box, to add under Characters. */
@@ -1403,7 +1541,7 @@ function addCard(avatar) {
     renderCards();
     // Added characters send photos on their own, unless their card says otherwise
     onCardsChanged();
-    writeBasePrompt(character, getCardStyle(avatar))
+    writeBasePrompt(cardSubject(character), getCardStyle(avatar))
         .catch(error => toastr.error(`${character.name}'s base prompt wasn't written: ${error?.cause?.message || error?.message || error}`, TOAST_TITLE));
 }
 
@@ -1424,14 +1562,20 @@ function renderCards() {
     const { characters } = getContext();
     const entries = Object.entries(settings.basePrompts).sort(([, a], [, b]) => String(a?.name).localeCompare(String(b?.name)));
     for (const [avatar, entry] of entries) {
-        const character = characters.find(x => x.avatar === avatar);
-        const style = getCardStyle(avatar);
+        const kind = subjectKind(avatar);
+        const owner = kind === 'cast' ? characters.find(x => x.avatar === entry.owner) : null;
+        const character = kind ? null : characters.find(x => x.avatar === avatar);
+        const there = kind === 'persona' || !!(owner ?? character);
+        // A side character's pictures are their card's; yours follow the card you're with, else the default
+        const style = getCardStyle(kind === 'cast' ? String(entry.owner ?? '') : avatar);
         const writing = writingBase.has(`${avatar}|${style}`);
         const prompt = entry.prompts?.[style];
-        const placeholder = writing ? 'Writing the base prompt from the card…'
-            : !character ? 'This card isn\'t in your library anymore.'
-                : prompt === '' ? 'This card has no single character (a scenario?), so its pictures use the card as before. Type a base prompt to use one anyway.'
-                    : 'Not written for this model type yet: it will be with their next picture, or press Write again.';
+        const placeholder = writing ? 'Writing the base prompt…'
+            : !there ? 'Their card isn\'t in your library anymore.'
+                : prompt === '' && kind === 'cast' ? 'Their lorebook entry isn\'t one person (a place?), so pictures go without a base prompt. Type one to use one anyway.'
+                    : prompt === '' ? 'This card has no single character (a scenario?), so its pictures use the card as before. Type a base prompt to use one anyway.'
+                        : kind === 'persona' ? 'Not written for this model type yet: it will be with your next picture, from your persona\'s description, or press Write again.'
+                            : 'Not written for this model type yet: it will be with their next picture, or press Write again.';
         const textarea = $('<textarea class="text_pole textarea_compact pp_card_prompt" rows="3"></textarea>')
             .val(writing ? '' : prompt ?? '')
             .attr('placeholder', placeholder)
@@ -1455,17 +1599,28 @@ function renderCards() {
                 }),
         ];
         const outfit = renderOutfit(avatar);
+        const name = character?.name ?? entry.name ?? avatar;
         const again = $('<div class="menu_button"></div>').text(writing ? 'Writing…' : 'Write again')
-            .attr('title', 'Write the base prompt again from the card')
-            .toggleClass('disabled', writing || !character)
+            .attr('title', kind === 'persona' ? 'Write the base prompt again from your persona\'s description'
+                : kind === 'cast' ? 'Write the base prompt again from the tags their card carries, or their lorebook entry'
+                    : 'Write the base prompt again from the card (the tags it carries, if any)')
+            .toggleClass('disabled', writing || !there)
             .on('click', () => {
-                if (!writing && character) {
-                    writeBasePrompt(character, style)
-                        .catch(error => toastr.error(`${character.name}'s base prompt wasn't written: ${error?.cause?.message || error?.message || error}`, TOAST_TITLE));
+                if (writing || !there) {
+                    return;
                 }
+                findSubject(avatar, entry)
+                    .then(subject => (subject ? writeBasePrompt(subject, style) : ''))
+                    .then((written) => {
+                        if (!written && kind) {
+                            toastr.info(`Nothing describes ${name} to write it from.`, TOAST_TITLE);
+                        }
+                    })
+                    .catch(error => toastr.error(`${name}'s base prompt wasn't written: ${error?.cause?.message || error?.message || error}`, TOAST_TITLE));
             });
         const remove = $('<div class="menu_button"></div>').text('Remove')
-            .attr('title', 'Stop using a base prompt for this character; they aren\'t added again on their own, only from the search')
+            .attr('title', kind ? 'Stop using a base prompt for them; they aren\'t added again on their own'
+                : 'Stop using a base prompt for this character; they aren\'t added again on their own, only from the search')
             .on('click', () => {
                 delete settings.basePrompts[avatar];
                 settings.removedCards[avatar] = true;
@@ -1475,10 +1630,14 @@ function renderCards() {
                 onCardsChanged();
             });
         box.append($('<div class="pp_card"></div>').append(
-            $('<div class="pp_card_row"></div>').append(...cardLabel(avatar, character?.name ?? entry.name ?? avatar),
+            $('<div class="pp_card_row"></div>').append(...cardLabel(avatar, name),
                 $('<small class="pp_card_type"></small>')
-                    .text(entry.auto ? `${STYLE_PRESETS[style].label} · added from a picture` : STYLE_PRESETS[style].label)
-                    .attr('title', entry.auto ? 'Added on its own when they were first in a picture of their chat' : '')),
+                    .text(kind === 'persona' ? `${STYLE_PRESETS[style].label} · you`
+                        : kind === 'cast' ? `${STYLE_PRESETS[style].label} · ${owner?.name ?? 'a card'}'s lorebook`
+                            : entry.auto ? `${STYLE_PRESETS[style].label} · added from a picture` : STYLE_PRESETS[style].label)
+                    .attr('title', kind === 'persona' ? 'You, as your persona: added on its own when a picture first showed you'
+                        : kind === 'cast' ? `A side character of ${owner?.name ?? 'a card'}: added on its own when a picture first named them`
+                            : entry.auto ? 'Added on its own when they were first in a picture of their chat' : '')),
             textarea,
             ...undressed,
             ...outfit,
@@ -3822,11 +3981,13 @@ function renderSettings() {
                 <small class="pp_help">
                     A card added here gets a base prompt written from it: how that character always looks.
                     It goes into every picture they're in, word for word, so they look the same each time. Edit it if something's off.
+                    A card can carry its own picture tags (data.extensions.phone_photos.base, and .people for its side characters), and then those are used as they are.
+                    You get one too, from your persona, when a picture shows you; so do a card's side characters from its lorebook when a picture names them.
                     Their outfit is tracked per chat: each picture saves what they wear, and the next one starts from it, changing only what the story changes.
                 </small>
                 <label class="checkbox_label" for="pp_auto_cards">
                     <input type="checkbox" id="pp_auto_cards" ${settings.autoCards ? 'checked' : ''}>
-                    <span>Add the chat's characters on their own, when they're first in a picture (the open card, or a group's members)</span>
+                    <span>Add the people in pictures on their own, when they're first in one: the open card or a group's members, you, and the side characters in their lorebook</span>
                 </label>
                 <input type="search" id="pp_card_search" class="text_pole" placeholder="Search your cards to add one…" autocomplete="off">
                 <div id="pp_card_results" class="pp_card_results"></div>
