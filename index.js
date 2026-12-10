@@ -2665,7 +2665,7 @@ function renderLoraBlock() {
             ),
             $('<div class="pp_lora_fields">').append(
                 field('Strength', $('<input type="number" class="text_pole pp_lora_strength" step="0.05" min="-2" max="2">').val(loraStrength(lora.strength))),
-                field('Use when the prompt has', $('<input type="text" class="text_pole pp_lora_when" placeholder="every picture">').val(lora.when ?? '')),
+                field('Use when the prompt has', $('<input type="text" class="text_pole pp_lora_when" placeholder="every picture; tags = strength sets its strength for those tags">').val(lora.when ?? '')),
                 field('Add to the prompt', $('<input type="text" class="text_pole pp_lora_add" placeholder="its trigger words, if any; tags = triggers adds them only with those tags">').val(lora.add ?? '')),
             ),
         ));

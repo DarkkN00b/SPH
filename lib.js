@@ -3023,12 +3023,12 @@ export function loraStrength(value) {
  */
 export function chooseLoras(prompt, loras, { architecture = '', max = KYRUNE_MAX_LORAS } = {}) {
     const tags = splitTags(prompt).map(tag => tag.toLowerCase());
-    const chosen = (Array.isArray(loras) ? loras : []).filter((lora) => {
+    const chosen = (Array.isArray(loras) ? loras : []).flatMap((lora) => {
         if (!lora?.id || (architecture && lora.architecture && lora.architecture !== architecture)) {
-            return false;
+            return [];
         }
-        const when = splitTags(lora.when ?? '').map(tag => tag.toLowerCase());
-        return !when.length || when.some(tag => tags.includes(tag));
+        const strength = loraUse(lora, tags);
+        return strength === null ? [] : [{ ...lora, strength }];
     }).slice(0, Math.max(0, max));
     const kept = splitTags(prompt);
     const extra = [];
@@ -3041,7 +3041,31 @@ export function chooseLoras(prompt, loras, { architecture = '', max = KYRUNE_MAX
     }
     const sentence = kept.findIndex(isSentence);
     kept.splice(sentence < 0 ? kept.length : sentence, 0, ...extra);
-    return { prompt: extra.length ? kept.join(', ') : String(prompt ?? ''), loras: chosen.map(lora => ({ id: lora.id, strength: loraStrength(lora.strength) })) };
+    return { prompt: extra.length ? kept.join(', ') : String(prompt ?? ''), loras: chosen.map(lora => ({ id: lora.id, strength: lora.strength })) };
+}
+
+/**
+ * How strongly a LoRA is applied to a prompt, from its "Use when" field; null when it isn't used. Parts split by
+ * ";": it's used when the prompt has one of a part's tags, and a part written "tags = number" sets the strength
+ * for those tags (a slider: smaller breasts below 0, bigger above), else its own strength. The first part the
+ * prompt has decides; a field with no tags is every picture. A strength of 0 leaves it out.
+ * @param {LoraChoice} lora
+ * @param {string[]} promptTags The prompt's tags
+ * @returns {number | null}
+ */
+export function loraUse(lora, promptTags) {
+    const has = new Set((promptTags ?? []).map(tag => String(tag).toLowerCase()));
+    const parts = String(lora?.when ?? '').split(';').map((part) => {
+        const equals = part.lastIndexOf('=');
+        const value = equals < 0 ? '' : part.slice(equals + 1).trim();
+        const set = value !== '' && Number.isFinite(Number(value));
+        return { tags: splitTags(set ? part.slice(0, equals) : part).map(tag => tag.toLowerCase()), strength: loraStrength(set ? value : lora?.strength) };
+    }).filter(part => part.tags.length);
+    if (!parts.length) {
+        return loraStrength(lora?.strength) || null;
+    }
+    const part = parts.find(({ tags }) => tags.some(tag => has.has(tag)));
+    return part?.strength || null;
 }
 
 /**
@@ -3096,6 +3120,19 @@ export const LORA_PRESETS = [
     // its trigger for one ripple
     { label: 'Ass Ripple', match: /(?:ass|butt)[\s_-]*ripple/i, architecture: 'anima',
         when: 'doggystyle, sex from behind, prone bone, reverse cowgirl position, ass ripple', add: 'ass ripple, ar_v02', strength: 0.8 },
+    // Nipples drawn in detail (civitai.com/models/2385403, AnimaB1-NP52i): its trigger is nipples, wherever they show.
+    // Standing, it also gave her breasts about as much weight as Breast Gravity alone
+    { label: 'Nipple', match: /nipple/i, architecture: 'anima',
+        when: 'nipples, areolae, large areolae, puffy nipples, nipple tweak, breasts out, topless', add: 'nipples', strength: 0.6 },
+    // A slider for breast size (civitai.com/models/2100839, its Anima version), smaller below 0; no trigger. The
+    // breast LoRAs together drew large as huge: -1.2 brought it back to the model's own large (-2 hardly further).
+    // Medium a little; small breasts came out small without it
+    { label: 'Breast size slider', match: /^b[\s_-]*slider|breasts?[\s_-]*(?:size[\s_-]*)?slider/i, architecture: 'anima',
+        when: 'large breasts = -1.2; medium breasts = -0.7', add: '', strength: 0 },
+    // A slider for pubic hair (civitai.com/models/2521709, its Anima version); no trigger. At 1 a full bush, at -1
+    // none at all; 0.5 drew the same as the tag alone, so trimmed hair is left to the prompt
+    { label: 'Pubic hair slider', match: /^p[\s_-]*hair|pubic[\s_-]*hair/i, architecture: 'anima',
+        when: 'excessive pubic hair, hairy pussy, bushy pubic hair, thick pubic hair = 1; shaved pussy, hairless pussy, no pubic hair = -1', add: '', strength: 0 },
 ];
 
 /**
