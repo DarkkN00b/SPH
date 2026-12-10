@@ -733,31 +733,44 @@ export function fixCamera(prompt, mode, { female = false, hands = false, own = f
         return kept;
     };
     if (mode === 'selfie') {
-        const kept = dropTags(tags, tag => shortPhone(tag) || POV_TAG.test(tag));
+        // An arm doesn't reach far enough to take all of them: thighs up at most
+        const kept = [...new Set(dropTags(tags, tag => shortPhone(tag) || POV_TAG.test(tag)).map(tag => (/^(?:full body|wide shot|very wide shot)$/i.test(tag) ? 'cowboy shot' : tag)))];
         return { prompt: (kept.some(tag => /\bselfie\b/i.test(tag)) ? kept : ensure(kept, ['selfie'])).join(', '), negative: ['holding phone', 'cellphone', 'smartphone'] };
     }
     if (mode === 'pov') {
         // Through her own eyes, looking at herself, she can't look at the viewer: that would draw her face
         const kept = dropTags(tags, tag => shortPhone(tag) || SELFIE_TAG.test(tag) || /^mirror selfie$/i.test(tag) || (!female && /^female pov$/i.test(tag))
             || (own && /^(?:looking at viewer|eye contact|looking at camera)$/i.test(tag)));
+        // ...and looking down at herself, her head is out of frame: without it the model drew a face, with no hair
+        // tags to go by (a black-haired stranger)
+        const atHerself = own && female && kept.some(tag => /^(?:looking down|from above)$/i.test(tag));
         // A man's pov of someone else: his face isn't in it
         const hisEyes = !female && !own && kept.some(tag => /^(?:1girl|\d+girls)\b/i.test(tag));
         return {
             // First, as a view through the user's own eyes has it: further back, after his body's tags, the model
             // sometimes drew the man standing in the scene as well
-            prompt: povFirst(ensure(kept, ['pov', ...(female ? ['female pov'] : []), ...(hands ? ['pov hands'] : [])])).join(', '),
+            prompt: povFirst(ensure(kept, ['pov', ...(female ? ['female pov'] : []), ...(hands ? ['pov hands'] : []), ...(atHerself ? ['head out of frame'] : [])])).join(', '),
             negative: ['selfie', 'holding phone', ...(own ? ['looking at viewer'] : []), ...(hisEyes ? ['male face'] : [])],
         };
     }
     if (mode === 'mirror') {
-        return { prompt: dropTags(tags, tag => POV_TAG.test(tag)).join(', '), negative: [] };
+        // The phone is the camera, held at the chest: the reflection is seen level, never from high above (a full-length
+        // mirror shot came out looking down on her from the ceiling, with the phone at her face)
+        const kept = dropTags(tags, tag => POV_TAG.test(tag) || /^(?:from above|from below|high angle|low angle|dutch angle)$/i.test(tag));
+        return { prompt: (kept.some(tag => /^full body$/i.test(tag)) ? ensure(kept, ['straight-on']) : kept).join(', '), negative: ['from above', 'from below'] };
     }
     if (mode === 'propped') {
-        return { prompt: dropTags(tags, tag => shortPhone(tag) || POV_TAG.test(tag) || SELFIE_TAG.test(tag) || /^mirror selfie$/i.test(tag)).join(', '), negative: ['holding phone', 'selfie'] };
+        // Set down on the nightstand or the dresser, it takes the room in: a wide shot of everyone whole, from where it
+        // stands, no one's eyes and no one holding it
+        const kept = dropTags(tags, tag => shortPhone(tag) || POV_TAG.test(tag) || SELFIE_TAG.test(tag) || /^mirror selfie$/i.test(tag)
+            || /^(?:close-up|portrait|faceless male|faceless female|head out of frame|landscape|landscape orientation)$/i.test(tag));
+        const framed = kept.some(tag => /^(?:wide shot|very wide shot|full body|cowboy shot)$/i.test(tag));
+        return { prompt: (framed ? kept : ensure(kept, ['wide shot'])).join(', '), negative: ['holding phone', 'selfie', 'pov', 'pov hands', 'close-up'] };
     }
     if (mode === 'other') {
         // Whoever took it isn't in it: no selfie, and none of their own hands or body
-        return { prompt: dropTags(tags, tag => SELFIE_TAG.test(tag) || /^mirror selfie$/i.test(tag) || /^(?:female pov|pov hands)$/i.test(tag)).join(', '), negative: [] };
+        // (and not posed as one: a woman lying back, looking at the camera, otherwise reaches out to it as if holding it)
+        return { prompt: dropTags(tags, tag => SELFIE_TAG.test(tag) || /^mirror selfie$/i.test(tag) || /^(?:female pov|pov hands)$/i.test(tag)).join(', '), negative: ['selfie'] };
     }
     return { prompt, negative: [] };
 }
@@ -1283,9 +1296,13 @@ const ACT_WORDS = {
     doggystyle: ['doggy style', 'doggy-style', 'doggy'],
     cum: ['semen', 'sperm', 'jizz'],
     facial: ['cum facial', 'facial cumshot'],
+    // (a red nose is a clown's round one to a tag model; a cold or flushed one is nose blush)
+    'nose blush': ['red nose', 'pink nose', 'cold nose'],
 };
 const ACT_FIXES = new Map(Object.entries(ACT_WORDS).flatMap(([tag, words]) => words.map(word => [word, tag])));
 /** A look someone doesn't have: tag models read "no piercings" as piercings, so such tags are dropped */
+/** A field the writer left empty in its own words (a base prompt's "NONE"): no tag at all */
+const PLACEHOLDER_TAG = /^(?:none|n\/a|na|null|undefined|unknown|nothing|empty|-+)$/i;
 const ABSENT_LOOK = /^(?:no|without)\s+(?:visible\s+)?(?:piercings?|tattoos?|scars?|make-?up|freckles|moles?|glasses|eyewear|jewel(?:le)?ry|earrings?|marks?|blemishes|birthmarks?|beard|facial hair|body hair|accessories)$/i;
 /** Something the writer says isn't shown ("no explicit nudity visible", "nothing explicit"), which the model draws anyway */
 const ABSENT_SHOWING = /^(?:no|not|nothing|without|zero|non)\b.*\b(?:nud(?:e|ity)|naked|explicit|nsfw|nipples?|genitals?|pussy|penis|private parts)\b|\bnothing explicit\b|\b(?:not|never) (?:shown|visible)\b/i;
@@ -1303,7 +1320,7 @@ export function fixLookTags(prompt) {
         text = text.replace(pattern, tag);
     }
     const seen = new Set();
-    const parts = dropTags(text.split(',').map(part => part.trim()), part => ABSENT_LOOK.test(part) || ABSENT_SHOWING.test(part))
+    const parts = dropTags(text.split(',').map(part => part.trim()), part => ABSENT_LOOK.test(part) || ABSENT_SHOWING.test(part) || PLACEHOLDER_TAG.test(part))
         .map(part => ACT_FIXES.get(part.toLowerCase()) ?? part);
     return parts.filter((part) => {
         const key = part.toLowerCase();
@@ -1365,7 +1382,115 @@ export function getViewerGuards(viewer, others) {
  * @returns {string[]}
  */
 export function getMarkGuards(prompt) {
-    return /\bhand ?prints?\b/i.test(String(prompt ?? '')) ? [] : ['handprint'];
+    const text = String(prompt ?? '');
+    const guards = /\bhand ?prints?\b/i.test(text) ? [] : ['handprint'];
+    // Cum as much as there'd be: anime models flood it, and pour a stream out of her that reads as squirting
+    const cum = /\b(?:cum|cumdrip|facial|after vaginal)\b|(?<!female )\bejaculation\b/i.test(text);
+    if (cum && !/\b(?:excess(?:ive)? cum|bukkake|cum bath|cum pool)\b/i.test(text)) {
+        guards.push('excessive cum');
+    }
+    // ...and splashed where it landed, not one rope from his tip to her lips
+    if (cum && !/\bcum (?:string|bridge)\b/i.test(text)) {
+        guards.push('cum string');
+    }
+    if (/\b(?:pussy|vaginal|cumdrip|orgasm)\b/i.test(text) && !/\bfemale ejaculation\b/i.test(text)) {
+        guards.push('female ejaculation');
+    }
+    return guards;
+}
+
+/** Where cum lands on her face or chest, and where the shot itself belongs (inside her, on her stomach) */
+const CUM_ON_HER = /^(?:facial|cum on face|cum in mouth|cum on tongue|cum on hair|cum on breasts|bukkake)$/i;
+
+/**
+ * Cum on her face or breasts as splashes where it landed: ejaculation draws one rope from his tip to her lips
+ * on every model, so it goes when the prompt says where it landed. Inside her or on her stomach, it stays.
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function withoutCumRope(prompt) {
+    const tags = splitTags(prompt);
+    if (!tags.some(tag => CUM_ON_HER.test(tag)) || !tags.some(tag => /^ejaculation$/i.test(tag))) {
+        return String(prompt ?? '');
+    }
+    return dropTags(tags, tag => /^(?:ejaculation|projectile cum|cum string)$/i.test(tag)).join(', ');
+}
+
+/** Comic effects: they make a phone photo look like a manga panel. An orgasm keeps its trembling and motion lines */
+const COMIC_EFFECT = /^(?:motion lines|motion blur|speed lines|emphasis lines|emanation(?: lines)?|trembling|dutch angle|steaming body|sound effects)$/i;
+const ORGASM_EFFECT = /^(?:motion lines|trembling)$/i;
+
+/**
+ * A phone photo without comic effects (motion lines, emphasis lines, dutch angle…), which Anima-style models
+ * otherwise add for a lively pose, and which keep it out of the negative prompt too; an orgasm keeps its trembling.
+ * @param {string} prompt
+ * @returns {{ prompt: string, negative: string[] }}
+ */
+export function withoutComicEffects(prompt) {
+    const tags = splitTags(prompt);
+    const orgasm = tags.some(tag => /^(?:orgasm|female orgasm|ahegao)$/i.test(tag));
+    const kept = dropTags(tags, tag => COMIC_EFFECT.test(tag) && !(orgasm && ORGASM_EFFECT.test(tag)));
+    return { prompt: kept.join(', '), negative: orgasm ? ['emphasis lines'] : ['emphasis lines', 'motion lines'] };
+}
+
+/** Framings close enough for a phone camera's soft background, and those that take everything in */
+const CLOSE_SHOT = /^(?:selfie|mirror selfie|close-up|portrait|upper body|cowboy shot|pov|female pov|face focus|breast focus|ass focus|food focus)$/i;
+const WIDE_SHOT = /^(?:wide shot|very wide shot|full body|scenery|landscape|cityscape|panorama|no humans)$/i;
+
+/**
+ * Depth of field for a close phone shot (a selfie, a close-up, someone's own view): the background falls soft, as
+ * a phone camera makes it. A wide shot, or a phone propped up to take the room in, stays sharp throughout.
+ * @param {string} prompt
+ * @param {{ propped?: boolean }} [options]
+ * @returns {string}
+ */
+export function addDepthOfField(prompt, { propped = false } = {}) {
+    const tags = splitTags(prompt);
+    if (propped || !tags.some(tag => CLOSE_SHOT.test(tag)) || tags.some(tag => WIDE_SHOT.test(tag) || /^(?:depth of field|blurry background)$/i.test(tag))) {
+        return String(prompt ?? '');
+    }
+    const at = tags.findIndex(isSentence);
+    tags.splice(at < 0 ? tags.length : at, 0, 'depth of field');
+    return tags.join(', ');
+}
+
+/** A first-person view's camera angle, and the poses that give it when the writer names none */
+const POV_ANGLE = /^(?:from (?:above|below|side|behind)|straight-on|high angle|low angle|dutch angle|from the side)$/i;
+const SEEN_FROM_BELOW = /^(?:girl on top|cowgirl position|reverse cowgirl position|straddling|upright straddle|facesitting|standing over)$/i;
+const SEEN_FROM_ABOVE = /^(?:on back|lying|kneeling|on stomach|all fours|on all fours|doggystyle|prone bone|missionary|squatting|fellatio|paizuri)$/i;
+const SEEN_LEVEL = /^(?:standing sex|standing missionary|standing split|suspended congress|against wall)$/i;
+
+/**
+ * Gives a first-person view its angle from the pose in view when the writer gave none: someone lying, kneeling
+ * or on all fours is seen from above, someone on top from below. Without one the model picks a side view, and
+ * it's no one's eyes. A woman's own view is left as written (looking down at herself, or up from her pillow).
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function addPovAngle(prompt) {
+    let tags = splitTags(prompt);
+    if (!tags.some(tag => /^pov$/i.test(tag)) || tags.some(tag => /^female pov$/i.test(tag))) {
+        return String(prompt ?? '');
+    }
+    // Standing up together, his eyes are level with her: from above tips her over as if she lay on a bed
+    if (tags.some(tag => SEEN_LEVEL.test(tag))) {
+        tags = dropTags(tags, tag => /^(?:from above|from below|high angle|low angle)$/i.test(tag));
+        if (!tags.some(tag => POV_ANGLE.test(tag) || /^straight-on$/i.test(tag))) {
+            const at = tags.findIndex(isSentence);
+            tags.splice(at < 0 ? tags.length : at, 0, 'straight-on');
+        }
+        return tags.join(', ');
+    }
+    if (tags.some(tag => POV_ANGLE.test(tag))) {
+        return String(prompt ?? '');
+    }
+    const angle = tags.some(tag => SEEN_FROM_BELOW.test(tag)) ? 'from below' : tags.some(tag => SEEN_FROM_ABOVE.test(tag)) ? 'from above' : '';
+    if (!angle) {
+        return String(prompt ?? '');
+    }
+    const sentence = tags.findIndex(isSentence);
+    tags.splice(sentence < 0 ? tags.length : sentence, 0, angle);
+    return tags.join(', ');
 }
 
 /**
@@ -1756,6 +1881,53 @@ function withoutMaleFace(tag) {
     }
     return tag.replace(/\b(?:(?:[a-z]+-haired|bearded|stubbled|clean-shaven|dark-bearded|blond|brown-haired),?\s+)+(?=(?:man|men|male|guy)\b)/gi, '');
 }
+
+/**
+ * Through a man's own eyes, with no other man in view: the writer's beard tags go, and the closing sentence's
+ * "a dark-haired man above her" becomes "a man": either would draw him in the picture, head and all.
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function withoutViewerFace(prompt) {
+    return splitTags(prompt).filter(tag => !MALE_FACE.test(tag)).map(withoutMaleFace).join(', ');
+}
+
+/** What hands do, in the writer's tags: without any, a pov's own hands find something to do (hold hers, go between her legs) */
+const HANDS_AT_WORK = /\b(?:hands?|fingers?|fingering|handjob|holding|grab\w*|grop\w*|spread(?:ing)? (?:pussy|ass|anus|labia)|squeez\w*|cupping|pinch\w*|strok\w*|caress\w*)\b/i;
+
+/**
+ * Whether the writer gives the hands in a picture something to do: their own tag (pov hands, a hand tag) aside.
+ * @param {string} prompt
+ * @returns {boolean}
+ */
+export function handsAtWork(prompt) {
+    return splitTags(prompt).some(tag => !/^(?:pov hands|(?:[\w-]+ )?(?:male |female )?hands?)$/i.test(tag) && !isSentence(tag) && HANDS_AT_WORK.test(tag));
+}
+
+/**
+ * A first-person view without its own hands: pov hands goes. And her arms around the neck of whoever sees it
+ * reach towards the viewer, since that neck isn't in the picture: tagged as it is, the model drew the man too.
+ * Through a man's own eyes with no other man in it, faceless male goes: it asks for a man's body with his face
+ * cropped off, and the model drew one standing in the scene besides the view's own penis and hands.
+ * @param {string} prompt
+ * @param {{ hands: boolean, onlyMan?: boolean }} options hands: whether their hands are in it; onlyMan: it's a
+ *   man's view and no other man is in it
+ * @returns {string}
+ */
+export function fixPovBody(prompt, { hands, onlyMan = false }) {
+    const tags = splitTags(prompt);
+    if (!tags.some(tag => /^pov$/i.test(tag))) {
+        return String(prompt ?? '');
+    }
+    const hisView = !tags.some(tag => /^female pov$/i.test(tag));
+    // Lying on her back facing him, she looks at him: looking up or her head back is towards the headboard, and the
+    // model turns her face upside down
+    const lyingBack = hisView && tags.some(tag => /^(?:on back|lying on back|missionary|mating press)$/i.test(tag));
+    const kept = dropTags(tags, tag => (!hands && /^pov hands$/i.test(tag)) || (onlyMan && hisView && FACELESS_MAN.test(tag))
+        || (lyingBack && /^(?:looking up|head back|head tilt|upside-down)$/i.test(tag)))
+        .map(tag => (hisView && /^(?:arms around (?:another's )?neck|arm around (?:another's )?neck)$/i.test(tag) ? 'reaching towards viewer' : tag));
+    return [...new Set(kept)].join(', ');
+}
 /** Sex acts in the writer's tags, which bare whoever is in them whatever their outfit line says */
 const BARING_ACT = /\b(?:sex|vaginal|anal|fellatio|handjob|paizuri|cunnilingus|fingering|masturbation|penis|pussy|vulva|vagina)\b/i;
 /** Through someone's own eyes, the writer's tags that put their chest in view, or the rest of them */
@@ -1935,7 +2107,10 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
             + 'the place, lighting and camera angle. No tags and no lists.',
     }[format];
     const ownEyes = 'When the photo is seen through someone\'s own eyes (their perspective, looking down at themself), their face, eyes and expression aren\'t in it, '
-        + 'even though their sheet gives them: show only the parts of their body they can see, from above.';
+        + 'even though their sheet gives them: show only the parts of their body they can see, from above. '
+        + 'Looking down at themself, their chest is nearest, at the bottom of the frame, with their stomach, thighs and feet running away from it, '
+        + 'and beyond them the floor, bed or water they stand or lie on (tile floor, wet floor, bed sheet); never walls, curtains or windows at eye level behind their body, '
+        + 'which bends it backwards.';
     const viewRules = {
         tags: `Whose eyes the camera is matters. The tag pov on its own means a man's eyes, with everyone else facing him. ${ownEyes} `
             + 'Tag it looking down, from above and the body parts in view (breasts, stomach, navel, thighs, hands), and add female pov when they are a woman. '
@@ -1959,30 +2134,47 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + 'A phone photo is shot from where the phone is, nowhere else: most photos someone in the scene takes are their pov, what they see, '
         + `with their hands, arms, legs or body below the face where they'd see them${format === 'natural' ? '' : ' (a man\'s is pov, a woman\'s female pov)'}, and never their face. `
         + 'Never an angle no one there could shoot from (from the side or across the room while both are busy), unless it\'s propped up. '
-        + 'Make the prompt match: an arm\'s-length selfie has no phone in it and isn\'t pov; a pov isn\'t a selfie.'
+        + 'Make the prompt match: an arm\'s-length selfie has no phone in it and isn\'t pov; a pov isn\'t a selfie. '
+        + 'An arm reaches only so far: an arm\'s-length selfie shows them from the thighs up at most (no full body); a picture of all of them is a mirror selfie, '
+        + 'a propped-up phone or someone else\'s photo. Phone photos are close: upper body, cowboy shot or close-up, filling the frame with what it\'s sent for; '
+        + 'full body only when the description asks for all of them (an outfit check, shoes), and never a small figure far off in a room. '
+        + 'Propped up is the one exception, when the description sets the phone down somewhere (on the nightstand, the dresser, a shelf, on a timer or recording): '
+        + 'then it\'s a wide shot from that spot, taking in the room around them (the bed, the lamp, the walls, the window), everyone in it whole with their faces '
+        + '(faces and bodies tagged as usual, no faceless male), seen from the side or slightly above at the height it stands, and no pov, no selfie, no one holding a phone.'
         + (rated || bases.length ? '' : ' Then write "Prompt: " and the prompt.');
     // The same place looks the same from picture to picture only when its tags stay the same
     const placeRule = !rated ? '' : 'Just before the "Prompt: " line, write a line "Place: " with the tags for where it is and what\'s around and behind them '
         + '(bathroom, shower, white tiles, glass shower door, steam, morning light). Start from the place so far, when given, and keep its tags word for word '
         + 'while they\'re still there, adding only what this shot newly shows; change it only when they\'ve moved or the description shows somewhere else. '
+        + 'Keep only what this shot\'s angle shows of it: looking down, the floor and what\'s on it (wet tile floor, drain, bed sheet), not the curtain, window or walls. '
         + 'It goes into the prompt as written, so the prompt needn\'t repeat it.';
     // Tag models draw an act only when its tags say plainly what it is and what shows of it
     const explicitRule = !rated ? '' : 'Sex is tagged plainly, as Danbooru does, so the act the description gives is the one drawn: '
         + 'the act (sex, vaginal, anal, fellatio, deepthroat, handjob, paizuri, cunnilingus, fingering, masturbation), its position (missionary, cowgirl position, '
-        + 'reverse cowgirl position, doggystyle, sex from behind, standing sex, against wall, prone bone, spooning, mating press, kneeling), hetero for a man and a woman, '
+        + 'reverse cowgirl position, doggystyle, sex from behind, standing sex, against wall, standing split (one leg up), suspended congress (held up off the floor, legs around him), prone bone, spooning, mating press, kneeling; anal for anal sex), hetero for a man and a woman, '
         + 'the parts in view (penis, pussy, ass, breasts, nipples, testicles) and how bodies touch (hands on another\'s hips, hand on another\'s head, grabbing another\'s ass, '
         + 'leg lock, arm around neck). In a man\'s pov of sex his face isn\'t in it: faceless male, with only his hands, penis, abs or thighs in view. '
         + 'A pov is framed from the eyes: the other person faces the camera close up (close-up, upper body or cowboy shot, from above or from below as they lie or stand), '
         + 'looking at the viewer or lost in it, and nothing needs the holder\'s head or back in view (her hands on his chest, not her arms around his neck). '
-        + 'Cum the same way: while he comes, ejaculation and where it lands (facial, cum in mouth, cum on breasts, cum on stomach, cum on body, cum in pussy); '
-        + 'after it, only what\'s left (cum on face, cum on breasts, cum on body, cum in pussy, cumdrip, cum string, after sex), and once he\'s pulled out, '
-        + 'no penis or sex tags with her spread legs (after vaginal, cumdrip), or the model draws him still inside her. '
+        + 'Cum the same way. While he comes, it\'s ejaculation, his penis in view, and where it lands (facial, cum in mouth, cum on breasts, cum on stomach, cum on body, '
+        + 'cum in pussy); pulling out to come on her is this too (penis, ejaculation, cum on stomach), not after it. '
+        + 'After it, only what\'s left (cum on face, cum on breasts, cum on stomach, cum on body, after sex): when he came inside her, cum in pussy and cumdrip, '
+        + 'with no penis or sex tags once he\'s out of her, or the model draws him still inside her; when he came on her, no cumdrip or after vaginal, '
+        + 'which put cum running out of her. '
+        + 'Cum is splashes and drops where it landed, spread over her (facial, cum on face, cum on hair, cum on tongue, cum on breasts, cum on body), '
+        + 'never one rope from his penis to her mouth: no cum string or cum in mouth for a facial, and the tip isn\'t at her lips. '
+        + 'For cum on her face or breasts, even as it happens, tag where it landed and her reaction (flinching, one eye closed, laughing), '
+        + 'not ejaculation, which every model draws as that rope; ejaculation stays for him coming inside her or on her stomach. '
         + 'An orgasm shows in the body and face: orgasm, trembling, arched back, head back, rolling eyes, open mouth, tongue out, heavy breathing '
-        + '(female ejaculation only when the description gives it).';
+        + '(female ejaculation only when the description gives it). '
+        + 'Sex and cum aren\'t posed: catch her reacting mid-moment, never kneeling or lying square to the camera, centred and still. '
+        + 'As it lands: flinching, one eye closed, squinting, head turned aside, laughing, mouth open, tongue out. After it: licking lips, wiping cum off her cheek with a finger, '
+        + 'cum on fingers, showing it on her tongue, smug grin, playful look; and a body caught moving (head tilt, leaning in, hand on his thigh, hair falling over one eye, from side or a slight angle).';
     const povRule = !pov ? '' : `POV: this isn't a photo but what ${photographer} sees with their own eyes right now, a first-person view, as the Seeing note says. `
         + `${photographer} isn't in it, except their own hands, arms, legs or body where they'd see them, never their face. Everyone else is seen from ${photographer}'s eyes. `
         + `Never tag what ${photographer} wears, their hair or their own pose (lying on back, kneeling, shirt lift, pants): the image model puts those on whoever is in view. `
-        + `Of ${photographer}, tag only what shows of them from their own eyes: pov hands and what their hands do, and in sex their penis or body below. `
+        + `Of ${photographer}, tag only what shows of them from their own eyes: in sex their penis or body below, and pov hands only when the Seeing note puts their hands in view, `
+        + 'tagged with what they do (hands on another\'s hips, holding a mug); never hands with nothing given to do, which the image model puts between her legs. '
         + (format === 'natural' ? '' : `The sentence never describes ${photographer} (no "a dark-haired man lying back beneath her"); at most it says it's seen through their eyes. `)
         + { tags: `Tag it pov, add female pov when ${photographer} is a woman, and pov hands when their hands show.`,
             hybrid: `Tag it pov, add female pov when ${photographer} is a woman, and pov hands when their hands show; say it in the sentence too (seen through their eyes).`,
@@ -2022,10 +2214,26 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         'Dress everyone in the picture exactly as they are dressed right now: the photo description first, then their clothing in the scene notes, then the latest messages. '
             + 'Name every piece that shows in the frame with its colour and how it\'s worn (black dress, dress pulled up, open shirt, oversized shirt, off shoulder, bra pull, panties aside, '
             + 'thighhighs, high heels), and what\'s off when it shows (no bra, topless, bottomless, naked shirt, nude). Never add, remove or change clothes the notes and description don\'t.',
-        'Give everyone whose face is in the picture a lively expression that fits the moment, never a blank or posed one: 3 or 4 tags for their eyes, mouth and face '
-            + '(half-closed eyes, looking up, looking back, wink, closed eyes, rolling eyes; open mouth, parted lips, biting lip, tongue out, smirk, grin, moaning, panting; '
-            + 'blush, heavy blush, flushed, sweat, tears). Their body is caught mid-movement, not standing stiffly (leaning in, arching back, head tilt, hand in hair, '
-            + 'looking over shoulder, hip cocked). Take it from the photo description first, then their face or expression notes and the mood in the scene notes, then the latest messages.',
+        (format === 'natural'
+            ? 'A tease shows just what the description says: a bit of stomach is only her midriff (the top not lifted to her breasts); a glimpse of panties above the jeans '
+                + 'keeps the jeans on her hips, not pulled to her thighs. '
+            : 'A tease shows just what the description says, with Danbooru\'s tag for exactly that: a bit of stomach is midriff peek and navel (shirt lift bares the breasts); '
+                + 'a glimpse of panties above the jeans is panty peek or pants pull with the jeans still on her hips (not pulled to the thighs); flashing is shirt lift or clothes lift '
+                + 'with breasts out; a slipping strap is strap slip with bra peek; and downblouse, cleavage, sideboob, underboob, skirt lift, dress lift, naked towel as they are. ')
+            + 'And it\'s made to tempt: framed close on what it shows (close-up, upper body, from above into her cleavage, from below), a knowing look at the camera '
+            + '(bedroom eyes, half-closed eyes, biting lip, smirk, tongue out, wink), her body angled to show it off (leaning forward, arched back, hip cocked, looking over shoulder), '
+            + 'and her hands drawing the eye to it (finger hooked in the waistband, pulling the strap down, holding the hem up).',
+        'Give everyone whose face is in the picture a big, exaggerated expression that fits the moment, as anime draws it, never a blank, polite or posed one: '
+            + '4 or 5 tags for their eyes, eyebrows, mouth and face (half-closed eyes, wide eyes, looking up, looking back, wink, one eye closed, closed eyes, rolling eyes, '
+            + 'raised eyebrow, furrowed brow, v-shaped eyebrows; open mouth, wide open mouth, parted lips, biting lip, tongue out, smirk, wide grin, :d, laughing, pout, '
+            + 'moaning, panting; blush, heavy blush, full-face blush, flushed, sweat, tears, nose blush). Push the feeling past what it is: a smile is a wide grin or a laugh, '
+            + 'teasing is a wink with the tongue out, pleasure is rolling eyes and an open mouth. Their body is caught mid-movement, not standing stiffly '
+            + '(leaning in, leaning forward, arching back, head tilt, hand in hair, looking over shoulder, hip cocked, hair flip, reaching towards viewer, one knee up), '
+            + 'and the camera with them: a slight angle where it fits (from slightly above or below, an arm or leg reaching towards the camera, foreshortening), '
+            + 'movement in the body itself (hair blowing, hair flip, bouncing breasts), never centred, square to the camera and still. '
+            + 'No comic effects (motion lines, motion blur, emphasis lines, trembling, dutch angle, steaming body): they turn a phone photo into a manga panel; '
+            + 'trembling only in an orgasm. Close shots (selfies, close-ups, upper body, pov) have depth of field, as a phone camera gives them. '
+            + 'Take it from the photo description first, then their face or expression notes and the mood in the scene notes, then the latest messages.',
         'Only what a camera sees: no sounds, smells, thoughts, feelings or backstory.',
         'No marks on anyone (handprints, bruises, hickeys, bite marks, scratches) unless the photo description, scene notes or latest messages give them. '
             + 'A touch is a pose (finger on stomach, hand on chest), never the shape it traces (circles, lines), which the image model draws on the skin.',
@@ -2168,10 +2376,11 @@ export function parseWriterReply(reply, style) {
     if (format !== 'natural') {
         // Lines and commas both separate tags; drop the empty ones a trailing comma leaves. A last tag joined to
         // the closing sentence by its full stop ("upper body. A woman…") is a tag of its own, so its framing counts
+        // Count tags run together ("1girl 1boy") are each their own, so each person's tags can follow theirs
         const parts = text.split(/[\n,]/).map(tag => tag.trim()).filter(Boolean).flatMap((tag) => {
             const joined = tag.match(/^([^.]+?)\.\s+(\p{Lu}.*)$/su);
             return joined && joined[1].trim().split(/\s+/).length <= 7 ? [joined[1].trim(), joined[2]] : [tag];
-        });
+        }).flatMap(tag => (/^(?:\d+\+?(?:girls?|boys?|others?)\s+)+\d+\+?(?:girls?|boys?|others?)$/i.test(tag) ? tag.split(/\s+/) : [tag]));
         // A tag's own full stop goes ("arched back."); the sentence keeps its
         const sentence = parts.findIndex(part => part.split(/\s+/).length > 6 || (/^\p{Lu}[\p{Ll}\s]/u.test(part) && /\s/.test(part)));
         text = parts.map((part, i) => (sentence >= 0 && i >= sentence ? part : part.replace(/\.+$/, ''))).join(', ');
@@ -2500,6 +2709,8 @@ const PORTRAIT_HINTS = /\b(full[ -]?body|mirror|outfit|dress|standing|portrait|c
 
 /** Words that suggest a wide photo: a view or a scene with room in it */
 const LANDSCAPE_HINTS = /\b(panorama|panoramic|landscape|skyline|scenery|horizon|sunset|sunrise|beach|street|city|crowd|group|everyone|room|kitchen|table|plates|dinner|restaurant|view|wide[ -]?(shot|angle))\b/i;
+/** Words for a phone set down somewhere to take the picture by itself */
+const PROPPED_HINTS = /\b(?:propped|prop(?:ped|ping)? (?:it|the phone|my phone)|nightstand|night stand|bedside table|dresser|tripod|(?:self-)?timer|set (?:it|the phone|my phone) (?:up|down)|phone stand|leaning against the lamp|recording|filming)\b/i;
 
 /**
  * Whether a picture should be portrait or landscape. Selfies and screenshots are taken with the phone
@@ -2508,6 +2719,10 @@ const LANDSCAPE_HINTS = /\b(panorama|panoramic|landscape|skyline|scenery|horizon
  * @returns {'portrait' | 'landscape'}
  */
 export function chooseOrientation(marker) {
+    // A phone set down somewhere (on the nightstand, on a timer) takes the room in, lying on its side
+    if ((marker.kind === 'photo' || marker.kind === 'selfie') && PROPPED_HINTS.test(marker.description) && !/\bmirror\b/i.test(marker.description)) {
+        return 'landscape';
+    }
     if (marker.kind !== 'photo' && marker.kind !== 'pov') {
         return 'portrait';
     }

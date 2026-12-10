@@ -55,6 +55,13 @@ import {
     speaksAsSender,
     getMarkGuards,
     getViewerGuards,
+    addPovAngle,
+    fixPovBody,
+    handsAtWork,
+    withoutViewerFace,
+    withoutComicEffects,
+    addDepthOfField,
+    withoutCumRope,
     chooseLoras,
     KYRUNE_MAX_LORAS,
     loraStrength,
@@ -1381,9 +1388,9 @@ async function getPictureBases(marker, message, style, onStage) {
  * @param {{ promptOverride?: string, onStage?: (stage: string) => void }} [options]
  *   promptOverride: use this prompt exactly (from the ✎ editor); otherwise a new one is written;
  *   onStage: told what's happening, for the status line
- * @returns {Promise<{ prompt: string, negative: string, style: string, outfits?: Record<string, string>, intent?: string, place?: string }>}
+ * @returns {Promise<{ prompt: string, negative: string, style: string, outfits?: Record<string, string>, intent?: string, place?: string, propped?: boolean }>}
  *   outfits: by avatar, saved with the picture so the next one starts from them; intent: why the photo is sent;
- *   place: where it is, saved so the next picture there starts from it
+ *   place: where it is, saved so the next picture there starts from it; propped: the phone was set down somewhere, so it's landscape
  */
 async function preparePicture(marker, message, { promptOverride = '', onStage = () => {} } = {}) {
     const settings = getSettings();
@@ -1476,6 +1483,12 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             cameraMode = 'other';
         }
     }
+    // Their hands with nothing to do in it are left out: the model otherwise finds them something (holding hers,
+    // between her legs)
+    const idleHands = !handsAtWork(body);
+    if (holder && cameraMode === 'pov' && framing[holder.avatar] === 'hand' && idleHands) {
+        framing[holder.avatar] = 'out';
+    }
     // A woman's own view, with something of her in it, is female pov; someone whose part in it isn't known only pov
     const holderLooks = {
         female: !!holder && guessGender(holder.prompt) === 'female',
@@ -1515,10 +1528,25 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         const fixed = fixCamera(body, cameraMode, holderLooks);
         body = fixed.prompt;
         avoid.push(...fixed.negative);
+        // Through a man's own eyes (yours, or the one holding the camera), with no other man in view: no beard tags
+        // or "dark-haired man" in the sentence, which draw him in it, and male face in the negative
+        const others = bases.filter(base => base !== holder && framing[base.avatar] !== 'out').map(base => guessGender(base.prompt));
+        const viewer = marker.kind === 'pov' ? guessGender('', personaSubject()?.text ?? '') : cameraMode === 'pov' && holder ? guessGender(holder.prompt) : '';
         if (marker.kind === 'pov') {
-            // Through your own eyes: as a man, your face isn't in it
-            avoid.push(...getViewerGuards(guessGender('', personaSubject()?.text ?? ''), bases.map(base => guessGender(base.prompt))));
+            avoid.push(...getViewerGuards(viewer, others));
         }
+        if (viewer === 'male' && !others.includes('male')) {
+            body = withoutViewerFace(body);
+        }
+        // A first-person view: its own hands only when they do something, her arms reaching to the viewer rather
+        // than around a neck that isn't in it, and its angle (from above at someone kneeling or lying), or it turns
+        // into a side view
+        body = addPovAngle(fixPovBody(body, { hands: !idleHands, onlyMan: viewer === 'male' && !others.includes('male') }));
+        // A phone photo, not a manga panel: no motion or emphasis lines (an orgasm keeps its trembling); and a close
+        // shot's soft background, as a phone camera gives it
+        const plain = withoutComicEffects(withoutCumRope(body));
+        body = addDepthOfField(plain.prompt, { propped: cameraMode === 'propped' });
+        avoid.push(...plain.negative);
         if (settings.ratingTags) {
             // Tag models draw nudity and sex reliably only with a rating tag that allows them
             const rated = ratePicture(body, { style, rating: writerRating });
@@ -1529,7 +1557,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     } else if (bases.length && !written) {
         body = [...bases.map(base => base.prompt), body].join(' ');
     }
-    return finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating), outfits, avoid, intent, place);
+    // A phone set down somewhere takes the room in: the picture lies on its side
+    return { ...finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating), outfits, avoid, intent, place), ...(cameraMode === 'propped' ? { propped: true } : {}) };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1784,8 +1813,8 @@ async function requestPicture(marker, message, options = {}) {
     const character = findCharacter(message)?.character;
     // A POV on one of your messages goes to the character's gallery too
     const characterName = message.is_user ? character?.name || context.name2 : message.name || context.name2;
-    const { prompt, negative, style, outfits, intent, place } = await preparePicture(marker, message, { ...options, onStage });
-    const orientation = settings.autoOrientation ? chooseOrientation(marker) : '';
+    const { prompt, negative, style, outfits, intent, place, propped } = await preparePicture(marker, message, { ...options, onStage });
+    const orientation = settings.autoOrientation ? (propped ? 'landscape' : chooseOrientation(marker)) : '';
     const size = orientation ? getDimensions(orientation, settings.size) : null;
     const model = await pickModel(character);
     console.debug(LOG_PREFIX, { source: settings.source, prompt, negative, style, model: model || '(default)', size: size ? `${size.width}x${size.height} ${orientation}` : '(Image Generation\'s)' });
