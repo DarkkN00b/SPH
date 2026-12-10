@@ -156,6 +156,31 @@ export function mentionsName(text, name) {
     return new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}(?=$|[^\\p{L}\\p{N}])`, 'iu').test(String(text));
 }
 
+/**
+ * Whether a text names someone only as the owner of something (Daniel's hand, John's imagination), never
+ * as themself: then at most a part of them is in the picture, or nothing, as when it's sent to them.
+ * @param {string} text
+ * @param {string[]} names The person's names (see getNameVariants)
+ * @returns {boolean} false when it doesn't name them at all
+ */
+export function namedOnlyAsOwner(text, names) {
+    // The longest name first, so "Elena Novak's" isn't read as "Elena" followed by more
+    const alternatives = names.map(name => String(name ?? '').trim()).filter(Boolean)
+        .sort((a, b) => b.length - a.length)
+        .map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    if (!alternatives.length) {
+        return false;
+    }
+    let owner = false;
+    for (const match of String(text ?? '').matchAll(new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${alternatives.join('|')})(?![\\p{L}\\p{N}])(['’]s(?![\\p{L}\\p{N}]))?`, 'giu'))) {
+        if (!match[1]) {
+            return false;
+        }
+        owner = true;
+    }
+    return owner;
+}
+
 export const FREQUENCIES = ['off', 'sometimes', 'often'];
 
 /**
@@ -732,6 +757,20 @@ export function findTrackerLooks(values, names) {
 }
 
 /**
+ * A Looks record without a person's entry, so it's written afresh: when their card was changed.
+ * @param {Record<string, any>} value The record, { people: [{ name, looks, undressed }] }
+ * @param {string[]} names The person's names (see getNameVariants)
+ * @returns {Record<string, any> | null} null when it has no entry for them
+ */
+export function withoutLooks(value, names) {
+    const wanted = names.map(name => String(name).trim().toLowerCase()).filter(Boolean);
+    const same = (name) => wanted.some(want => want === name || name.startsWith(`${want} `) || want.startsWith(`${name} `));
+    const people = Array.isArray(value?.people) ? value.people : [];
+    const kept = people.filter(person => !same(String(person?.name ?? '').trim().toLowerCase()));
+    return kept.length === people.length ? null : { ...value, people: kept };
+}
+
+/**
  * @typedef {{ keys?: string[], key?: string[], comment?: string, content?: string, disable?: boolean, enabled?: boolean }} LoreEntry
  */
 
@@ -1154,9 +1193,45 @@ function showUndressedLooks(undressed, shown, view = []) {
 }
 
 /**
- * @typedef {{ looks: string, undressed?: string, outfit?: string }} PictureBase
- *   looks: the base prompt; undressed: what only shows undressed; outfit: what they wear in this picture
+ * @typedef {{ looks: string, undressed?: string, outfit?: string, framing?: Framing }} PictureBase
+ *   looks: the base prompt; undressed: what only shows undressed; outfit: what they wear in this picture;
+ *   framing: how much of them the picture shows (see readFraming)
+ * @typedef {'' | 'body' | 'hand' | 'out'} Framing '': all of them; body: their face is out of frame;
+ *   hand: only their hand or arm; out: they aren't in it
  */
+
+/** What the writer puts on someone's outfit line for how much of them the picture shows */
+const FRAMING_TAGS = {
+    out: /^(?:not in (?:the )?(?:picture|photo|frame|shot)|out of (?:the )?(?:picture|photo|frame|shot)|off[- ]?(?:camera|screen|frame)|absent)$/i,
+    hand: /^(?:(?:only )(?:(?:his|her|their) )?(?:hands?|arms?)|(?:(?:his|her|their) )?(?:hands?|arms?) only)$/i,
+    body: /^(?:head out of frame|face out of frame|faceless(?: male| female)?|cropped (?:at|below|above) (?:the )?(?:chin|neck|shoulders|mouth|nose|eyes))$/i,
+};
+
+/**
+ * How much of someone the writer's outfit line says is in the picture, and the outfit without saying so.
+ * @param {string} outfit
+ * @returns {{ framing: Framing, outfit: string }} outfit: '' when they aren't in it or only their hand is
+ */
+export function readFraming(outfit) {
+    const tags = splitTags(String(outfit ?? '').replace(/\.\s*$/, ''));
+    if (tags.some(tag => FRAMING_TAGS.out.test(tag))) {
+        return { framing: 'out', outfit: '' };
+    }
+    if (tags.some(tag => FRAMING_TAGS.hand.test(tag))) {
+        return { framing: 'hand', outfit: '' };
+    }
+    const body = tags.some(tag => FRAMING_TAGS.body.test(tag));
+    return { framing: body ? 'body' : '', outfit: tags.filter(tag => !FRAMING_TAGS.body.test(tag)).join(', ') };
+}
+
+/** Looks that are in someone's face or hair: left out when their face isn't in the picture, or they'd go to someone else's */
+const FACE_LOOK = /\b(?:eyes|eyebrows?|eyelashes|beard|stubble|mustache|moustache|goatee|sideburns|glasses|freckles|lips|makeup|lipstick|eyeshadow|clean-shaven|bangs|sidelocks|ahoge|bob cut|undercut|buzz cut|crew cut|pixie cut|hime cut|face|facial)\b|(?<!\b(?:body|chest|pubic|arm|leg|armpit|underarm|back|stomach)\s)\bhair\b/i;
+/** Looks a hand shows */
+const HAND_LOOK = /\b(?:skin|tan|tanned|dark-skinned|pale|hairy arms?|tattooed (?:arms?|forearms?|hands?))\b/i;
+/** A man whose face the writer left out of the picture ("head out of frame" could be anyone's) */
+const FACELESS_MAN = /^faceless male$/i;
+/** Sex acts in the writer's tags, which bare whoever is in them whatever their outfit line says */
+const BARING_ACT = /\b(?:sex|vaginal|anal|fellatio|handjob|paizuri|cunnilingus|fingering|masturbation|penis|pussy|vulva|vagina)\b/i;
 
 /**
  * Puts the base prompts of the people in a picture into its tag prompt: the count tags first, then each
@@ -1164,32 +1239,50 @@ function showUndressedLooks(undressed, shown, view = []) {
  * scene tags. When every person in the picture has a base prompt, the writer's own hair colour, hair
  * length, eye colour and chest tags are dropped where a base prompt gives them, so a slip like "long hair"
  * can't contradict the card. Undressed looks typed into a base prompt are held back the same way.
+ * Only as much of someone goes in as the picture shows: no one who isn't in it, a hand's skin, or a body
+ * without the face and hair when their face is out of frame (as when the writer makes a man faceless), so
+ * their looks don't go to someone else. What shows undressed follows each person's own outfit.
  * @param {string} prompt
  * @param {(PictureBase | string)[]} bases A string is a base prompt with nothing else
  * @returns {string}
  */
 export function mergeBasePrompts(prompt, bases) {
     const tags = splitTags(prompt);
-    const given = bases.map(base => (typeof base === 'string' ? { looks: base } : base));
+    const given = bases.map(base => (typeof base === 'string' ? { looks: base } : base)).filter(base => base.framing !== 'out');
     // What the picture shows: the writer's tags and the outfits, not the looks that wait to be shown
     const shown = [...tags, ...given.flatMap(base => [...splitTags(base.looks).filter(tag => !undressedPart(tag)), ...splitTags(base.outfit ?? '')])].join(', ');
+    const acts = tags.filter(tag => BARING_ACT.test(tag));
+    const faceless = tags.some(tag => FACELESS_MAN.test(tag));
+    /** Tags that say whose face is out of frame */
+    const facesOut = new Set();
     const baseTags = given.flatMap((base) => {
-        const outfit = splitTags(base.outfit ?? '');
+        const framing = base.framing || (faceless && guessGender(base.looks) === 'male' ? 'body' : '');
+        if (framing === 'hand') {
+            return splitTags(base.looks).filter(tag => HAND_LOOK.test(tag) && !undressedPart(tag));
+        }
+        const outfit = splitTags(base.outfit ?? '').filter(tag => !(framing === 'body' && HAIRSTYLE.test(tag)));
         // How the hair is worn now, from the outfit line, replaces a hairstyle the base prompt still has
         const hairNow = outfit.some(tag => HAIRSTYLE.test(tag));
+        // Someone with their own outfit line is as bare as it says, not as bare as everyone else
+        const own = outfit.length ? [...splitTags(base.looks).filter(tag => !undressedPart(tag)), ...outfit, ...acts].join(', ') : shown;
+        const looks = splitTags(withoutUndressedLooks(base.looks, own, tags)).filter(tag => !(hairNow && HAIRSTYLE.test(tag)));
+        if (framing === 'body') {
+            facesOut.add(guessGender(base.looks) === 'male' ? 'faceless male' : 'head out of frame');
+        }
         return [
-            ...splitTags(withoutUndressedLooks(base.looks, shown, tags)).filter(tag => !(hairNow && HAIRSTYLE.test(tag))),
-            ...showUndressedLooks(base.undressed ?? '', shown, tags),
+            ...(framing === 'body' ? looks.filter(tag => COUNT_TAG.test(tag) || !FACE_LOOK.test(tag)) : looks),
+            ...showUndressedLooks(base.undressed ?? '', own, tags),
             ...outfit,
         ];
     });
+    baseTags.push(...[...facesOut].filter(tag => !tags.some(own => own.toLowerCase() === tag)));
     if (!baseTags.length) {
         return tags.join(', ');
     }
     const counts = tags.filter(tag => COUNT_TAG.test(tag));
-    const people = countPeople(tags) ?? bases.length;
+    const people = countPeople(tags) ?? given.length;
     const settled = LOOK_KINDS.filter(kind => baseTags.some(tag => kind.test(tag)));
-    const everyoneHasBase = bases.length >= people;
+    const everyoneHasBase = given.length >= people;
     const scene = tags.filter(tag => !COUNT_TAG.test(tag) && !(everyoneHasBase && settled.some(kind => kind.test(tag))));
     const looks = baseTags.filter(tag => !COUNT_TAG.test(tag));
     const lead = counts.length ? counts : baseTags.filter(tag => COUNT_TAG.test(tag)).slice(0, 1);
@@ -1237,7 +1330,9 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
             + 'then clothes, pose and expression, then the place, lighting and framing (selfie, mirror selfie, upper body, full body, close-up, from above, from below). '
             + DANBOORU_WORDS,
         hybrid: 'Write comma-separated Danbooru tags: the people count first (1girl, 1boy, no humans), then each person\'s hair, eyes, face, skin and body, clothes, pose, place and framing. '
-            + DANBOORU_WORDS + ' End with one short plain sentence describing the scene.',
+            + DANBOORU_WORDS + ' End with one short plain sentence describing the scene. With two or more people in it, the sentence tells them apart by their hair '
+            + '(a blonde woman, a dark-haired bearded man behind her), so the image model doesn\'t swap their looks; someone whose face is out of frame '
+            + 'only by what shows (a man\'s tanned hand on her hip).',
         natural: `Write 2 to 4 plain sentences describing a realistic ${pov ? 'first-person view' : 'smartphone photo'}: who is in it and how they look, their clothes, pose and expression, `
             + 'the place, lighting and camera angle. No tags and no lists.',
     }[format];
@@ -1276,7 +1371,10 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + ' everything they are wearing right now and how it\'s worn (black dress, dress pulled up, bra pull, high heels; nude when they wear nothing), '
         + 'then how their hair is worn right now (hair down, ponytail, hair bun, braid, twintails, messy hair, wet hair). '
         + 'Start from their outfit so far, when given, and change only what the photo description, scene notes or latest messages say changed; '
-        + 'with no outfit so far, take the hair from those, else as their card usually has it. ';
+        + 'with no outfit so far, take the hair from those, else as their card usually has it. '
+        + 'Only what the camera sees of them: write "not in picture" for someone who isn\'t in it (the one it\'s sent to, someone only mentioned), '
+        + '"hand only" when no more than their hand or arm shows (often whoever holds the camera), and start with "head out of frame" when their face isn\'t in it '
+        + '(cropped off, a silhouette, seen from behind them). ';
     const baseRule = !bases.length ? '' : format === 'natural'
         ? `${baseNames}: describe how they look with their base prompt below, keeping its words. ${outfitLines}`
             + 'Then write "Prompt: " and the sentences, describing that outfit too.'

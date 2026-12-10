@@ -51,6 +51,7 @@ import {
     insertPhotoInMessage,
     isAboutCharacter,
     mentionsName,
+    namedOnlyAsOwner,
     mentionsSentPhoto,
     mergeBasePrompts,
     parseBasePromptReply,
@@ -60,6 +61,8 @@ import {
     parseSentPhotoReply,
     parseWriterReply,
     ratePicture,
+    readFraming,
+    withoutLooks,
     readCarriedCast,
     readCarriedLooks,
     replaceMarkersInHtml,
@@ -764,9 +767,10 @@ function getPhotoMoment(marker, message, messageId) {
  * @param {any} message
  * @param {string} style
  * @param {PictureBase[]} [bases]
- * @returns {Promise<{ prompt: string, outfits: Record<string, string>, rating: string, intent: string }>} prompt '' if the
- *   model didn't write a usable one; outfits by name; rating: the writer's rating line, '' when it gave none;
- *   intent: why the photo is sent, as the writer saw it
+ * @returns {Promise<{ prompt: string, outfits: Record<string, string>, framing: Record<string, import('./lib.js').Framing>,
+ *   rating: string, intent: string }>} prompt '' if the model didn't write a usable one; outfits by name ('' when
+ *   they aren't in it, or only their hand is); framing: how much of each one it shows, by name; rating: the
+ *   writer's rating line, '' when it gave none; intent: why the photo is sent, as the writer saw it
  */
 async function writePrompt(marker, message, style, bases = []) {
     const scene = await getScene(marker, message);
@@ -785,14 +789,19 @@ async function writePrompt(marker, message, style, bases = []) {
         }
         /** @type {Record<string, string>} */
         const cleanOutfits = {};
+        /** @type {Record<string, import('./lib.js').Framing>} */
+        const framing = {};
         for (const [name, outfit] of Object.entries(outfits)) {
-            cleanOutfits[name] = parseWriterReply(outfit, style) ?? '';
+            // "not in picture", "hand only", "head out of frame": how much of them the camera sees
+            const read = readFraming(outfit);
+            framing[name] = read.framing;
+            cleanOutfits[name] = read.outfit ? parseWriterReply(read.outfit, style) ?? '' : '';
         }
-        return { prompt: prompt ?? '', outfits: cleanOutfits, rating: rated.rating, intent: why.intent };
+        return { prompt: prompt ?? '', outfits: cleanOutfits, framing, rating: rated.rating, intent: why.intent };
     } catch (error) {
         console.warn(LOG_PREFIX, 'The prompt model could not write the prompt, using the description instead', error);
         warnOnce('writer-failed', `The prompt model failed (${error?.cause?.message || error?.message || error}), so the description was used as the prompt.`);
-        return { prompt: '', outfits: {}, rating: '', intent: '' };
+        return { prompt: '', outfits: {}, framing: {}, rating: '', intent: '' };
     }
 }
 
@@ -948,6 +957,63 @@ function getChatLooks(sheet) {
     return sheet ? findNotes(chat, chat.length - 1, [sheet], getChatNotes())?.values ?? [] : [];
 }
 
+/** Where a chat keeps which version of each card its Looks sheet was written from, by avatar */
+const LOOKS_CARDS_KEY = 'phone_photos_looks_cards';
+
+/**
+ * A short fingerprint of what a card says about its character, to tell when it's been changed.
+ * @param {any} character
+ * @returns {string}
+ */
+function cardPrint(character) {
+    const text = [character?.description, character?.personality, JSON.stringify(character?.data?.extensions?.[MODULE]?.base ?? '')].map(part => String(part ?? '')).join('\n');
+    let hash = 5381;
+    for (let i = 0; i < text.length; i++) {
+        hash = ((hash * 33) ^ text.charCodeAt(i)) >>> 0;
+    }
+    return `${hash.toString(36)}.${text.length}`;
+}
+
+/** Notes the open chat's cards as the Looks sheet was just written from them (saved with the chat's metadata) */
+function noteLooksCards() {
+    const metadata = getContext().chatMetadata;
+    metadata[LOOKS_CARDS_KEY] = { ...(metadata[LOOKS_CARDS_KEY] ?? {}) };
+    for (const character of getChatCharacters()) {
+        metadata[LOOKS_CARDS_KEY][character.avatar] = cardPrint(character);
+    }
+}
+
+/**
+ * Whether someone is a card's character whose card changed since the Looks sheet was written for this chat
+ * (or the sheet was written before cards were noted).
+ * @param {BaseSubject} subject
+ * @returns {boolean}
+ */
+function cardChangedSinceLooks(subject) {
+    const context = getContext();
+    const character = subject.kind ? null : context.characters.find(x => x.avatar === subject.key);
+    return !!character && context.chatMetadata?.[LOOKS_CARDS_KEY]?.[subject.key] !== cardPrint(character);
+}
+
+/**
+ * Takes people's entries out of the open chat's Looks record, so they're written afresh.
+ * @param {import('./sheets.js').Sheet} sheet
+ * @param {BaseSubject[]} subjects
+ * @returns {boolean} whether any was there
+ */
+function dropLooks(sheet, subjects) {
+    const record = getChatNotes()[sheet.id];
+    let value = record?.value;
+    for (const subject of subjects) {
+        value = withoutLooks(value, getNameVariants(subject.name)) ?? value;
+    }
+    if (!record || value === record.value) {
+        return false;
+    }
+    record.value = value;
+    return true;
+}
+
 /**
  * Someone's looks in the open chat, in the model type's tags; null when the Looks sheet doesn't have them,
  * or the model type takes sentences.
@@ -1092,7 +1158,11 @@ async function getPictureBases(marker, message, style, onStage) {
     const { characters, chat } = context;
     const messageId = chat.indexOf(message);
     const sender = findCharacter(message)?.character;
-    const named = (name) => getNameVariants(name).some(variant => mentionsName(marker.description, variant));
+    // Named as themself: "Daniel's hand" or "John's imagination" doesn't put Daniel or John in the picture
+    const named = (name) => {
+        const variants = getNameVariants(name);
+        return variants.some(variant => mentionsName(marker.description, variant)) && !namedOnlyAsOwner(marker.description, variants);
+    };
     // Notes from after the photo could dress them in what they wear later
     const moment = getPhotoMoment(marker, message, messageId);
     const trackerValues = moment.when === 'after' ? [] : moment.tracker?.values ?? [];
@@ -1131,7 +1201,7 @@ async function getPictureBases(marker, message, style, onStage) {
         const added = Object.entries(settings.basePrompts).filter(([key]) => !subjectKind(key)).map(([, entry]) => String(entry?.name ?? ''));
         const castNames = Object.keys(readCarriedCast(sender.data?.extensions?.[MODULE]?.people));
         const found = findNamedPeople(await getLoreEntries(sender), { description: marker.description, cast: castNames, exclude: [...cards, ...added, context.name1].filter(Boolean) });
-        cast = found.map(person => castSubject(sender, person));
+        cast = found.filter(person => !namedOnlyAsOwner(marker.description, getNameVariants(person.name))).map(person => castSubject(sender, person));
     }
     // The Looks sheet keeps how everyone looks in this chat; a tag model type follows it over base prompts
     const looksSheet = STYLE_PRESETS[style]?.format === 'natural' ? null : getLooksSheet();
@@ -1208,6 +1278,13 @@ async function getPictureBases(marker, message, style, onStage) {
     // for each. Before the sender's "her" is settled: it says whether the others are men or women
     if (looksSheet && messageId >= 0) {
         const chatId = context.getCurrentChatId();
+        // Someone whose card changed since it was written: their entry is written afresh, from the card as it is now
+        const changed = [...found.map(item => item.subject), ...(unnamedSender ? [unnamedSender] : [])].filter(subject => cardChangedSinceLooks(subject));
+        if (changed.length && dropLooks(looksSheet, changed)) {
+            changed.forEach(subject => looksAsked.delete(`${chatId}|${subject.name.toLowerCase()}`));
+            await context.saveMetadata();
+            chatLooks = getChatLooks(looksSheet);
+        }
         const asked = (subject) => looksAsked.has(`${chatId}|${subject.name.toLowerCase()}`);
         const missing = [...found.map(item => item.subject), ...(unnamedSender && !settings.removedCards[unnamedSender.key] ? [unnamedSender] : [])]
             .filter(subject => !readChatLooks(chatLooks, subject.name, style) && !asked(subject));
@@ -1299,15 +1376,18 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     let intent = '';
     /** Outfits that go into this picture, by avatar */
     const wearing = {};
+    /** How much of each one the picture shows, by avatar */
+    const framing = {};
     if (settings.promptWriter) {
         onStage('Writing the prompt…');
         const reply = await writePrompt(marker, message, style, bases);
         body = reply.prompt;
         writerRating = reply.rating;
         intent = body ? reply.intent : '';
-        // Without a new outfit line, what they wore last carries over
+        // Without a new outfit line, what they wore last carries over; so it does for someone not in it, or only their hand
         for (const base of bases) {
             wearing[base.avatar] = body ? (reply.outfits[base.name] || base.outfit) : '';
+            framing[base.avatar] = body ? reply.framing?.[base.name] ?? '' : '';
         }
     }
     const written = !!body;
@@ -1329,7 +1409,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     if (tagModel) {
         // Each base prompt and outfit goes in word for word, so the character looks and dresses the same from picture to
         // picture, and what only shows undressed when the picture shows it
-        body = mergeBasePrompts(body, bases.map(base => ({ looks: base.prompt, undressed: base.undressed, outfit: wearing[base.avatar] })));
+        body = mergeBasePrompts(body, bases.map(base => ({ looks: base.prompt, undressed: base.undressed, outfit: wearing[base.avatar], framing: framing[base.avatar] })));
         body = ensureTags(body, kindTags.split(',').map(tag => tag.trim()).filter(Boolean));
         // The writer still slips in words like chestnut hair, which tag models draw orange
         body = fixLookTags(body);
@@ -2668,6 +2748,9 @@ async function saveSheetValue(sheet, messageId, swipeId, value) {
     if (sheet.keep === 'chat') {
         context.chatMetadata[CHAT_NOTES_KEY] ??= {};
         context.chatMetadata[CHAT_NOTES_KEY][sheet.id] = { value, messageId, created: Date.now() };
+        if (sheet.role === 'looks') {
+            noteLooksCards();
+        }
         await context.saveMetadata();
         renderAllSheets();
         return;

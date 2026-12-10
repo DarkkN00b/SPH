@@ -95,9 +95,34 @@ const LOOKS_INSTRUCTIONS_1 = 'Keep how everyone in this roleplay looks, for the 
         + 'and say what in changed.\n'
         + 'Everyone is an adult; describe them as adults.';
 
+/** The second (0.7.1), which still took tattoos and moles from other sheets, out of date as they can be */
+const LOOKS_INSTRUCTIONS_2 = LOOKS_INSTRUCTIONS_1.replace('Everyone is an adult;', 'Only what they have: never what they lack (no piercings, no tattoos), '
+    + 'because an image model draws every word it gets.\nEveryone is an adult;');
+
+/** Earlier versions of the Looks sheet's instructions, replaced while unedited */
+export const OLD_LOOKS_INSTRUCTIONS = Object.freeze([LOOKS_INSTRUCTIONS_1, LOOKS_INSTRUCTIONS_2]);
+
+const LOOKS_INSTRUCTIONS = 'Keep how everyone in this roleplay looks, for the image model that draws its pictures: the character, the user\'s character, '
+    + 'and everyone else who has appeared, one entry each. Only what stays the same from scene to scene.\n'
+    + 'Write looks and undressed as Danbooru tags, with plain colour words (brown hair, not chestnut hair; green eyes, not emerald eyes).\n'
+    + 'looks: first 1girl or 1boy, then hair colour, hair length, its texture and a cut that stays (wavy hair, bangs, bob cut, undercut), eye colour, '
+    + 'face details (freckles, beard, glasses they always wear), skin, build, chest size for women (small, medium, large or huge breasts), '
+    + 'and tattoos, piercings and scars that show when dressed, with where they are.\n'
+    + 'undressed: what only shows undressed: nipples and areolae, pubic hair or shaved, genitals, piercings or tattoos there; empty when nothing says.\n'
+    + 'Leave out clothes, how hair is worn (ponytail, bun, hair down), makeup, expression, wetness and anything else that changes.\n'
+    + 'Where it comes from, in this order: the base prompts already kept for someone (keep those tags word for word and only add what they leave out); '
+    + 'the character card, for what it states; the other sheets (a body sheet) only for build, chest size and what shows undressed, where the card says nothing; '
+    + 'then the roleplay. Tattoos, piercings, scars, moles and birthmarks only when the card, a base prompt or the roleplay gives them, never from the other sheets, '
+    + 'which can be out of date; drop any an entry has that none of those give. '
+    + 'For someone the roleplay only mentions, take what it says and add plain looks that fit; invent nothing striking.\n'
+    + 'Where the card and an entry disagree, the card wins: it may have been changed. Otherwise keep every entry word for word unless the roleplay '
+    + 'has changed it for good (dyed or cut hair, a new tattoo or piercing); then change only that, and say what in changed.\n'
+    + 'Only what they have: never what they lack (no piercings, no tattoos), because an image model draws every word it gets.\n'
+    + 'Everyone is an adult; describe them as adults.';
+
 /**
  * How everyone in a chat looks, as tags pictures use word for word: kept for the whole chat, written when a
- * picture first needs someone it doesn't have, changed only when the story changes someone for good.
+ * picture first needs someone it doesn't have, changed only when the story or the card changes someone.
  * Seeded from the base prompts, the card, and the other sheets (a body sheet's chest size).
  */
 export const LOOKS_SHEET = Object.freeze({
@@ -107,8 +132,7 @@ export const LOOKS_SHEET = Object.freeze({
     runs: 'ask',
     keep: 'chat',
     systemPrompt: '',
-    instructions: LOOKS_INSTRUCTIONS_1.replace('Everyone is an adult;', 'Only what they have: never what they lack (no piercings, no tattoos), '
-        + 'because an image model draws every word it gets.\nEveryone is an adult;'),
+    instructions: LOOKS_INSTRUCTIONS,
     schema: Object.freeze({
         type: 'object',
         properties: {
@@ -148,7 +172,7 @@ export const LOOKS_SHEET = Object.freeze({
  * @returns {boolean} whether they changed
  */
 export function updateLooksSheet(sheet) {
-    if (sheet?.role === 'looks' && sheet.instructions === LOOKS_INSTRUCTIONS_1) {
+    if (sheet?.role === 'looks' && OLD_LOOKS_INSTRUCTIONS.includes(sheet.instructions)) {
         sheet.instructions = LOOKS_SHEET.instructions;
         return true;
     }
