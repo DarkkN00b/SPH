@@ -41,6 +41,8 @@ import {
     getOwnTrackerValue,
     getStyleTags,
     getTrackerModules,
+    guessGender,
+    refersToSender,
     getTrackerNames,
     usesTrackerModule,
     hasRecentPhoto,
@@ -982,27 +984,43 @@ async function getPictureBases(marker, message, style, onStage) {
     }
     /** @type {BaseSubject[]} */
     const people = [];
+    /** The sender, when the photo doesn't name them: someone else may have taken it of them */
+    let unnamedSender = null;
     for (const avatar of avatars) {
         const character = characters.find(x => x.avatar === avatar);
+        if (!character) {
+            continue;
+        }
         // A POV is through the user's eyes: whoever it names is in view
         const ownPhoto = character === sender && marker.kind !== 'pov';
-        const inPicture = character && (ownPhoto ? isAboutCharacter(marker, message.name || character.name) || named(character.name) : named(character.name));
-        if (inPicture) {
+        if (ownPhoto ? isAboutCharacter(marker, message.name || character.name) || named(character.name) : named(character.name)) {
             people.push(cardSubject(character));
+        } else if (ownPhoto && marker.kind === 'photo') {
+            unnamedSender = cardSubject(character);
         }
     }
+    // You, when the photo shows you: a POV is through your eyes
+    const persona = marker.kind === 'pov' ? null : personaSubject();
+    const personaNamed = !!persona && named(persona.name);
+    /** @type {BaseSubject[]} */
+    let cast = [];
+    if (sender?.avatar) {
+        const cards = [sender, ...getChatCharacters()].map(character => character.name);
+        const added = Object.entries(settings.basePrompts).filter(([key]) => !subjectKind(key)).map(([, entry]) => String(entry?.name ?? ''));
+        const castNames = Object.keys(readCarriedCast(sender.data?.extensions?.[MODULE]?.people));
+        const found = findNamedPeople(await getLoreEntries(sender), { description: marker.description, cast: castNames, exclude: [...cards, ...added, context.name1].filter(Boolean) });
+        cast = found.map(person => castSubject(sender, person));
+    }
+    const mentioned = [...people, ...(personaNamed ? [persona] : []), ...cast];
     if (settings.autoCards) {
-        // You, when the photo shows you: a POV is through your eyes
-        const persona = marker.kind === 'pov' ? null : personaSubject();
-        if (persona && named(persona.name)) {
-            people.push(persona);
-        }
-        if (sender?.avatar) {
-            const cards = [sender, ...getChatCharacters()].map(character => character.name);
-            const added = Object.entries(settings.basePrompts).filter(([key]) => !subjectKind(key)).map(([, entry]) => String(entry?.name ?? ''));
-            const cast = Object.keys(readCarriedCast(sender.data?.extensions?.[MODULE]?.people));
-            const found = findNamedPeople(await getLoreEntries(sender), { description: marker.description, cast, exclude: [...cards, ...added, context.name1].filter(Boolean) });
-            people.push(...found.map(person => castSubject(sender, person)));
+        people.push(...mentioned.slice(people.length));
+    }
+    // A photo someone else took of the sender often calls them her (or him), not by name
+    if (unnamedSender) {
+        /** @param {BaseSubject} subject */
+        const genderOf = subject => guessGender(String(settings.basePrompts[subject.key]?.prompts?.[style] ?? readCarriedLooks(subject.looks, style)?.base ?? ''), subject.text);
+        if (refersToSender(marker.description, genderOf(unnamedSender), mentioned.map(genderOf))) {
+            people.unshift(unnamedSender);
         }
     }
     const bases = [];

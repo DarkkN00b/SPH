@@ -1215,7 +1215,9 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         'Give everyone whose face is in the picture an expression: their eyes, mouth and blush (smile, blush, half-closed eyes, open mouth, tongue out, tears, looking at viewer, and so on). '
             + 'Take it from the photo description first, then their face or expression notes and the mood in the scene notes, then the latest messages.',
         'Only what a camera sees: no sounds, smells, thoughts, feelings or backstory.',
-        `Selfie: ${photographer} takes it of themself, at arm's length or in a mirror. Photo: taken by ${photographer}, who isn't in it unless the description says so. `
+        `Selfie: ${photographer} takes it of themself, at arm's length or in a mirror. Photo: ${photographer} sends it, and took it unless the latest messages or what they write after it `
+            + 'show someone else holding the camera (a date, a friend). Whoever takes a photo isn\'t in it, unless the description says so (a mirror, their hand in the frame). '
+            + `A description that says her or him without naming anyone means ${photographer}. `
             + 'Screenshot: show only the picture inside it (such as a profile photo), with no phone, app screen or text.',
         viewRules,
         povRule,
@@ -1248,7 +1250,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
     }
     sections.push(pov
         ? `The view:\nSeen by: ${photographer}, through their own eyes\n${doing ? `Doing: ${doing}\n` : ''}Seeing: ${marker.description}`
-        : `The photo:\nKind: ${kindLabel}\nTaken by: ${photographer}\nDescription: ${marker.description}`);
+        : `The photo:\nKind: ${kindLabel}\n${marker.kind === 'photo' ? 'Sent' : 'Taken'} by: ${photographer}\nDescription: ${marker.description}`);
     const replyLines = [pov ? '' : 'Why: …', rated ? 'Rating: …' : '', ...bases.map(base => `Outfit ${base.name}: …`), 'Prompt: …'].filter(Boolean);
     return { systemPrompt, prompt: `${sections.join('\n\n')}\n\nReply with these lines:\n${replyLines.join('\n')}` };
 }
@@ -1714,6 +1716,41 @@ export function chooseModel({ characterModel = '', defaultModel = '', available 
  */
 export function isAboutCharacter(marker, characterName) {
     return marker.kind === 'selfie' || mentionsName(marker.description, characterName);
+}
+
+const PRONOUNS = { female: /\b(?:she|her|hers|herself)\b/i, male: /\b(?:he|him|his|himself)\b/i };
+
+/**
+ * Whether someone is a woman or a man: by their tags (1girl, 1boy) when there are some, else by the
+ * pronouns their description uses most.
+ * @param {string} tags A base prompt, or ''
+ * @param {string} [text] Their card, persona or lorebook entry
+ * @returns {'female' | 'male' | ''}
+ */
+export function guessGender(tags, text = '') {
+    if (/(?:^|,)\s*1girl\b/i.test(String(tags ?? ''))) {
+        return 'female';
+    }
+    if (/(?:^|,)\s*1boy\b/i.test(String(tags ?? ''))) {
+        return 'male';
+    }
+    const count = (pattern) => (String(text ?? '').match(new RegExp(pattern.source, 'gi')) ?? []).length;
+    const female = count(PRONOUNS.female);
+    const male = count(PRONOUNS.male);
+    return female > male * 1.5 ? 'female' : male > female * 1.5 ? 'male' : '';
+}
+
+/**
+ * Whether a photo the character sends is of them without naming them, as when someone else took it
+ * ("closer this time, her pressed to the tiles"): it calls someone her (him, for a man), and no one else
+ * it names could be meant.
+ * @param {string} description
+ * @param {'female' | 'male' | ''} gender The sender's
+ * @param {('female' | 'male' | '')[]} [others] The genders of the other people it names; '' when unknown
+ * @returns {boolean}
+ */
+export function refersToSender(description, gender, others = []) {
+    return !!gender && PRONOUNS[gender].test(String(description ?? '')) && !others.some(other => other === gender || other === '');
 }
 
 /** kyrune.red: the same account and API as kyrune.com, without kyrune.com's content filter */
