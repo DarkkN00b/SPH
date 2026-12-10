@@ -170,23 +170,26 @@ An unknown sampler or scheduler name falls back to Kyrune's default without a wo
 
 **LoRAs (Kyrune).** Under the key, **LoRAs** lists Kyrune's LoRAs for the architecture of the model you chose (Anima, Illustrious, Pony…): yours first, then by category. Add one with **+**, and for each one set:
 - **Strength:** Kyrune's suggested strength to start with.
-- **Use when the prompt has:** tags that bring it in, such as `standing sex, against wall`. Leave it empty for every picture. For a slider, whose strength is what it does, write `tags = strength` parts split by `;`: the first part whose tags the prompt has sets the strength (`small breasts = -1.4; huge breasts = 1`), and with none of them it's left out.
+- **Use when the prompt has:** tags that bring it in, such as `standing sex, against wall`. Leave it empty for every picture. For a slider, whose strength is what it does, write `tags = strength` parts split by `;`: the first part whose tags the prompt has sets the strength (`small breasts = -1.4; huge breasts = 1`), and with none of them it's left out. A strength of 0 keeps it out for those tags (`female pov = 0; lying on back`), and `a + b` asks for both tags (`athletic build + ass`). Kyrune caps a strength at ±2: -4 drew the very same picture as -2.
 - **Add to the prompt:** its trigger words, put in whenever it's used. For a LoRA with triggers for each part, write `tags = triggers` parts split by `;`: those triggers go in only when the prompt has one of those tags (`grabbing another's breast = fingers_sinking_in_breast; grabbing another's ass = fingers_sinking_in_ass`).
 
-A picture gets every added LoRA that fits its model's architecture and whose tags its prompt has, up to Kyrune's limit (7). The LoRAs are saved with the picture, and the prompt as sent, trigger words included. If Kyrune says a LoRA doesn't fit the model, a message says so once. LoRAs you upload on kyrune.red (from Civitai, say) show up under **Yours**. A scene-specific LoRA works best with **Use when the prompt has** set to that scene's tags, so other pictures aren't touched.
+A picture gets every added LoRA that fits its model's architecture and whose tags its prompt has, up to Kyrune's limit (7). When more are called for, the ones you added yourself stay first, then the built-in ones below in the order shown (those that changed pictures the most); the rest are left out with their trigger words. The LoRAs are saved with the picture, and the prompt as sent, trigger words included. If Kyrune says a LoRA doesn't fit the model, a message says so once. LoRAs you upload on kyrune.red (from Civitai, say) show up under **Yours**. A scene-specific LoRA works best with **Use when the prompt has** set to that scene's tags, so other pictures aren't touched.
 
 Some LoRAs have their use built in, found by their name on Kyrune. Once you've uploaded one to kyrune.red, it's put in the list by itself, ready to use; you can change its fields like any other. Take it out with **×** and it stays out. Each was tested on Kyrune:
 
 | LoRA (Civitai, its Anima version) | Used when the prompt has | Adds | Strength |
 |---|---|---|---|
 | [Female POV](https://civitai.com/models/427349) | `female pov` (her own view) | `female pov looking down her breasts` | 0.7 |
-| [Breasts gravity slider](https://civitai.com/models/2533936) (named Breast Gravity) | bare or large breasts (`breasts`, `nipples`, `nude`, `large breasts`…) | `breasts` | 2 (1 hardly showed; 3 drew the same as 2) |
 | [Squishy breast, ass, and thighs](https://civitai.com/models/894348) (a name with "squish") | a grab of her breast, ass or thigh (`grabbing another's breast`, `hands on another's ass`, `hand on another's thigh`…) | that part's triggers only (`fingers_sinking_in_breast`…) | 0.6 (at 0.8 the hair drifted greenish) |
-| [Hanging Breasts](https://civitai.com/models/2558725) | `hanging breasts`, `all fours`, `doggystyle`, `bent over` | `hanging breasts` | 0.8 |
-| [Ass ripple](https://civitai.com/models/2625147) (named Ass or Butt Ripple) | `doggystyle`, `sex from behind`, `prone bone`, `reverse cowgirl position` | `ass ripple, ar_v02` | 0.8 |
-| [Nipple LoRA](https://civitai.com/models/2385403) (a name with "nipple") | nipples in view (`nipples`, `large areolae`, `topless`…) | `nipples` | 0.6 |
-| [Breasts slider](https://civitai.com/models/2100839) (named B-Slider or Breast size slider) | `large breasts`, `medium breasts` | nothing (a slider) | -1.2 for large, -0.7 for medium |
+| [Ass grab](https://civitai.com/models/2906062) (named Ass Grab) | a grab of her ass (`grabbing another's ass`, `hands on another's ass`…) | `Grab_butt` | 0.5 (its author saw glitches near 1) |
+| [Sagging Breasts](https://civitai.com/models/139131) (a name starting "Sagging Breasts") | lying on her back or side (`lying on back`, `missionary`, `mating press`…), never in her own view or face down | `sagging breasts, breasts apart` | 0.8 |
+| [Breasts gravity slider](https://civitai.com/models/2533936) (named Breast Gravity) | bare or large breasts (`breasts`, `nipples`, `nude`, `large breasts`…) | `breasts` | 2 (1 hardly showed) |
 | [Pubic hair slider](https://civitai.com/models/2521709) (named P-Hair or Pubic hair slider) | a full bush (`excessive pubic hair`, `hairy pussy`…) or none (`shaved pussy`, `hairless pussy`…) | nothing (a slider) | 1 for a bush, -1 for shaved |
+| [Breasts slider](https://civitai.com/models/2100839) (named B-Slider or Breast size slider) | `large breasts`, `medium breasts` | nothing (a slider) | -1.2 for large, -0.7 for medium |
+| [Ass/booty slider](https://civitai.com/models/2524206) (named Butt, Ass or Booty Slider) | her bottom in view (`ass`) with a body tag: `athletic build`, `slim`, `toned`, `petite`, `skinny`; or `small ass`, `flat ass`, `large ass` | nothing (a slider) | -1 for slim builds, -2 for small, 1 for large |
+| [Hanging Breasts](https://civitai.com/models/2558725) | `hanging breasts`, `all fours`, `doggystyle`, `bent over` | `hanging breasts` | 0.8 |
+| [Nipple LoRA](https://civitai.com/models/2385403) (a name with "nipple") | nipples in view (`nipples`, `large areolae`, `topless`…) | `nipples` | 0.6 |
+| [Ass ripple](https://civitai.com/models/2625147) (named Ass or Butt Ripple) | `doggystyle`, `sex from behind`, `prone bone`, `reverse cowgirl position` | `ass ripple, ar_v02` | 0.8 |
 
 With Kyrune and an Anima model they're all always there, and each comes in only when the prompt model's tags call for it: a selfie with coffee gets none of them, doggy with his hands on her ass gets Ripple, Hanging and Squishy's ass triggers.
 
@@ -198,6 +201,25 @@ How they did, each taken out of the full set in turn on 8 scenes, 2 seeds each (
 - **Ass ripple:** no ripple you can see in a still picture. Her bottom comes out bigger with the breast and ass LoRAs together, with or without it.
 - **Breasts slider:** the breast LoRAs together drew `large breasts` as huge; -1.2 brought it back to the model's own large, and -2 hardly further. The size tag itself does more: `medium breasts` came out clearly smaller than large with any slider, and `small breasts` came out small without it.
 - **Pubic hair slider:** 1 is a full bush and -1 takes all hair away; 0.5 drew the same as the tag alone, so trimmed hair is left to the prompt.
+- **Sagging Breasts:** the only one that spread her breasts to the sides when she lies on her back (both seeds). Elsewhere it stretched them bigger: leaning over him they went round as balloons, and in her own view it drew a man in front of her or a second pair of breasts. So it's used lying down only, next to Breast Gravity rather than in its place.
+- **Ass grab:** with Squishy, his view from behind came out straight on with both his hands on her, where Squishy alone gave a side angle with one hand. Squishy still sinks the fingers in more, so both are used.
+- **Ass/booty slider:** the LoRAs together made a slim woman's bottom huge in prone bone; -1 brought it back. Seen from behind or bent over it changed little.
+
+**Where they come from.** Each is on Civitai, in its Anima version. On another Kyrune account, upload these on kyrune.red under the same names. A LoRA's Kyrune id is made from its file (`user:` and the start of its SHA-256), so the same file gets the same id and the list goes on working. If you upload another version, it gets another id. When the list loads, each entry is then pointed at the key's LoRA with the same name or the same built-in use, and its own strength, tags and triggers are kept. A LoRA the key doesn't have is left out of pictures, never sent.
+
+| Name on Kyrune | Civitai version | File |
+|---|---|---|
+| Female POV | [Female POV, anima](https://civitai.com/models/427349?modelVersionId=2948925) | `FemPOVAnima.safetensors` |
+| Breast Gravity | [Breasts gravity slider (Perky ====> Sagging breasts), Anima](https://civitai.com/models/2533936?modelVersionId=2974276) | `Perky-saggingBreastsAnima.safetensors` |
+| squishy & breastass Aima | [Squishy breast,ass, and thighs(pony and Illustrious), vAnima](https://civitai.com/models/894348?modelVersionId=2946258) | `Squishy_breast_ass_and_thighs_vAnima.safetensors` |
+| Hanging Breasts - Anima | [Hanging Breasts, anima-v4.1](https://civitai.com/models/2558725?modelVersionId=3031869) | `hanging-anima-v4.1.safetensors` |
+| Butt Ripple - Anima | [Ass ripple, v0.2.3](https://civitai.com/models/2625147?modelVersionId=3141672) | `ass_ripple_v0.2.3-step00001000.safetensors` |
+| Nipple Anima | [[Anima, MOSS, Krea2] Nipple LoRa/ 乳首LoRa, AnimaB1-NP52i](https://civitai.com/models/2385403?modelVersionId=3468183) | `AnimaB1-NP52i_V1_16_16_came.safetensors` |
+| B-Slider Anima | [Breasts slider, Anima](https://civitai.com/models/2100839?modelVersionId=2974098) | `Breasts_Size_SliderAnima6.safetensors` |
+| P-Hair Slider Anima | [Pubic hair slider, Anima](https://civitai.com/models/2521709?modelVersionId=3050632) | `Pubic-hair-slider-Anima3.safetensors` |
+| Sagging Breasts V2 - Anima | [Sagging Breasts, anima-v4.1](https://civitai.com/models/139131?modelVersionId=3052892) | `sagging-anima-v4.1.safetensors` |
+| Butt Slider - Anima | [Ass/booty slider (flat ===> huge ass), AnimaV2](https://civitai.com/models/2524206?modelVersionId=3459715) | `Butt-B18-x2.safetensors` |
+| Ass Grab - Anima | [ass grab, V1](https://civitai.com/models/2906062?modelVersionId=3286492) | `assGrab_v1.safetensors` |
 - **Image Generation:** uses its current source, settings and model list. With **Use the model type's quality tags** on, those replace Image Generation's common prompt prefix and negative prompt for these pictures only.
 
 ## Getting more photos

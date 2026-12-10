@@ -3013,23 +3013,33 @@ export function loraStrength(value) {
 
 /**
  * The LoRAs a picture gets: each added one that fits the model and whose tags the prompt has (every picture,
- * when it has none), at most `max`, in the order added; and the prompt with their trigger words, before the
- * closing sentence. A standing-sex LoRA comes in only when the writer tags standing sex.
+ * when it has none), in the order added; past `max`, your own and the presets that matter most stay (loraRank).
+ * And the prompt with their trigger words, before the closing sentence. A standing-sex LoRA comes in only when
+ * the writer tags standing sex.
  * @param {string} prompt
  * @param {LoraChoice[]} loras
- * @param {{ architecture?: string, max?: number }} [options] architecture: the model's; '' when it isn't known,
- *   and then none is left out for it (Kyrune skips those that don't fit)
+ * @param {{ architecture?: string, max?: number, available?: string[] | null }} [options] architecture: the model's;
+ *   '' when it isn't known, and then none is left out for it (Kyrune skips those that don't fit); available: the
+ *   ids the key has, when its list is loaded: one it doesn't have (another account's upload) is left out
  * @returns {{ prompt: string, loras: { id: string, strength: number }[] }}
  */
-export function chooseLoras(prompt, loras, { architecture = '', max = KYRUNE_MAX_LORAS } = {}) {
+export function chooseLoras(prompt, loras, { architecture = '', max = KYRUNE_MAX_LORAS, available = null } = {}) {
     const tags = splitTags(prompt).map(tag => tag.toLowerCase());
-    const chosen = (Array.isArray(loras) ? loras : []).flatMap((lora) => {
-        if (!lora?.id || (architecture && lora.architecture && lora.architecture !== architecture)) {
+    const have = Array.isArray(available) ? new Set(available.map(String)) : null;
+    let chosen = (Array.isArray(loras) ? loras : []).flatMap((lora) => {
+        if (!lora?.id || (architecture && lora.architecture && lora.architecture !== architecture) || (have && !have.has(String(lora.id)))) {
             return [];
         }
         const strength = loraUse(lora, tags);
         return strength === null ? [] : [{ ...lora, strength }];
-    }).slice(0, Math.max(0, max));
+    });
+    // More than Kyrune takes: the lowest-ranked go, the rest stay in the list's order
+    const room = Math.max(0, max);
+    if (chosen.length > room) {
+        const keep = new Set(chosen.map((lora, index) => ({ index, rank: loraRank(lora) }))
+            .sort((a, b) => a.rank - b.rank || a.index - b.index).slice(0, room).map(item => item.index));
+        chosen = chosen.filter((_, index) => keep.has(index));
+    }
     const kept = splitTags(prompt);
     const extra = [];
     for (const lora of chosen) {
@@ -3064,8 +3074,20 @@ export function loraUse(lora, promptTags) {
     if (!parts.length) {
         return loraStrength(lora?.strength) || null;
     }
-    const part = parts.find(({ tags }) => tags.some(tag => has.has(tag)));
+    // "a + b" asks for both tags (athletic build + ass: only with her bottom in view)
+    const part = parts.find(({ tags }) => tags.some(tag => tag.split('+').map(word => word.trim()).filter(Boolean).every(word => has.has(word))));
     return part?.strength || null;
+}
+
+/**
+ * Where a LoRA stands when a picture calls for more than Kyrune takes: your own LoRAs first, then those with a
+ * built-in use in LORA_PRESETS' order (the ones that changed pictures the most).
+ * @param {LoraChoice} lora
+ * @returns {number}
+ */
+function loraRank(lora) {
+    const label = findLoraPreset(lora?.name, lora?.architecture)?.label;
+    return label ? LORA_PRESETS.findIndex(preset => preset.label === label) : -1;
 }
 
 /**
@@ -3096,43 +3118,63 @@ const SQUISHY_PARTS = [
 ];
 
 /**
- * LoRAs known by their name on Kyrune (an upload's id is its owner's own) and how they're used: when the key has
- * one, it's put in the LoRA list with these, ready to use. Tested on Kyrune (2026-12-10).
+ * LoRAs known by their name on Kyrune (an upload's id is made from its file) and how they're used: when the key
+ * has one, it's put in the LoRA list with these, ready to use. In the order they keep their place when a picture
+ * calls for more than Kyrune takes: each was taken out of the full set in turn on 8 scenes with 2 seeds
+ * (MiaoMiao Harem 1.6, 2026-12-10), and the ones that changed the most come first. Kyrune caps a strength at ±2.
  * @type {{ label: string, match: RegExp, architecture: string, when: string, add: string, strength: number }[]}
  */
 export const LORA_PRESETS = [
     // Her own view down her body (civitai.com/models/427349, its Anima version): its trigger is the whole phrase,
-    // at the strength of the author's examples
+    // at the strength of the author's examples. Without it, her view of riding him had a second woman on him
     { label: 'Female POV', match: /^female[\s_-]*pov\b/i, architecture: 'anima', when: 'female pov', add: 'female pov looking down her breasts', strength: 0.7 },
-    // A slider, perky (below 0) to sagging (civitai.com/models/2533936, its Anima version): breasts with weight,
-    // wherever they show; its trigger is breasts. At 1 it hardly showed on MiaoMiao; 2 is the most (3 drew the same)
-    { label: 'Breast Gravity', match: /breasts?[\s_-]*gravity|gravity[\s_-]*slider|perky[\s_-]*sagging/i, architecture: 'anima',
-        when: 'breasts, nipples, cleavage, topless, nude, completely nude, large breasts, huge breasts, gigantic breasts', add: 'breasts', strength: 2 },
     // Fingers sinking into what they grab (civitai.com/models/894348, vAnima): each part has its own triggers. At 0.8
     // the hair drifted greenish; 0.6 squeezed as well
     { label: 'Squishy', match: /squish/i, architecture: 'anima',
         when: SQUISHY_PARTS.map(([tags]) => tags).join(', '), add: SQUISHY_PARTS.map(([tags, triggers]) => `${tags} = ${triggers}`).join('; '), strength: 0.6 },
-    // Breasts hanging with their weight on all fours or bent over (civitai.com/models/2558725, anima-v4.1); little
-    // style drift (trained by block weight)
-    { label: 'Hanging Breasts', match: /hanging[\s_-]*breasts/i, architecture: 'anima',
-        when: 'hanging breasts, all fours, doggystyle, bent over, top-down bottom-up', add: 'hanging breasts', strength: 0.8 },
-    // Her bottom pressed up and rippling as he thrusts from behind (civitai.com/models/2625147, v0.2.3): ar_v02 is
-    // its trigger for one ripple
-    { label: 'Ass Ripple', match: /(?:ass|butt)[\s_-]*ripple/i, architecture: 'anima',
-        when: 'doggystyle, sex from behind, prone bone, reverse cowgirl position, ass ripple', add: 'ass ripple, ar_v02', strength: 0.8 },
-    // Nipples drawn in detail (civitai.com/models/2385403, AnimaB1-NP52i): its trigger is nipples, wherever they show.
-    // Standing, it also gave her breasts about as much weight as Breast Gravity alone
-    { label: 'Nipple', match: /nipple/i, architecture: 'anima',
-        when: 'nipples, areolae, large areolae, puffy nipples, nipple tweak, breasts out, topless', add: 'nipples', strength: 0.6 },
+    // A hand grabbing her bottom (civitai.com/models/2906062, V1): its trigger is Grab_butt; its author saw glitches
+    // near 1. With Squishy, his view from behind came straight on with both hands on her, not from the side
+    { label: 'Ass Grab', match: /ass[\s_-]*grab|grab[\s_-]*butt/i, architecture: 'anima',
+        when: SQUISHY_PARTS[1][0], add: 'Grab_butt', strength: 0.5 },
+    // Breasts sagging apart with their weight (civitai.com/models/139131, anima-v4.1, by Hanging Breasts' author).
+    // The only one that spread them to the sides when she lies on her back, so it's used lying down. Elsewhere it
+    // stretched them bigger (leaning over him they went round as balloons), and in her own view it drew a man in
+    // front of her or two pairs
+    { label: 'Sagging Breasts', match: /^sagging[\s_-]*breasts/i, architecture: 'anima',
+        when: 'female pov, prone bone, lying on stomach, on stomach = 0; lying on back, on back, lying on side, on side, lying, missionary, mating press, breasts apart',
+        add: 'sagging breasts, breasts apart', strength: 0.8 },
+    // A slider, perky (below 0) to sagging (civitai.com/models/2533936, its Anima version): breasts with weight,
+    // wherever they show; its trigger is breasts. At 1 it hardly showed on MiaoMiao; 2 is the most. Without it,
+    // leaning over him her breasts went round as balloons (one seed of two)
+    { label: 'Breast Gravity', match: /breasts?[\s_-]*gravity|gravity[\s_-]*slider|perky[\s_-]*sagging/i, architecture: 'anima',
+        when: 'breasts, nipples, cleavage, topless, nude, completely nude, large breasts, huge breasts, gigantic breasts', add: 'breasts', strength: 2 },
+    // A slider for pubic hair (civitai.com/models/2521709, its Anima version); no trigger. At 1 a full bush, at -1
+    // none at all; 0.5 drew the same as the tag alone, so trimmed hair is left to the prompt
+    { label: 'Pubic hair slider', match: /^p[\s_-]*hair|pubic[\s_-]*hair/i, architecture: 'anima',
+        when: 'excessive pubic hair, hairy pussy, bushy pubic hair, thick pubic hair = 1; shaved pussy, hairless pussy, no pubic hair = -1', add: '', strength: 0 },
     // A slider for breast size (civitai.com/models/2100839, its Anima version), smaller below 0; no trigger. The
     // breast LoRAs together drew large as huge: -1.2 brought it back to the model's own large (-2 hardly further).
     // Medium a little; small breasts came out small without it
     { label: 'Breast size slider', match: /^b[\s_-]*slider|breasts?[\s_-]*(?:size[\s_-]*)?slider/i, architecture: 'anima',
         when: 'large breasts = -1.2; medium breasts = -0.7', add: '', strength: 0 },
-    // A slider for pubic hair (civitai.com/models/2521709, its Anima version); no trigger. At 1 a full bush, at -1
-    // none at all; 0.5 drew the same as the tag alone, so trimmed hair is left to the prompt
-    { label: 'Pubic hair slider', match: /^p[\s_-]*hair|pubic[\s_-]*hair/i, architecture: 'anima',
-        when: 'excessive pubic hair, hairy pussy, bushy pubic hair, thick pubic hair = 1; shaved pussy, hairless pussy, no pubic hair = -1', add: '', strength: 0 },
+    // A slider for the size of her bottom (civitai.com/models/2524206, AnimaV2), flatter below 0; no trigger. The
+    // LoRAs together made a slim woman's bottom huge in prone bone: -1 brought it back; from behind or bent over it
+    // changed little. Only with her bottom in view (tag + ass)
+    { label: 'Butt slider', match: /(?:butt|ass|booty)[\s_-]*slider/i, architecture: 'anima',
+        when: 'flat ass + ass, small ass + ass = -2; athletic build + ass, slim + ass, toned + ass, petite + ass, skinny + ass = -1; large ass + ass, huge ass + ass = 1',
+        add: '', strength: 0 },
+    // Breasts hanging with their weight on all fours or bent over (civitai.com/models/2558725, anima-v4.1); little
+    // style drift (trained by block weight). Without it, leaning over him they went round (one seed of two)
+    { label: 'Hanging Breasts', match: /hanging[\s_-]*breasts/i, architecture: 'anima',
+        when: 'hanging breasts, all fours, doggystyle, bent over, top-down bottom-up', add: 'hanging breasts', strength: 0.8 },
+    // Nipples drawn in detail (civitai.com/models/2385403, AnimaB1-NP52i): its trigger is nipples, wherever they
+    // show. A little more defined; standing, it gave her breasts about as much weight as Breast Gravity alone
+    { label: 'Nipple', match: /nipple/i, architecture: 'anima',
+        when: 'nipples, areolae, large areolae, puffy nipples, nipple tweak, breasts out, topless', add: 'nipples', strength: 0.6 },
+    // Her bottom pressed up and rippling as he thrusts from behind (civitai.com/models/2625147, v0.2.3): ar_v02 is
+    // its trigger for one ripple. No ripple showed in a still picture, so it goes first when there's no room
+    { label: 'Ass Ripple', match: /(?:ass|butt)[\s_-]*ripple/i, architecture: 'anima',
+        when: 'doggystyle, sex from behind, prone bone, reverse cowgirl position, ass ripple', add: 'ass ripple, ar_v02', strength: 0.8 },
 ];
 
 /**
@@ -3144,6 +3186,45 @@ export const LORA_PRESETS = [
 export function findLoraPreset(name, architecture = '') {
     const found = LORA_PRESETS.find(preset => preset.match.test(String(name ?? '').trim()) && (!architecture || preset.architecture === architecture));
     return found ? { label: found.label, when: found.when, add: found.add, strength: found.strength } : null;
+}
+
+/**
+ * The LoRA list on another key (a new Kyrune account): an entry whose id the key doesn't have is pointed at the
+ * key's LoRA of the same name, else the one with the same built-in use, keeping its own strength, tags and
+ * triggers. An upload's id comes from its file, so the same file keeps its id on any account; this is for
+ * another version or file of it.
+ * @param {{ id: string, name: string, architecture?: string }[] | null | undefined} available Kyrune's list for the key
+ * @param {LoraChoice[] | null | undefined} added The LoRA list
+ * @returns {{ loras: LoraChoice[], relinked: string[] }} relinked: the names now used
+ */
+export function relinkLoras(available, added) {
+    const list = Array.isArray(available) ? available.filter(lora => lora?.id) : [];
+    const loras = Array.isArray(added) ? added : [];
+    const ids = new Set(list.map(lora => String(lora.id)));
+    if (!list.length || loras.every(lora => !lora?.id || ids.has(String(lora.id)))) {
+        return { loras, relinked: [] };
+    }
+    const taken = new Set(loras.map(lora => String(lora?.id ?? '')).filter(id => ids.has(id)));
+    const fits = (lora, item) => !taken.has(String(item.id)) && (!lora.architecture || !item.architecture || item.architecture === lora.architecture);
+    const nameOf = value => String(value ?? '').trim().toLowerCase();
+    const relinked = [];
+    return {
+        loras: loras.map((lora) => {
+            if (!lora?.id || ids.has(String(lora.id))) {
+                return lora;
+            }
+            const label = findLoraPreset(lora.name, lora.architecture)?.label;
+            const match = list.find(item => fits(lora, item) && nameOf(lora.name) && nameOf(item.name) === nameOf(lora.name))
+                ?? (label ? list.find(item => fits(lora, item) && findLoraPreset(item.name, item.architecture)?.label === label) : undefined);
+            if (!match) {
+                return lora;
+            }
+            taken.add(String(match.id));
+            relinked.push(match.name);
+            return { ...lora, id: String(match.id), name: match.name };
+        }),
+        relinked,
+    };
 }
 
 /**

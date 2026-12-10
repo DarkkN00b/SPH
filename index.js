@@ -69,6 +69,7 @@ import {
     chooseLoras,
     findLoraPreset,
     presetLoras,
+    relinkLoras,
     kyruneSampling,
     findSamplingPreset,
     mergeSampling,
@@ -1673,12 +1674,20 @@ async function loadKyruneLoras(force = false) {
  */
 function addPresetLoras() {
     const settings = getSettings();
+    // Another account's uploads: each points at this key's LoRA of the same name or use, its fields kept
+    const { loras: linked, relinked } = relinkLoras(kyruneLoras, settings.loras);
+    if (relinked.length) {
+        settings.loras = linked;
+        console.debug(LOG_PREFIX, 'LoRAs linked to this key\'s', relinked);
+    }
     const found = presetLoras(kyruneLoras, settings.loras, settings.lorasRemoved);
-    if (!found.length) {
+    if (!found.length && !relinked.length) {
         return;
     }
     settings.loras.push(...found);
-    console.debug(LOG_PREFIX, 'LoRAs added with their built-in use', found.map(lora => lora.name));
+    if (found.length) {
+        console.debug(LOG_PREFIX, 'LoRAs added with their built-in use', found.map(lora => lora.name));
+    }
     getContext().saveSettingsDebounced();
     if ($('#pp_lora_list').length) {
         renderLoraBlock();
@@ -1913,7 +1922,11 @@ async function requestPicture(marker, message, options = {}) {
         const { width, height } = size ?? { width: Number(sd?.width) || settings.size.short, height: Number(sd?.height) || settings.size.long };
         // The LoRAs for this model and what the prompt shows, with their trigger words
         if (settings.loras.length) {
-            ({ prompt: sent, loras } = chooseLoras(prompt, settings.loras, { architecture: getModelArchitecture(model), max: kyruneMaxLoras || KYRUNE_MAX_LORAS }));
+            ({ prompt: sent, loras } = chooseLoras(prompt, settings.loras, {
+                architecture: getModelArchitecture(model), max: kyruneMaxLoras || KYRUNE_MAX_LORAS,
+                // One the key doesn't have (another account's) is left out, not sent
+                available: kyruneLoras && kyruneLorasKey === settings.kyruneKey.trim() ? kyruneLoras.map(lora => lora.id) : null,
+            }));
             if (loras.length) {
                 console.debug(LOG_PREFIX, 'LoRAs', loras);
             }
