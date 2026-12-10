@@ -160,12 +160,13 @@ export function mentionsName(text, name) {
  * A part of someone that puts them in the picture when a text names it as theirs: a hand or arm (Daniel's
  * hand), their face (Daniel's smile), or the rest of their body (Daniel's neck)
  */
-const OWN_BODY = /^\s+(?:[\p{L}-]+\s+){0,2}?(?:(hands?|fingers?|arms?|grip|palms?|wrists?|fists?|knuckles)|(face|smile|grin|mouth|lips|beard|eyes|gaze|head|hair)|(?:neck|chest|shoulders?|back|lap|body|form|silhouette|shadow|hips?|thighs?|legs?|cock|dick|penis|knees?|skin|torso|abs|waist))(?![\p{L}\p{N}])/iu;
+const OWN_BODY = /^\s+(?:[\p{L}-]+\s+){0,2}?(?:(hands?|fingers?|arms?|grip|palms?|wrists?|fists?|knuckles|view|pov|POV|perspective|point of view)|(face|smile|grin|mouth|lips|beard|eyes|gaze|head|hair|cheeks?|jaw|chin|forehead|ears?|nose|temple)|(?:neck|chest|shoulders?|back|lap|body|form|silhouette|shadow|hips?|thighs?|legs?|cock|dick|penis|knees?|skin|torso|abs|waist))(?![\p{L}\p{N}])/iu;
 
 /**
  * How a text names someone: as themself (Daniel kisses her, Daniel's smile), by a part of their body below
- * the face (Daniel's neck), by their hand or arm only (Daniel's big hand), or only as the owner of something
- * that isn't them (John's imagination, Daniel's shirt). The plainest way counts.
+ * the face (Daniel's neck), by their hand or arm only (Daniel's big hand; Daniel's view, whose hands hold the
+ * camera), or only as the owner of something that isn't them (John's imagination, Daniel's shirt). The
+ * plainest way counts.
  * @param {string} text
  * @param {string[]} names The person's names (see getNameVariants)
  * @returns {'' | 'self' | 'body' | 'hand' | 'owner'} '' when it doesn't name them at all
@@ -279,6 +280,15 @@ export const SAFETY_NEGATIVE = 'child, loli, shota, aged down';
  */
 function splitTags(text) {
     return String(text ?? '').split(',').map(tag => tag.trim()).filter(Boolean);
+}
+
+/**
+ * Whether a piece of a prompt is (part of) its closing sentence, not a tag: long, capitalised or ending in a full stop.
+ * @param {string} tag
+ * @returns {boolean}
+ */
+function isSentence(tag) {
+    return tag.split(/\s+/).length > 6 || /\.\s*$/.test(tag) || (/^\p{Lu}[\p{Ll}\s]/u.test(tag) && /\s/.test(tag));
 }
 
 /**
@@ -410,17 +420,23 @@ export function ratePicture(prompt, { style, rating = '' }) {
     const own = tags.filter(tag => RATING_TAG.test(tag)).map(readRating);
     const view = tags.filter(tag => !RATING_TAG.test(tag));
     const rest = view.join(', ');
+    // Men only: a bare chest is no more than general
+    const counts = view.filter(tag => COUNT_TAG.test(tag)).join(' ');
+    const menOnly = /\d+\s*boys?\b/i.test(counts) && !/\d+\s*girls?\b/i.test(counts);
+    const rated = menOnly ? view.filter(tag => !/\b(?:topless|shirtless|nipples?|areolae?|bare chest|pectorals|no shirt)\b/i.test(tag)).join(', ') : rest;
     // Nudity framed so the genitals are out of view (close-up, upper body, from behind) is no more than
     // questionable, or what the writer rated it when it says less: cropped to nothing explicit is sensitive
     const writer = readRating(rating);
     const hidden = view.some(tag => OUT_OF_VIEW.lower.test(tag)) && !view.some(tag => BRINGS_INTO_VIEW.lower.test(tag));
     const nudeLevel = hidden ? (writer < 0 ? 2 : Math.min(Math.max(writer, 1), 2)) : 3;
-    const level = Math.max(writer, rateTags(rest, nudeLevel), ...own);
+    const level = Math.max(writer, rateTags(rated, nudeLevel), ...own);
     const name = RATINGS[level];
     const nude = view.some(tag => NUDE_SIGN.test(tag));
     // What the framing keeps out stays out
     const keepOut = !nude || !hidden ? [] : level < 2 ? ['nipples', 'pussy', 'penis'] : level < 3 ? ['pussy', 'penis'] : [];
-    const negative = [preset.ratingNegatives?.[name] ?? '', ...keepOut].filter(Boolean).join(', ');
+    // Anime models learned censor bars and scribbles from censored pictures: they paint them on bare skin
+    const uncensored = nude || level >= 2 ? ['censored', 'bar censor', 'mosaic censoring', 'scribble censor'] : [];
+    const negative = [preset.ratingNegatives?.[name] ?? '', ...keepOut, ...uncensored].filter(Boolean).join(', ');
     return { prompt: rest, rating: name, tags: preset.ratings[name] ?? '', negative };
 }
 
@@ -523,6 +539,66 @@ export function takeCameraLine(reply) {
 }
 
 /**
+ * Takes the "Place: …" line out of the prompt writer's reply: where the picture is, as tags.
+ * @param {string} reply
+ * @returns {{ text: string, place: string }} place: '' when there's none
+ */
+export function takePlaceLine(reply) {
+    let place = '';
+    let found = false;
+    const rest = [];
+    for (const line of String(reply ?? '').split('\n')) {
+        const match = !found && line.replace(/[*_]{1,3}/g, '').trim().match(/^(?:place|setting|location|background)\s*:\s*(.*)$/i);
+        if (match) {
+            found = true;
+            place = splitTags(match[1].replace(/\.\s*$/, '')).filter(tag => tag.split(/\s+/).length <= 6).slice(0, 12).join(', ');
+            continue;
+        }
+        rest.push(line);
+    }
+    return { text: rest.join('\n'), place };
+}
+
+/**
+ * The place tags of the latest picture at or before a message, as saved with it, so the next picture there
+ * starts from the same place.
+ * @param {{ extra?: any }[]} chat
+ * @param {number} messageId
+ * @param {{ excludeKey?: string }} [options] excludeKey: the picture being made again, in messageId
+ * @returns {string} '' when no picture before has one
+ */
+export function findLatestPlace(chat, messageId, { excludeKey = '' } = {}) {
+    for (let i = Math.min(Number(messageId), chat.length - 1); i >= 0; i--) {
+        const photos = chat[i]?.extra?.phone_photos;
+        if (!photos || typeof photos !== 'object') {
+            continue;
+        }
+        const latest = Object.entries(photos)
+            .filter(([key, photo]) => !(i === messageId && key === excludeKey) && typeof photo?.place === 'string' && photo.place.trim())
+            .sort(([, a], [, b]) => (b.created ?? 0) - (a.created ?? 0))[0];
+        if (latest) {
+            return latest[1].place.trim();
+        }
+    }
+    return '';
+}
+
+/**
+ * Puts the place tags into a tag prompt, before its closing sentence, leaving out any it has already.
+ * @param {string} prompt
+ * @param {string} place
+ * @returns {string}
+ */
+export function addPlace(prompt, place) {
+    const tags = splitTags(prompt);
+    const seen = new Set(tags.map(tag => tag.toLowerCase()));
+    const missing = splitTags(place).filter(tag => !seen.has(tag.toLowerCase()));
+    const sentence = tags.findIndex(isSentence);
+    tags.splice(sentence < 0 ? tags.length : sentence, 0, ...missing);
+    return tags.join(', ');
+}
+
+/**
  * How the camera is held, from the words after the holder's name
  * mirror: a mirror selfie, the phone in the picture; propped: set down or on a timer, no one holds it;
  * selfie: at arm's length, the phone being the camera
@@ -530,31 +606,40 @@ export function takeCameraLine(reply) {
 const CAMERA_HOW = [
     ['mirror', /\bmirror\b/i],
     ['propped', /\b(?:propped|prop(?:s|ping)?|(?:self-)?timer|tripod|set (?:up|down)|(?:on a|phone) stand)\b/i],
+    ['pov', /\b(?:pov|point of view|first[- ]person|own (?:view|eyes|perspective)|(?:his|her|their) (?:view|eyes|perspective)|through (?:his|her|their|my) (?:own )?eyes|looking down at (?:her|him|them)sel(?:f|ves))\b/i],
     ['selfie', /\b(?:arm'?s'? length|selfie|one[- ]handed|outstretched|held out|holds? (?:it|the phone) out|front camera|own hand)\b/i],
 ];
+
+/** A description of someone's own view: "her own view", "through his eyes", "a POV" */
+const POV_DESCRIPTION = /\b(?:pov|point of view|first[- ]person|own (?:view|eyes|perspective)|through (?:her|his|their|my) (?:own )?eyes|(?:from|in|through) (?:her|his|their) (?:view|perspective))\b/i;
+/** …or someone's by name: "Daniel's view", "from Daniel's POV" */
+const NAMED_POV = /\b(\p{Lu}[\p{L}-]*)['’]s (?:view|POV|pov|perspective|point of view)\b/u;
 
 /** Words for the photographer themself, in place of their name */
 const SELF_WORDS = /^(?:(?:her|him|them|my|your)sel(?:f|ves)|themself|self|me|i)$/i;
 
 /**
- * @typedef {'' | 'selfie' | 'mirror' | 'propped' | 'other'} CameraMode
+ * @typedef {'' | 'selfie' | 'mirror' | 'propped' | 'pov' | 'other'} CameraMode
  *   selfie: held at arm's length by someone in it; mirror: a mirror selfie; propped: set down or on a timer;
+ *   pov: through the eyes of whoever holds it, their hands or body in view but not their face;
  *   other: held by someone who isn't in it, but for a hand; '': nothing to go by
  */
 
 /**
  * Who holds the camera and how, from the writer's Camera line ("Elena, arm's length", "Elena, mirror",
- * "Elena, propped up", "Daniel"), or from the kind of picture when there's none. Only a name is someone
- * who isn't in it, unless it's the sender's own selfie, or a photo their outfit line puts them in.
+ * "Elena, propped up", "Daniel, pov", "Daniel"), or from the kind of picture when there's none. A description
+ * of someone's own view ("her own view", "Daniel's view") makes it theirs, through their eyes. Only a name
+ * is someone who isn't in it, unless it's the sender's own selfie, or a photo their outfit line puts them in.
  * @param {string} camera The Camera line; '' when there's none
  * @param {{ kind: string, description?: string, prompt?: string, photographer?: string,
  *   people?: { name: string, framing?: Framing }[] }} options people: those in the picture with an outfit
  *   line, and how much of them it shows
- * @returns {{ mode: CameraMode, holder: string }} holder: the name of the one in `people` who holds it, else ''
+ * @returns {{ mode: CameraMode, holder: string, self: boolean }} holder: the name of the one in `people` who holds
+ *   it, else ''; self: whether the sender holds it
  */
 export function readCamera(camera, { kind, description = '', prompt = '', photographer = '', people = [] }) {
     if (kind !== 'photo' && kind !== 'selfie') {
-        return { mode: '', holder: '' };
+        return { mode: '', holder: '', self: false };
     }
     const line = String(camera ?? '').trim();
     const comma = line.search(/[,(;:]|\s[—–-]\s/);
@@ -562,51 +647,96 @@ export function readCamera(camera, { kind, description = '', prompt = '', photog
     const how = comma < 0 ? '' : line.slice(comma);
     const named = (name) => getNameVariants(name).some(variant => mentionsName(who, variant));
     const self = !!who && (SELF_WORDS.test(who) || (!!photographer && named(photographer)));
-    const person = people.find(item => named(item.name)) ?? (self ? people.find(item => getNameVariants(item.name).some(variant => getNameVariants(photographer).includes(variant))) : null);
+    const sender = () => people.find(item => getNameVariants(item.name).some(variant => getNameVariants(photographer).includes(variant)));
+    const person = people.find(item => named(item.name)) ?? (self ? sender() : null);
     const holder = person?.name ?? '';
     const said = CAMERA_HOW.find(([, words]) => words.test(how) || (!how && words.test(who.replace(/^\S+\s*/, ''))));
+    if (said?.[0] === 'mirror' || said?.[0] === 'propped') {
+        return { mode: /** @type {CameraMode} */ (said[0]), holder, self: self || !who };
+    }
+    // Someone's own view, by the description: theirs, whatever the line says
+    const povName = String(description).match(NAMED_POV)?.[1] ?? '';
+    if (povName || POV_DESCRIPTION.test(description) || said?.[0] === 'pov') {
+        const own = povName ? people.find(item => getNameVariants(item.name).some(variant => mentionsName(povName, variant))) : null;
+        // Whether it's the sender's own eyes: a woman's pov is female pov
+        const senderPov = povName ? getNameVariants(photographer).some(variant => mentionsName(povName, variant)) : self || !who;
+        return { mode: 'pov', holder: own?.name ?? (holder || (!who && !povName ? sender()?.name ?? '' : '')), self: senderPov };
+    }
     if (said) {
-        return { mode: /** @type {CameraMode} */ (said[0]), holder };
+        return { mode: /** @type {CameraMode} */ (said[0]), holder, self: self || !who };
     }
     const looksLike = /\bmirror\b/i.test(`${description} ${prompt}`) ? 'mirror' : 'selfie';
     if (!who) {
         // No line: a selfie is the sender's own, a photo someone else's, unless the description says otherwise
         if (kind === 'selfie' || /\b(?:selfie|arm'?s length)\b/i.test(description)) {
-            return { mode: looksLike, holder: '' };
+            return { mode: looksLike, holder: '', self: true };
         }
-        return { mode: /\bmirror\b/i.test(description) ? 'mirror' : 'other', holder: '' };
+        return { mode: /\bmirror\b/i.test(description) ? 'mirror' : 'other', holder: '', self: false };
     }
     // Only a name: someone else took it; the sender, in a selfie or a photo they're in, took it of themself
     const inPicture = !!person && (person.framing === '' || person.framing === 'body' || person.framing === undefined);
     if (self && (kind === 'selfie' || inPicture)) {
-        return { mode: looksLike, holder };
+        return { mode: looksLike, holder, self };
     }
-    return { mode: 'other', holder };
+    return { mode: 'other', holder, self };
 }
 
 /** Tags that make it a first-person view: a man's eyes, not a phone's */
 const POV_TAG = /^(?:(?:fe)?male )?pov(?: hands)?$/i;
+
+/**
+ * How much of whoever holds the camera a picture through their eyes, or someone else's photo, can show:
+ * what they'd see of themself in sex (his penis, her hand on it) or in the sender's own view of themself,
+ * else only their hands.
+ * @param {CameraMode} mode
+ * @param {string} prompt The writer's tags
+ * @param {boolean} sender Whether they sent the photo
+ * @returns {Framing} '' for a camera nobody holds out of view
+ */
+export function holderFraming(mode, prompt, sender) {
+    if (mode !== 'pov' && mode !== 'other') {
+        return '';
+    }
+    return splitTags(prompt).some(tag => BARING_ACT.test(tag)) || (mode === 'pov' && sender) ? 'pov' : 'hand';
+}
 /** A short tag that brings a phone into it (one arm out of frame holding phone); a longer one is a sentence */
 const PHONE_WORD = /\b(?:phone|cellphone|smartphone|cell phone|iphone)\b/i;
 
 /**
  * Makes the prompt match how the camera is held: in an arm's-length selfie the phone is the camera, so none
- * shows and it isn't anyone's eyes; propped up, no one holds it; held by someone not in it, it's no selfie.
+ * shows and it isn't anyone's eyes; through someone's own eyes it's their pov (female pov for a woman, pov
+ * hands when their hands show), never a selfie; propped up, no one holds it; held by someone not in it, it's
+ * no selfie.
  * @param {string} prompt
  * @param {CameraMode} mode
+ * @param {{ female?: boolean, hands?: boolean, own?: boolean }} [holder] For a pov: whether whoever holds it is a
+ *   woman, whether only their hands show, and whether it's the sender's view of themself
  * @returns {{ prompt: string, negative: string[] }}
  */
-export function fixCamera(prompt, mode) {
+export function fixCamera(prompt, mode, { female = false, hands = false, own = false } = {}) {
     const tags = splitTags(prompt);
     const shortPhone = tag => PHONE_WORD.test(tag) && tag.split(/\s+/).length <= 7;
+    /** Puts tags in, before the closing sentence if there's one */
+    const ensure = (kept, wanted) => {
+        const missing = wanted.filter(tag => !kept.some(own => own.toLowerCase() === tag));
+        const sentence = kept.findIndex(isSentence);
+        kept.splice(sentence < 0 ? kept.length : sentence, 0, ...missing);
+        return kept;
+    };
     if (mode === 'selfie') {
         const kept = dropTags(tags, tag => shortPhone(tag) || POV_TAG.test(tag));
-        if (!kept.some(tag => /\bselfie\b/i.test(tag))) {
-            // Before the closing sentence, if there's one
-            const sentence = kept.findIndex(tag => tag.split(/\s+/).length > 6);
-            kept.splice(sentence < 0 ? kept.length : sentence, 0, 'selfie');
-        }
-        return { prompt: kept.join(', '), negative: ['holding phone', 'cellphone', 'smartphone'] };
+        return { prompt: (kept.some(tag => /\bselfie\b/i.test(tag)) ? kept : ensure(kept, ['selfie'])).join(', '), negative: ['holding phone', 'cellphone', 'smartphone'] };
+    }
+    if (mode === 'pov') {
+        // Through her own eyes, looking at herself, she can't look at the viewer: that would draw her face
+        const kept = dropTags(tags, tag => shortPhone(tag) || SELFIE_TAG.test(tag) || /^mirror selfie$/i.test(tag) || (!female && /^female pov$/i.test(tag))
+            || (own && /^(?:looking at viewer|eye contact|looking at camera)$/i.test(tag)));
+        // A man's pov of someone else: his face isn't in it
+        const hisEyes = !female && !own && kept.some(tag => /^(?:1girl|\d+girls)\b/i.test(tag));
+        return {
+            prompt: ensure(kept, ['pov', ...(female ? ['female pov'] : []), ...(hands ? ['pov hands'] : [])]).join(', '),
+            negative: ['selfie', 'holding phone', ...(own ? ['looking at viewer'] : []), ...(hisEyes ? ['male face'] : [])],
+        };
     }
     if (mode === 'mirror') {
         return { prompt: dropTags(tags, tag => POV_TAG.test(tag)).join(', '), negative: [] };
@@ -615,7 +745,8 @@ export function fixCamera(prompt, mode) {
         return { prompt: dropTags(tags, tag => shortPhone(tag) || POV_TAG.test(tag) || SELFIE_TAG.test(tag) || /^mirror selfie$/i.test(tag)).join(', '), negative: ['holding phone', 'selfie'] };
     }
     if (mode === 'other') {
-        return { prompt: dropTags(tags, tag => SELFIE_TAG.test(tag) || /^mirror selfie$/i.test(tag)).join(', '), negative: [] };
+        // Whoever took it isn't in it: no selfie, and none of their own hands or body
+        return { prompt: dropTags(tags, tag => SELFIE_TAG.test(tag) || /^mirror selfie$/i.test(tag) || /^(?:female pov|pov hands)$/i.test(tag)).join(', '), negative: [] };
     }
     return { prompt, negative: [] };
 }
@@ -1088,7 +1219,7 @@ export function fillFromLooks(base, undressed, looks, style) {
     const bare = splitTags(undressed).length ? undressed : splitTags(looks.undressed).filter(tag => undressedPart(tag)).join(', ');
     if (chest) {
         // Before a closing sentence, if the base prompt has one
-        const sentence = tags.findIndex(tag => tag.split(/\s+/).length > 6);
+        const sentence = tags.findIndex(isSentence);
         tags.splice(sentence < 0 ? tags.length : sentence, 0, chest);
     }
     return { base: chest ? tags.join(', ') : base, undressed: bare };
@@ -1188,6 +1319,51 @@ export function getLookGuards(prompt) {
     for (const [look, avoid] of LOOK_GUARDS) {
         if (has(look)) {
             avoid.forEach(add);
+        }
+    }
+    return guards;
+}
+
+/**
+ * Negative tags that keep a picture to the people its count tags give: no second man in the background, no
+ * man at all in a picture of women with nothing of a man in it, no second panel; and a man's dark skin off a
+ * woman who hasn't any, and the other way round.
+ * @param {string} prompt
+ * @returns {string[]}
+ */
+export function getPeopleGuards(prompt) {
+    const text = String(prompt ?? '').toLowerCase();
+    const has = tag => new RegExp(`(^|[^a-z])${tag}([^a-z]|$)`).test(text);
+    const guards = [];
+    const add = (tag) => {
+        if (!has(tag) && !guards.includes(tag)) {
+            guards.push(tag);
+        }
+    };
+    // As many people as the count tags say: one man means no second one
+    const counts = splitTags(prompt).filter(tag => COUNT_TAG.test(tag)).join(' ');
+    const count = word => [...counts.matchAll(new RegExp(`(\\d+)\\+?\\s*${word}s?\\b`, 'gi'))].reduce((n, match) => n + Number(match[1]), 0);
+    const girls = count('girl');
+    const boys = count('boy');
+    if (boys === 1) {
+        add('multiple boys');
+    }
+    if (girls === 1) {
+        add('multiple girls');
+    }
+    if (girls + boys > 0) {
+        add('multiple views');
+    }
+    // Women only, and nothing of a man in it: no man in the background either
+    if (girls > 0 && boys === 0 && !/\b(?:male|man|men|boy|penis|cock|hetero|pov hands)\b/.test(text)) {
+        add('1boy');
+    }
+    for (const [own, other] of [['male', 'female'], ['female', 'male']]) {
+        if ((has(`dark-skinned ${own}`) || new RegExp(`(?:tanned|dark-skinned) ${own} hand`).test(text)) && !has(`dark-skinned ${other}`) && count(other === 'female' ? 'girl' : 'boy') > 0) {
+            add(`dark-skinned ${other}`);
+            if (other === 'female') {
+                add('tanlines');
+            }
         }
     }
     return guards;
@@ -1327,7 +1503,7 @@ const SHOWS_PART = {
  * shot leaves the genitals out of frame. Whole tags only, so "looking back" or "arched back" don't count.
  */
 const OUT_OF_VIEW = {
-    lower: /^(?:from behind|facing away|back view|rear view|back focus|back|upper body|portrait|close-up|face focus|breast focus|head out of frame)$/i,
+    lower: /^(?:from behind|facing away|back view|rear view|back focus|back|upper body|portrait|close-up|face focus|breast focus|head out of frame|under (?:the )?(?:covers|blankets?|sheets?)|covered by (?:a |the )?(?:sheet|blanket|towel)|naked (?:sheet|towel)|towel|sheet|blanket|covering crotch|censored by steam)$/i,
     upper: /^(?:from behind|facing away|back view|rear view|back focus|back|lower body|ass focus|feet focus|foot focus|legs focus|crotch focus)$/i,
 };
 
@@ -1424,8 +1600,9 @@ function showUndressedLooks(undressed, shown, view = [], allow = null) {
  * @typedef {{ looks: string, undressed?: string, outfit?: string, framing?: Framing }} PictureBase
  *   looks: the base prompt; undressed: what only shows undressed; outfit: what they wear in this picture;
  *   framing: how much of them the picture shows (see readFraming)
- * @typedef {'' | 'body' | 'hand' | 'out'} Framing '': all of them; body: their face is out of frame;
- *   hand: only their hand or arm; out: they aren't in it
+ * @typedef {'' | 'body' | 'pov' | 'hand' | 'out'} Framing '': all of them; body: their face is out of frame;
+ *   pov: it's through their eyes, so only what they'd see of themself shows (their skin, a woman's chest, and
+ *   what shows undressed); hand: only their hand or arm; out: they aren't in it
  */
 
 /** What the writer puts on someone's outfit line for how much of them the picture shows */
@@ -1441,7 +1618,9 @@ const FRAMING_TAGS = {
  * @returns {{ framing: Framing, outfit: string }} outfit: '' when they aren't in it or only their hand is
  */
 export function readFraming(outfit) {
-    const tags = splitTags(String(outfit ?? '').replace(/\.\s*$/, ''));
+    // A tag the writer was unsure of ("not in picture? — no") is no tag, nor is one about what isn't in it ("hair not in picture")
+    const tags = splitTags(String(outfit ?? '').replace(/\.\s*$/, '')).filter(tag => !tag.includes('?'))
+        .filter(tag => FRAMING_TAGS.out.test(tag) || !/\bnot in (?:the )?(?:picture|photo|frame|shot)\b/i.test(tag));
     if (tags.some(tag => FRAMING_TAGS.out.test(tag))) {
         return { framing: 'out', outfit: '' };
     }
@@ -1459,7 +1638,7 @@ export function readFraming(outfit) {
  */
 export function leastFraming(...framings) {
     /** @type {Framing[]} */
-    const order = ['', 'body', 'hand', 'out'];
+    const order = ['', 'body', 'pov', 'hand', 'out'];
     return order[Math.max(0, ...framings.map(framing => order.indexOf(framing ?? '')))];
 }
 
@@ -1469,6 +1648,70 @@ const FACE_LOOK = /\b(?:eyes|eyebrows?|eyelashes|beard|stubble|mustache|moustach
 const HAND_LOOK = /\b(?:skin|tan|tanned|dark-skinned|pale|hairy arms?|tattooed (?:arms?|forearms?|hands?))\b/i;
 /** A man whose face the writer left out of the picture ("head out of frame" could be anyone's) */
 const FACELESS_MAN = /^faceless male$/i;
+/** Tan or dark skin: a tag model puts it on everyone in the picture unless it says whose */
+const TAN_SKIN = /^(?:(?:(?:warm|light|deep|golden|olive|sun-?kissed|bronzed?)\s+)?(?:tanned|tan|dark|brown)\s+skin|tan|tanned|dark-skinned(?: male| female)?)$/i;
+/** Face looks of a man: the writer's own are dropped when no man's face is in the picture */
+const MALE_FACE = /^(?:(?:short |full |thick |dark |light )?beard|stubble|mustache|moustache|goatee|sideburns|facial hair)$/i;
+/** A man's body hair: a tag model puts it on the woman too, unless it says it's his */
+const MALE_BODY_HAIR = /^(?:hairy (?:chest|body|torso)|(?:dark |thick )?(?:chest|body) hair|dark body hair)$/i;
+/** Small marks on someone's body, which a tag model puts on whoever is most in view */
+const SMALL_MARK = /\b(?:moles?|scars?|birthmarks?|beauty marks?)\b/i;
+/** What shows a man's face in a picture that shouldn't: a mirror behind them */
+const MIRROR_TAG = /^(?:(?:bathroom |fogged |steamy |steam-fogged )?mirror|reflection|mirror reflection)$/i;
+
+/**
+ * The people-count tags for people of these genders: 1girl, 1boy; 2girls.
+ * @param {('female' | 'male' | '')[]} genders
+ * @returns {string[]}
+ */
+function peopleCount(genders) {
+    const girls = genders.filter(gender => gender === 'female').length;
+    const boys = genders.filter(gender => gender === 'male').length;
+    return [girls ? `${girls}girl${girls > 1 ? 's' : ''}` : '', boys ? `${boys}boy${boys > 1 ? 's' : ''}` : ''].filter(Boolean);
+}
+
+/**
+ * The tag for someone's hand when only their hand is in the picture: whose it is and its skin, so the skin
+ * stays on the hand (a bare "tanned skin" tans everyone).
+ * @param {string} looks Their base prompt
+ * @returns {string} tanned male hand, pale female hand, male hand…
+ */
+function handTag(looks) {
+    const tags = splitTags(looks);
+    const skin = tags.some(tag => /\bdark-skinned\b|\bdark skin\b|\bbrown skin\b/i.test(tag)) ? 'dark-skinned '
+        : tags.some(tag => /\btan(?:ned)?\b/i.test(tag)) ? 'tanned '
+            : tags.some(tag => /\b(?:pale|fair)\b/i.test(tag) && HAND_LOOK.test(tag)) ? 'pale ' : '';
+    const gender = guessGender(tags.join(', '));
+    return `${skin}${gender ? `${gender} ` : ''}hand`;
+}
+
+/**
+ * What a closing sentence says about whoever takes the photo, who isn't in it: "at the bearded man photographing
+ * her from the bed", "as Daniel takes the photo". A tag model draws them, camera and all.
+ */
+const CAMERA_TALK = /,?\s*(?:(?:as|while|when)\s+[\p{L}'’ -]{1,40}?\s+(?:takes?|taking|snaps?|snapping|shoots?|shooting)\s+(?:the|this|a|his|her|their)\s+(?:photo|picture|shot|pic)\b[^,.]*|(?:at|to|toward|towards|for)\s+(?:the|a|an)\s+(?:[\p{L}-]+\s+){0,3}?(?:man|woman|guy|boyfriend|girlfriend|photographer|person)\s+(?:photographing|filming|taking|snapping|shooting)\b[^,.]*|\s+(?:from\s+)?behind the camera\b)/giu;
+
+/**
+ * A prompt whose closing sentence doesn't tell of whoever takes the photo (see CAMERA_TALK).
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function withoutCameraTalk(prompt) {
+    return splitTags(prompt).map(tag => (tag.split(/\s+/).length > 6 ? tag.replace(CAMERA_TALK, '').trim() : tag)).filter(tag => !/^[\s.,;:]*$/.test(tag)).join(', ');
+}
+
+/**
+ * A closing sentence without the hair and beard of a man whose face is out of frame (a dark-haired bearded
+ * man → a man), which would draw his face anyway.
+ * @param {string} tag
+ * @returns {string}
+ */
+function withoutMaleFace(tag) {
+    if (tag.split(/\s+/).length <= 6) {
+        return tag;
+    }
+    return tag.replace(/\b(?:(?:[a-z]+-haired|bearded|stubbled|clean-shaven|dark-bearded|blond|brown-haired),?\s+)+(?=(?:man|men|male|guy)\b)/gi, '');
+}
 /** Sex acts in the writer's tags, which bare whoever is in them whatever their outfit line says */
 const BARING_ACT = /\b(?:sex|vaginal|anal|fellatio|handjob|paizuri|cunnilingus|fingering|masturbation|penis|pussy|vulva|vagina)\b/i;
 
@@ -1497,10 +1740,29 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
     const faceless = tags.some(tag => FACELESS_MAN.test(tag));
     /** Tags that say whose face is out of frame */
     const facesOut = new Set();
-    const baseTags = given.flatMap((base) => {
-        const framing = base.framing || (faceless && guessGender(base.looks) === 'male' ? 'body' : '');
+    // With a man and a woman in it, tan skin says whose it is, or the model tans them both
+    const genders = new Set(given.map(base => guessGender(base.looks)).filter(Boolean));
+    const mixed = genders.size > 1 || (/\b\d*girls?\b/i.test(tags.filter(tag => COUNT_TAG.test(tag)).join(' ')) && /\b\d*boys?\b/i.test(tags.filter(tag => COUNT_TAG.test(tag)).join(' ')));
+    const framingOf = base => base.framing || (faceless && guessGender(base.looks) === 'male' ? 'body' : '');
+    /** Each one's tags, in the order given */
+    const blocks = given.map((base) => {
+        const framing = framingOf(base);
         if (framing === 'hand') {
-            return splitTags(base.looks).filter(tag => HAND_LOOK.test(tag) && !undressedPart(tag));
+            return [handTag(base.looks)];
+        }
+        const gender = guessGender(base.looks);
+        // With a man and a woman in it, his skin and body hair say they're his, and his small marks stay out
+        const ownSkin = tag => (mixed && gender && TAN_SKIN.test(tag) ? `dark-skinned ${gender}`
+            : mixed && gender === 'male' && MALE_BODY_HAIR.test(tag) ? 'hairy male chest' : tag);
+        const keep = tag => !(mixed && gender === 'male' && SMALL_MARK.test(tag) && !undressedPart(tag));
+        if (framing === 'pov') {
+            // Through their own eyes: their skin, a woman's chest, and what shows undressed; no build or face,
+            // which would put all of them in the picture
+            const own = [...splitTags(base.looks).filter(tag => !undressedPart(tag)), ...splitTags(base.outfit ?? ''), ...acts].join(', ');
+            return [
+                ...splitTags(base.looks).filter(tag => (HAND_LOOK.test(tag) || CHEST_TAG.test(tag)) && !undressedPart(tag)).map(ownSkin),
+                ...showUndressedLooks(base.undressed ?? '', own, tags, allow),
+            ];
         }
         const outfit = splitTags(base.outfit ?? '').filter(tag => !(framing === 'body' && HAIRSTYLE.test(tag)));
         // How the hair is worn now, from the outfit line, replaces a hairstyle the base prompt still has
@@ -1512,12 +1774,13 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
             facesOut.add(guessGender(base.looks) === 'male' ? 'faceless male' : 'head out of frame');
         }
         return [
-            ...(framing === 'body' ? looks.filter(tag => COUNT_TAG.test(tag) || !FACE_LOOK.test(tag)) : looks),
+            ...(framing === 'body' ? looks.filter(tag => COUNT_TAG.test(tag) || !FACE_LOOK.test(tag)) : looks).filter(keep).map(ownSkin),
             ...showUndressedLooks(base.undressed ?? '', own, tags, allow),
             ...outfit,
         ];
     });
-    baseTags.push(...[...facesOut].filter(tag => !tags.some(own => own.toLowerCase() === tag)));
+    const faceTags = [...facesOut].filter(tag => !tags.some(own => own.toLowerCase() === tag));
+    const baseTags = [...blocks.flat(), ...faceTags];
     if (!baseTags.length) {
         return tags.join(', ');
     }
@@ -1525,9 +1788,32 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
     const people = countPeople(tags) ?? given.length;
     const settled = LOOK_KINDS.filter(kind => baseTags.some(tag => kind.test(tag)));
     const everyoneHasBase = given.length >= people;
-    const scene = tags.filter(tag => !COUNT_TAG.test(tag) && !(everyoneHasBase && settled.some(kind => kind.test(tag))));
+    // No man's face is in it (every man is faceless or a hand): the writer's beard, a mirror and the closing
+    // sentence's "dark-haired bearded man" would draw one anyway
+    const men = given.filter(base => guessGender(base.looks) === 'male');
+    const boys = tags.filter(tag => COUNT_TAG.test(tag)).reduce((sum, tag) => sum + [...tag.matchAll(/(\d+)\+?\s*boys?\b/gi)].reduce((n, match) => n + Number(match[1]), 0), 0);
+    const noManFace = men.length > 0 && men.every(base => ['body', 'pov', 'hand'].includes(framingOf(base))) && boys <= men.length;
+    const mirrorSelfie = tags.some(tag => /^mirror selfie$/i.test(tag));
+    const scene = tags.filter(tag => !COUNT_TAG.test(tag) && !(everyoneHasBase && settled.some(kind => kind.test(tag))))
+        .filter(tag => !(noManFace && (MALE_FACE.test(tag) || (!mirrorSelfie && MIRROR_TAG.test(tag)))))
+        .map(tag => (noManFace ? withoutMaleFace(tag) : tag))
+        .filter(tag => !(mixed && TAN_SKIN.test(tag) && !/\b(?:male|female)\b/i.test(tag)));
+    // Two or more people in it whole: each one's tags follow their own count tag (1girl, her looks, 1boy, his
+    // looks), which keeps a tag model from swapping their hair; anyone in it only as a hand or through their own
+    // eyes is counted first
+    const whole = blocks.map(block => block.find(tag => COUNT_TAG.test(tag))?.toLowerCase()).filter(Boolean);
+    // (two women both have 1girl: they're 2girls, counted first as before)
+    if (everyoneHasBase && whole.length >= 2 && new Set(whole).size === whole.length) {
+        const rest = given.filter((base, i) => !blocks[i].some(tag => COUNT_TAG.test(tag))).map(base => guessGender(base.looks));
+        const ordered = blocks.flatMap((block) => {
+            const count = block.find(tag => COUNT_TAG.test(tag));
+            return count ? [count, ...block.filter(tag => !COUNT_TAG.test(tag))] : block;
+        });
+        return ensureTags([...ordered, ...faceTags, ...scene].join(', '), peopleCount(rest));
+    }
     const looks = baseTags.filter(tag => !COUNT_TAG.test(tag));
-    const lead = counts.length ? counts : baseTags.filter(tag => COUNT_TAG.test(tag)).slice(0, 1);
+    // Without the writer's count, everyone in it counts: 1girl and 1boy, or 2girls
+    const lead = counts.length ? counts : peopleCount(given.map(base => guessGender(base.looks)));
     return ensureTags([...looks, ...scene].join(', '), lead);
 }
 
@@ -1552,6 +1838,7 @@ const TRACKER_HEADINGS = {
  *   doing?: string,
  *   style: string,
  *   bases?: { name: string, prompt: string, outfit?: string }[],
+ *   place?: string,
  * }} options marker: the photo, or with kind 'pov' what the user sees (its description) through their own eyes;
  *   photographer: who takes it, or whose eyes a POV is; doing: for a POV, what they're doing;
  *   sheets: what the cards, lorebook and persona say about people and places;
@@ -1560,10 +1847,11 @@ const TRACKER_HEADINGS = {
  *   recent: the latest messages, the last one ending where the photo is sent;
  *   sentWith: what the message says right after the photo, which often tells why it's sent;
  *   bases: base prompts of added cards' characters in the picture, put into the prompt word for word,
- *   with the outfit from their last picture in this chat; the reply then starts with an Outfit line for each
+ *   with the outfit from their last picture in this chat; the reply then starts with an Outfit line for each;
+ *   place: the place tags of the latest picture before, which the reply's Place line starts from (tag model types)
  * @returns {{ systemPrompt: string, prompt: string }}
  */
-export function buildWriterRequest({ marker, photographer, sheets = [], tracker = '', trackerWhen = 'latest', recent = '', sentWith = '', doing = '', style, bases = [] }) {
+export function buildWriterRequest({ marker, photographer, sheets = [], tracker = '', trackerWhen = 'latest', recent = '', sentWith = '', doing = '', style, bases = [], place = '' }) {
     const format = STYLE_PRESETS[style]?.format ?? 'tags';
     // A POV isn't sent to anyone: it's what the user sees right now
     const pov = marker.kind === 'pov';
@@ -1574,7 +1862,8 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         hybrid: 'Write comma-separated Danbooru tags: the people count first (1girl, 1boy, no humans), then each person\'s hair, eyes, face, skin and body, clothes, pose, place and framing. '
             + DANBOORU_WORDS + ' End with one short plain sentence describing the scene. With two or more people in it, the sentence tells them apart by their hair '
             + '(a blonde woman, a dark-haired bearded man behind her), so the image model doesn\'t swap their looks; someone whose face is out of frame '
-            + 'only by what shows (a man\'s tanned hand on her hip).',
+            + 'only by what shows (a man\'s tanned hand on her hip). The sentence tells only of what\'s in the frame: never of whoever holds the camera '
+            + '(no "the man photographing her", "as he takes the photo"), nor of anyone else outside it.',
         natural: `Write 2 to 4 plain sentences describing a realistic ${pov ? 'first-person view' : 'smartphone photo'}: who is in it and how they look, their clothes, pose and expression, `
             + 'the place, lighting and camera angle. No tags and no lists.',
     }[format];
@@ -1599,10 +1888,25 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + 'A photo about something else (the view, a meal, a goodnight hello) is framed on that, and needn\'t show more of their body than that takes, whatever they wear.';
     // Who holds the phone decides whether one shows, and whose hand it's in
     const cameraRule = pov ? '' : 'After the Why line, write a line "Camera: " with who holds the camera and how: their name, then arm\'s length '
-        + '(a selfie: the phone is the camera, so none shows), mirror (a mirror selfie), or propped up (set down or on a timer); or only the name of whoever else takes it. '
-        + 'Whoever holds it is in the picture only at arm\'s length, in a mirror or propped up; someone else who takes it shows no more than a hand. '
-        + 'Make the prompt match: an arm\'s-length selfie has no phone in it and isn\'t pov.'
+        + '(a selfie: the phone is the camera, so none shows), mirror (a mirror selfie), propped up (set down or on a timer), or pov (through their own eyes). '
+        + 'A phone photo is shot from where the phone is, nowhere else: most photos someone in the scene takes are their pov, what they see, '
+        + `with their hands, arms, legs or body below the face where they'd see them${format === 'natural' ? '' : ' (a man\'s is pov, a woman\'s female pov)'}, and never their face. `
+        + 'Never an angle no one there could shoot from (from the side or across the room while both are busy), unless it\'s propped up. '
+        + 'Make the prompt match: an arm\'s-length selfie has no phone in it and isn\'t pov; a pov isn\'t a selfie.'
         + (rated || bases.length ? '' : ' Then write "Prompt: " and the prompt.');
+    // The same place looks the same from picture to picture only when its tags stay the same
+    const placeRule = !rated ? '' : 'Just before the "Prompt: " line, write a line "Place: " with the tags for where it is and what\'s around and behind them '
+        + '(bathroom, shower, white tiles, glass shower door, steam, morning light). Start from the place so far, when given, and keep its tags word for word '
+        + 'while they\'re still there, adding only what this shot newly shows; change it only when they\'ve moved or the description shows somewhere else. '
+        + 'It goes into the prompt as written, so the prompt needn\'t repeat it.';
+    // Tag models draw an act only when its tags say plainly what it is and what shows of it
+    const explicitRule = !rated ? '' : 'Sex is tagged plainly, as Danbooru does, so the act the description gives is the one drawn: '
+        + 'the act (sex, vaginal, anal, fellatio, deepthroat, handjob, paizuri, cunnilingus, fingering, masturbation), its position (missionary, cowgirl position, '
+        + 'reverse cowgirl position, doggystyle, sex from behind, standing sex, against wall, prone bone, spooning, mating press, kneeling), hetero for a man and a woman, '
+        + 'the parts in view (penis, pussy, ass, breasts, nipples, testicles) and how bodies touch (hands on another\'s hips, hand on another\'s head, grabbing another\'s ass, '
+        + 'leg lock, arm around neck). In a man\'s pov of sex his face isn\'t in it: faceless male, with only his hands, penis, abs or thighs in view. '
+        + 'A pov is framed from the eyes: the other person faces the camera close up (close-up, upper body or cowboy shot, from above or from below as they lie or stand), '
+        + 'looking at the viewer or lost in it, and nothing needs the holder\'s head or back in view (her hands on his chest, not her arms around his neck).';
     const povRule = !pov ? '' : `POV: this isn't a photo but what ${photographer} sees with their own eyes right now, a first-person view, as the Seeing note says. `
         + `${photographer} isn't in it, except their own hands, arms, legs or body where they'd see them, never their face. Everyone else is seen from ${photographer}'s eyes. `
         + { tags: `Tag it pov, add female pov when ${photographer} is a woman, and pov hands when their hands show.`,
@@ -1643,15 +1947,18 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         'Dress everyone in the picture exactly as they are dressed right now: the photo description first, then their clothing in the scene notes, then the latest messages. '
             + 'Name every piece that shows in the frame with its colour and how it\'s worn (black dress, dress pulled up, open shirt, oversized shirt, off shoulder, bra pull, panties aside, '
             + 'thighhighs, high heels), and what\'s off when it shows (no bra, topless, bottomless, naked shirt, nude). Never add, remove or change clothes the notes and description don\'t.',
-        'Give everyone whose face is in the picture an expression: their eyes, mouth and blush (smile, blush, half-closed eyes, open mouth, tongue out, tears, looking at viewer, and so on). '
-            + 'Take it from the photo description first, then their face or expression notes and the mood in the scene notes, then the latest messages.',
+        'Give everyone whose face is in the picture a lively expression that fits the moment, never a blank or posed one: 3 or 4 tags for their eyes, mouth and face '
+            + '(half-closed eyes, looking up, looking back, wink, closed eyes, rolling eyes; open mouth, parted lips, biting lip, tongue out, smirk, grin, moaning, panting; '
+            + 'blush, heavy blush, flushed, sweat, tears). Their body is caught mid-movement, not standing stiffly (leaning in, arching back, head tilt, hand in hair, '
+            + 'looking over shoulder, hip cocked). Take it from the photo description first, then their face or expression notes and the mood in the scene notes, then the latest messages.',
         'Only what a camera sees: no sounds, smells, thoughts, feelings or backstory.',
         'Never write what isn\'t in the picture (no nudity, nothing explicit, not visible, no phone): image models draw every word they get. '
             + 'Keep things out by the framing (close-up, upper body, from behind, cropped at the chest, steam, an arm across her breasts) and the rating.',
         `Selfie: ${photographer} takes it of themself, at arm's length or in a mirror. Photo: ${photographer} sends it, and took it unless the latest messages or what they write after it `
-            + 'show someone else holding the camera (a date, a friend). Whoever takes a photo isn\'t in it, unless the description says so (a mirror, their hand in the frame). '
+            + 'show someone else holding the camera (a date, a friend). Whoever takes a photo isn\'t in it, but for what they\'d see of themself '
+            + '(their hands, their body below the face), unless the description says so (a mirror). '
             + `A description that says her or him without naming anyone means ${photographer}. `
-            + 'A photo someone else takes is never a selfie: no selfie, mirror selfie or arm\'s length; tag the angle they shot it from (from behind, from below, from above). '
+            + 'A photo someone else takes is never a selfie: no selfie, mirror selfie or arm\'s length; it\'s their pov, from where they are (from behind, from above, from below). '
             + 'Screenshot: show only the picture inside it (such as a profile photo), with no phone, app screen or text.',
         'One picture is one shot. When the description tells of several (a second shot, another one, then one from lower), draw only the first: '
             + 'its angle, framing, pose and what it shows, with nothing from the others.',
@@ -1660,7 +1967,9 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         whyRule,
         cameraRule,
         ratingRule,
+        explicitRule,
         baseRule,
+        placeRule,
     ].filter(Boolean).join('\n');
 
     const kindLabel = marker.kind[0].toUpperCase() + marker.kind.slice(1);
@@ -1685,23 +1994,27 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
     if (sentWith && !pov) {
         sections.push(`What ${photographer} writes right after sending it (not in the photo, but it can tell why they send it):\n${sentWith}`);
     }
+    const placeSoFar = rated && place ? `\nPlace so far: ${place}` : '';
     sections.push(pov
-        ? `The view:\nSeen by: ${photographer}, through their own eyes\n${doing ? `Doing: ${doing}\n` : ''}Seeing: ${marker.description}`
-        : `The photo:\nKind: ${kindLabel}\n${marker.kind === 'photo' ? 'Sent' : 'Taken'} by: ${photographer}\nDescription: ${marker.description}`);
-    const replyLines = [pov ? '' : 'Why: …', pov ? '' : 'Camera: …', rated ? 'Rating: …' : '', ...bases.map(base => `Outfit ${base.name}: …`), 'Prompt: …'].filter(Boolean);
+        ? `The view:\nSeen by: ${photographer}, through their own eyes\n${doing ? `Doing: ${doing}\n` : ''}Seeing: ${marker.description}${placeSoFar}`
+        : `The photo:\nKind: ${kindLabel}\n${marker.kind === 'photo' ? 'Sent' : 'Taken'} by: ${photographer}\nDescription: ${marker.description}${placeSoFar}`);
+    const replyLines = [pov ? '' : 'Why: …', pov ? '' : 'Camera: …', rated ? 'Rating: …' : '', ...bases.map(base => `Outfit ${base.name}: …`), rated ? 'Place: …' : '', 'Prompt: …'].filter(Boolean);
     return { systemPrompt, prompt: `${sections.join('\n\n')}\n\nReply with these lines:\n${replyLines.join('\n')}` };
 }
 
 /**
  * Takes the "Outfit Name: …" lines out of the prompt writer's reply. A line for someone not listed keeps
- * its clothes in the prompt.
+ * its clothes in the prompt, unless it says they aren't in it or only their hand is.
  * @param {string} reply
  * @param {string[]} names
- * @returns {{ text: string, outfits: Record<string, string> }} text: the rest of the reply
+ * @returns {{ text: string, outfits: Record<string, string>, others: Record<string, Framing> }} text: the rest
+ *   of the reply; others: how much of each one not listed the picture shows, by the name the line gives
  */
 export function takeOutfitLines(reply, names) {
     /** @type {Record<string, string>} */
     const outfits = {};
+    /** @type {Record<string, Framing>} */
+    const others = {};
     const rest = [];
     for (const line of String(reply ?? '').split('\n')) {
         const clean = line.replace(/[*_]{1,3}/g, '').trim();
@@ -1721,10 +2034,15 @@ export function takeOutfitLines(reply, names) {
         if (name) {
             outfits[name] = clothes;
         } else if (clothes) {
-            rest.push(clothes);
+            // Someone not listed: their clothes stay in the prompt, unless they aren't in it or only their hand is
+            const read = readFraming(clothes);
+            others[(match[1] ?? match[2] ?? '').trim()] = read.framing;
+            if (read.framing !== 'out' && read.framing !== 'hand' && read.outfit) {
+                rest.push(read.outfit);
+            }
         }
     }
-    return { text: rest.join('\n'), outfits };
+    return { text: rest.join('\n'), outfits, others };
 }
 
 /**
@@ -1768,10 +2086,18 @@ export function findLatestOutfit(chat, messageId, avatar, { excludeKey = '', sta
 export function parseWriterReply(reply, style) {
     const format = STYLE_PRESETS[style]?.format ?? 'tags';
     let text = String(reply ?? '').trim().replace(/^```[a-z]*\s*|\s*```$/gi, '').trim();
-    text = text.replace(/^prompt\s*:\s*/i, '').trim();
+    // The "Prompt:" label, wherever the line it starts is
+    text = text.replace(/^[*_]{0,3}prompt[*_]{0,3}\s*:\s*/gim, '').trim();
     if (format !== 'natural') {
-        // Lines and commas both separate tags; drop the empty ones a trailing comma leaves
-        text = text.split(/[\n,]/).map(tag => tag.trim()).filter(Boolean).join(', ');
+        // Lines and commas both separate tags; drop the empty ones a trailing comma leaves. A last tag joined to
+        // the closing sentence by its full stop ("upper body. A woman…") is a tag of its own, so its framing counts
+        const parts = text.split(/[\n,]/).map(tag => tag.trim()).filter(Boolean).flatMap((tag) => {
+            const joined = tag.match(/^([^.]+?)\.\s+(\p{Lu}.*)$/su);
+            return joined && joined[1].trim().split(/\s+/).length <= 7 ? [joined[1].trim(), joined[2]] : [tag];
+        });
+        // A tag's own full stop goes ("arched back."); the sentence keeps its
+        const sentence = parts.findIndex(part => part.split(/\s+/).length > 6 || (/^\p{Lu}[\p{Ll}\s]/u.test(part) && /\s/.test(part)));
+        text = parts.map((part, i) => (sentence >= 0 && i >= sentence ? part : part.replace(/\.+$/, ''))).join(', ');
     } else {
         text = text.replace(/\s*\n\s*/g, ' ');
     }

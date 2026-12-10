@@ -24,6 +24,7 @@ import {
     ensureTags,
     escapeHtml,
     findLatestOutfit,
+    findLatestPlace,
     findLoreEntries,
     findNamedPeople,
     splitAtMarker,
@@ -34,22 +35,26 @@ import {
     findTrackerOutfit,
     findTrackerValues,
     formatTracker,
+    addPlace,
     fillFromLooks,
     fixCamera,
     fixLookTags,
     fixSelfiePhone,
     getDimensions,
     getLookGuards,
+    getPeopleGuards,
     getNameVariants,
     getOwnTrackerValue,
     getStyleTags,
     getTrackerModules,
     guessGender,
+    holderFraming,
     howNamed,
     leastFraming,
     refersToSender,
     getTrackerNames,
     usesTrackerModule,
+    withoutCameraTalk,
     hasRecentPhoto,
     insertPhotoInMessage,
     isAboutCharacter,
@@ -73,6 +78,7 @@ import {
     splitUndressedLooks,
     takeCameraLine,
     takeOutfitLines,
+    takePlaceLine,
     takeRatingLine,
 } from './lib.js';
 import { generateKyruneImage, listKyruneModels } from './kyrune.js';
@@ -502,9 +508,10 @@ function refreshAllMessages() {
 }
 
 /**
- * @typedef {{ url: string, prompt: string, negative: string, style: string, model: string, outfits?: Record<string, string>, intent?: string, doing?: string }} Picture
+ * @typedef {{ url: string, prompt: string, negative: string, style: string, model: string, outfits?: Record<string, string>, intent?: string, doing?: string, place?: string }} Picture
  *   outfits: what each added character in it wears, by avatar; the next picture of them starts from it;
- *   intent: why it was sent, as the prompt writer saw it; doing: for a POV, what the user is doing
+ *   intent: why it was sent, as the prompt writer saw it; doing: for a POV, what the user is doing;
+ *   place: where it is, as tags; the next picture starts from it
  */
 
 /**
@@ -772,24 +779,26 @@ function getPhotoMoment(marker, message, messageId) {
  * @param {any} message
  * @param {string} style
  * @param {PictureBase[]} [bases]
+ * @param {string} [place] The place tags of the latest picture before, for the writer to start from
  * @returns {Promise<{ prompt: string, outfits: Record<string, string>, framing: Record<string, import('./lib.js').Framing>,
- *   rating: string, intent: string, camera: string }>} prompt '' if the model didn't write a usable one; outfits by name ('' when
+ *   rating: string, intent: string, camera: string, place: string }>} prompt '' if the model didn't write a usable one; outfits by name ('' when
  *   they aren't in it, or only their hand is); framing: how much of each one it shows, by name; rating: the
  *   writer's rating line, '' when it gave none; intent: why the photo is sent, as the writer saw it; camera:
- *   who holds the camera and how (see readCamera), '' when it didn't say
+ *   who holds the camera and how (see readCamera), '' when it didn't say; place: where it is, as tags
  */
-async function writePrompt(marker, message, style, bases = []) {
+async function writePrompt(marker, message, style, bases = [], place = '') {
     const scene = await getScene(marker, message);
     const request = buildWriterRequest({
         marker, photographer: scene.characterName, sheets: scene.sheets, tracker: scene.tracker, trackerWhen: scene.trackerWhen,
-        recent: scene.recent, sentWith: scene.sentWith, doing: String(marker.doing ?? ''), style, bases,
+        recent: scene.recent, sentWith: scene.sentWith, doing: String(marker.doing ?? ''), style, bases, place,
     });
     try {
         const reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.prompt);
         const why = takeIntentLine(reply);
         const held = takeCameraLine(why.text);
-        const rated = takeRatingLine(held.text);
-        const { text, outfits } = takeOutfitLines(rated.text, bases.map(base => base.name));
+        const where = takePlaceLine(held.text);
+        const rated = takeRatingLine(where.text);
+        const { text, outfits, others } = takeOutfitLines(rated.text, bases.map(base => base.name));
         const prompt = parseWriterReply(text, style);
         if (!prompt) {
             console.warn(LOG_PREFIX, 'The prompt model wrote no usable prompt, using the description instead:', reply);
@@ -804,11 +813,15 @@ async function writePrompt(marker, message, style, bases = []) {
             framing[name] = read.framing;
             cleanOutfits[name] = read.outfit ? parseWriterReply(read.outfit, style) ?? '' : '';
         }
-        return { prompt: prompt ?? '', outfits: cleanOutfits, framing, rating: rated.rating, intent: why.intent, camera: held.camera };
+        // And for someone without a base prompt, how much of them it shows: the sender who isn't in their own photo
+        for (const [name, shown] of Object.entries(others ?? {})) {
+            framing[name] ??= shown;
+        }
+        return { prompt: prompt ?? '', outfits: cleanOutfits, framing, rating: rated.rating, intent: why.intent, camera: held.camera, place: where.place };
     } catch (error) {
         console.warn(LOG_PREFIX, 'The prompt model could not write the prompt, using the description instead', error);
         warnOnce('writer-failed', `The prompt model failed (${error?.cause?.message || error?.message || error}), so the description was used as the prompt.`);
-        return { prompt: '', outfits: {}, framing: {}, rating: '', intent: '', camera: '' };
+        return { prompt: '', outfits: {}, framing: {}, rating: '', intent: '', camera: '', place: '' };
     }
 }
 
@@ -1353,8 +1366,9 @@ async function getPictureBases(marker, message, style, onStage) {
  * @param {{ promptOverride?: string, onStage?: (stage: string) => void }} [options]
  *   promptOverride: use this prompt exactly (from the ✎ editor); otherwise a new one is written;
  *   onStage: told what's happening, for the status line
- * @returns {Promise<{ prompt: string, negative: string, style: string, outfits?: Record<string, string>, intent?: string }>}
- *   outfits: by avatar, saved with the picture so the next one starts from them; intent: why the photo is sent
+ * @returns {Promise<{ prompt: string, negative: string, style: string, outfits?: Record<string, string>, intent?: string, place?: string }>}
+ *   outfits: by avatar, saved with the picture so the next one starts from them; intent: why the photo is sent;
+ *   place: where it is, saved so the next picture there starts from it
  */
 async function preparePicture(marker, message, { promptOverride = '', onStage = () => {} } = {}) {
     const settings = getSettings();
@@ -1368,12 +1382,13 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
      * @param {Record<string, string> | undefined} outfits
      * @param {string[]} [avoid] More for the negative: no phone in an arm's-length selfie, nothing beyond the rating
      * @param {string} [intent]
+     * @param {string} [place] Where it is, saved so the next picture there starts from it
      */
-    const finish = (prompt, outfits, avoid = [], intent = '') => {
-        // Keep the hair as the prompt says: brown hair keeps red and orange out of the picture
-        const guards = tagModel ? getLookGuards(prompt).join(', ') : '';
+    const finish = (prompt, outfits, avoid = [], intent = '', place = '') => {
+        // Keep the hair as the prompt says: brown hair keeps red and orange out of the picture; and only the people it has
+        const guards = tagModel ? [...getLookGuards(prompt), ...getPeopleGuards(prompt)].join(', ') : '';
         const negative = [settings.styleQuality ? styleTags.negative.trim().replace(/,+$/, '') : '', guards, ...avoid, SAFETY_NEGATIVE].filter(Boolean).join(', ');
-        return { prompt, negative, style, ...(outfits && Object.keys(outfits).length ? { outfits } : {}), ...(intent ? { intent } : {}) };
+        return { prompt, negative, style, ...(outfits && Object.keys(outfits).length ? { outfits } : {}), ...(intent ? { intent } : {}), ...(place ? { place } : {}) };
     };
 
     if (promptOverride.trim()) {
@@ -1384,7 +1399,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             avoid.push(ratePicture(prompt, { style }).negative);
         }
         const saved = getPhotos(message)[marker.key];
-        return finish(prompt, saved?.outfits, avoid, String(saved?.intent ?? ''));
+        return finish(prompt, saved?.outfits, avoid, String(saved?.intent ?? ''), String(saved?.place ?? ''));
     }
 
     // A POV always gets pov, the tag for a first-person view
@@ -1394,6 +1409,9 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     let writerRating = '';
     let intent = '';
     let camera = '';
+    let place = '';
+    /** How much of each one the writer's outfit lines show, by name, people without a base prompt too */
+    let writerFraming = {};
     /** Outfits that go into this picture, by avatar */
     const wearing = {};
     /** How much of each one the picture shows, by avatar: the writer's outfit line, else what the description names of them */
@@ -1403,11 +1421,16 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     }
     if (settings.promptWriter) {
         onStage('Writing the prompt…');
-        const reply = await writePrompt(marker, message, style, bases);
+        // Where the latest picture before was: the writer keeps it while they're still there, so the background stays
+        const chat = getContext().chat;
+        const placeSoFar = tagModel ? findLatestPlace(chat, chat.indexOf(message), { excludeKey: marker.key }) : '';
+        const reply = await writePrompt(marker, message, style, bases, placeSoFar);
         body = reply.prompt;
         writerRating = reply.rating;
         intent = body ? reply.intent : '';
         camera = body ? reply.camera ?? '' : '';
+        place = body && tagModel ? reply.place ?? '' : '';
+        writerFraming = body ? reply.framing ?? {} : {};
         // Without a new outfit line, what they wore last carries over; so it does for someone not in it, or only their hand
         for (const base of bases) {
             wearing[base.avatar] = body ? (reply.outfits[base.name] || base.outfit) : '';
@@ -1416,17 +1439,35 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             }
         }
     }
-    // Who holds the camera: the phone is in no one's hand in an arm's-length selfie, and someone else who takes
-    // the photo shows no more than a hand
+    // Who holds the camera: the phone is in no one's hand in an arm's-length selfie; through someone's own eyes,
+    // or in a photo someone else takes, the picture is their pov, with no more of them than their hands (their
+    // body below the face in sex, or in the sender's own view of themself)
     const held = readCamera(camera, {
         kind: marker.kind, description: marker.description, prompt: body,
         photographer: String(message?.name || character?.name || ''),
         people: bases.map(base => ({ name: base.name, framing: framing[base.avatar] })),
     });
-    const holder = held.mode === 'other' ? bases.find(base => base.name === held.holder) : null;
-    if (holder) {
-        framing[holder.avatar] = leastFraming(framing[holder.avatar], 'hand');
+    let cameraMode = held.mode;
+    const holder = held.holder ? bases.find(base => base.name === held.holder) : null;
+    if (holder && (cameraMode === 'pov' || cameraMode === 'other')) {
+        framing[holder.avatar] = leastFraming(framing[holder.avatar], holderFraming(cameraMode, body, holder.avatar === character?.avatar));
+        // Not in it at all: a plain photo, no one's hands
+        cameraMode = framing[holder.avatar] === 'out' ? 'other' : 'pov';
+    } else if (!holder && held.self && cameraMode === 'pov') {
+        // The sender's own view, though the writer leaves them out of it altogether: a plain photo
+        const photographer = String(message?.name || character?.name || '');
+        const out = Object.entries(writerFraming).some(([name, shown]) => shown === 'out' && getNameVariants(photographer).some(variant => mentionsName(name, variant)));
+        if (out) {
+            cameraMode = 'other';
+        }
     }
+    // A woman's own view, with something of her in it, is female pov; someone whose part in it isn't known only pov
+    const holderLooks = {
+        female: !!holder && guessGender(holder.prompt) === 'female',
+        hands: !!holder && framing[holder.avatar] === 'hand',
+        // The sender looking at themself: they can't look at the viewer
+        own: cameraMode === 'pov' && !!holder && holder.avatar === character?.avatar,
+    };
     const written = !!body;
     // Saved with the picture: the new outfits, or the last ones unchanged when the writer had nothing to say
     /** @type {Record<string, string>} */
@@ -1446,15 +1487,17 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     if (tagModel) {
         // Each base prompt and outfit goes in word for word, so the character looks and dresses the same from picture to
         // picture, and what only shows undressed when the picture shows it
-        // and no more of it than the writer's rating says the picture shows
-        body = mergeBasePrompts(body, bases.map(base => ({ looks: base.prompt, undressed: base.undressed, outfit: wearing[base.avatar], framing: framing[base.avatar] })),
+        // and no more of it than the writer's rating says the picture shows. The same place keeps the same tags from
+        // picture to picture (a mirror goes when it would show a faceless man's face)
+        body = mergeBasePrompts(addPlace(body, place), bases.map(base => ({ looks: base.prompt, undressed: base.undressed, outfit: wearing[base.avatar], framing: framing[base.avatar] })),
             { rating: writerRating });
         body = ensureTags(body, kindTags.split(',').map(tag => tag.trim()).filter(Boolean));
-        // The writer still slips in words like chestnut hair, which tag models draw orange, and "nothing explicit"
-        body = fixLookTags(body);
+        // The writer still slips in words like chestnut hair, which tag models draw orange, and "nothing explicit";
+        // and a closing sentence about whoever takes the photo, which draws them in it
+        body = withoutCameraTalk(fixLookTags(body));
         // An arm's-length selfie is taken with the phone, so none shows in it and it's no one's eyes; someone
         // else's photo of them isn't a selfie, or the phone ends up in their hand
-        const fixed = fixCamera(body, held.mode);
+        const fixed = fixCamera(body, cameraMode, holderLooks);
         body = fixed.prompt;
         avoid.push(...fixed.negative);
         if (settings.ratingTags) {
@@ -1467,7 +1510,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     } else if (bases.length && !written) {
         body = [...bases.map(base => base.prompt), body].join(' ');
     }
-    return finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating), outfits, avoid, intent);
+    return finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating), outfits, avoid, intent, place);
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1669,7 +1712,7 @@ async function requestPicture(marker, message, options = {}) {
     const character = findCharacter(message)?.character;
     // A POV on one of your messages goes to the character's gallery too
     const characterName = message.is_user ? character?.name || context.name2 : message.name || context.name2;
-    const { prompt, negative, style, outfits, intent } = await preparePicture(marker, message, { ...options, onStage });
+    const { prompt, negative, style, outfits, intent, place } = await preparePicture(marker, message, { ...options, onStage });
     const orientation = settings.autoOrientation ? chooseOrientation(marker) : '';
     const size = orientation ? getDimensions(orientation, settings.size) : null;
     const model = await pickModel(character);
@@ -1684,7 +1727,7 @@ async function requestPicture(marker, message, options = {}) {
         onStage('Drawing the picture…');
         url = await makeWithImageGeneration({ command, prompt, negative, model, size });
     }
-    return url ? { url, prompt, negative, style, model, ...(outfits ? { outfits } : {}), ...(intent ? { intent } : {}) } : null;
+    return url ? { url, prompt, negative, style, model, ...(outfits ? { outfits } : {}), ...(intent ? { intent } : {}), ...(place ? { place } : {}) } : null;
 }
 
 /**

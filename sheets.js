@@ -538,13 +538,14 @@ export function parseSheetReply(reply, { schema = null, previous = null } = {}) 
 
 /**
  * Whether a failed request was refused because the model was still busy with another reply (Kyrune writes
- * one reply at a time per key) or by a rate limit, so it's worth waiting and trying again.
+ * one reply at a time per key), busy with everyone's (Kyrune's "This model is busy", 503) or by a rate limit,
+ * so it's worth waiting and trying again.
  * @param {unknown} error
  * @returns {boolean}
  */
 export function isBusyError(error) {
     const text = `${error?.message ?? ''} ${error?.error?.message ?? ''} ${error?.status ?? ''} ${typeof error === 'string' ? error : ''}`;
-    return /still being written|busy_writing|\b429\b|too many requests|rate.?limit/i.test(text);
+    return /still being written|busy_writing|model_busy|model is busy|\b429\b|\b503\b|too many requests|rate.?limit|overloaded/i.test(text);
 }
 
 /** "weatherAndLight" → "Weather and light" */
