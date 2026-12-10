@@ -125,10 +125,15 @@ const DEFAULT_SETTINGS = Object.freeze({
      */
     photoModule: '',
     /**
-     * Cards added under Characters, by avatar file name: { name, prompts: { [model type]: base prompt } }.
+     * Cards added under Characters, by avatar file name: { name, prompts: { [model type]: base prompt }, auto? }.
      * A base prompt is how the character always looks, written from the card; '' when the card has no single character.
+     * auto: added on its own (autoCards), not by hand, so it doesn't start sending photos on its own.
      */
     basePrompts: Object.freeze({}),
+    /** The chat's own characters (the open card, or a group's members) are added when they're first in a picture */
+    autoCards: true,
+    /** Cards removed under Characters, by avatar file name, so they aren't added again on their own */
+    removedCards: Object.freeze({}),
     /** Use the model type's quality tags and negative instead of Image Generation's common ones */
     styleQuality: true,
     /** Tags for every picture, after the quality tags, such as "semi-realistic" */
@@ -845,14 +850,30 @@ async function getPictureBases(marker, message, style, onStage) {
     // Notes from after the photo could dress them in what they wear later
     const moment = getPhotoMoment(marker, message, messageId);
     const trackerValues = moment.when === 'after' ? [] : moment.tracker?.values ?? [];
+    const avatars = new Set(Object.keys(settings.basePrompts));
+    if (settings.autoCards) {
+        for (const character of [sender, ...getChatCharacters()]) {
+            if (character?.avatar && !settings.removedCards[character.avatar]) {
+                avatars.add(character.avatar);
+            }
+        }
+    }
     const bases = [];
-    for (const [avatar, entry] of Object.entries(settings.basePrompts)) {
+    for (const avatar of avatars) {
         const character = characters.find(x => x.avatar === avatar);
         // A POV is through the user's eyes: whoever it names is in view
         const ownPhoto = character === sender && marker.kind !== 'pov';
         const inPicture = character && (ownPhoto ? isAboutCharacter(marker, message.name || character.name) || named(character) : named(character));
         if (!inPicture) {
             continue;
+        }
+        let entry = settings.basePrompts[avatar];
+        if (!entry) {
+            // One of the chat's own characters, in their first picture: added on its own
+            entry = settings.basePrompts[avatar] = { name: character.name, prompts: {}, auto: true };
+            getContext().saveSettingsDebounced();
+            renderCards();
+            renderCardResults();
         }
         let prompt = entry.prompts?.[style];
         if (typeof prompt !== 'string') {
@@ -1209,12 +1230,26 @@ function findCharacter(message) {
     return null;
 }
 
+/**
+ * The open chat's own characters: the open card, or a group's members.
+ * @returns {any[]}
+ */
+function getChatCharacters() {
+    const { characters, characterId, groupId, groups } = getContext();
+    if (groupId) {
+        const group = groups?.find(x => x.id === groupId);
+        return (group?.members ?? []).map(avatar => characters.find(x => x.avatar === avatar)).filter(Boolean);
+    }
+    return characterId !== undefined && characters[characterId] ? [characters[characterId]] : [];
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // Per-character settings
 
 /**
  * How often the character sends photos on their own, saved on their card under data.extensions.phone_photos.
- * Characters added under Characters send them when it fits ("sometimes") until their card says otherwise.
+ * Characters added by hand under Characters send them when it fits ("sometimes") until their card says otherwise;
+ * ones added on their own, from a picture, don't start to.
  * @param {any} character
  * @returns {string}
  */
@@ -1223,7 +1258,8 @@ function getCardFrequency(character) {
     if (FREQUENCIES.includes(frequency)) {
         return frequency;
     }
-    return character?.avatar && getSettings().basePrompts[character.avatar] ? 'sometimes' : 'off';
+    const entry = character?.avatar ? getSettings().basePrompts[character.avatar] : null;
+    return entry && !entry.auto ? 'sometimes' : 'off';
 }
 
 /** A reminder setting chosen in the panel but not yet saved, tied to the character it was chosen for */
@@ -1346,6 +1382,7 @@ function addCard(avatar) {
         return;
     }
     settings.basePrompts[avatar] = { name: character.name, prompts: {} };
+    delete settings.removedCards[avatar];
     getContext().saveSettingsDebounced();
     $('#pp_card_search').val('');
     renderCardResults();
@@ -1414,9 +1451,10 @@ function renderCards() {
                 }
             });
         const remove = $('<div class="menu_button"></div>').text('Remove')
-            .attr('title', 'Stop using a base prompt for this character')
+            .attr('title', 'Stop using a base prompt for this character; they aren\'t added again on their own, only from the search')
             .on('click', () => {
                 delete settings.basePrompts[avatar];
+                settings.removedCards[avatar] = true;
                 getContext().saveSettingsDebounced();
                 renderCards();
                 renderCardResults();
@@ -1424,7 +1462,9 @@ function renderCards() {
             });
         box.append($('<div class="pp_card"></div>').append(
             $('<div class="pp_card_row"></div>').append(...cardLabel(avatar, character?.name ?? entry.name ?? avatar),
-                $('<small class="pp_card_type"></small>').text(STYLE_PRESETS[style].label)),
+                $('<small class="pp_card_type"></small>')
+                    .text(entry.auto ? `${STYLE_PRESETS[style].label} · added from a picture` : STYLE_PRESETS[style].label)
+                    .attr('title', entry.auto ? 'Added on its own when they were first in a picture of their chat' : '')),
             textarea,
             ...undressed,
             ...outfit,
@@ -3158,17 +3198,21 @@ function renderSettings() {
 
                 <h4>Characters</h4>
                 <small class="pp_help">
-                    Add a card and its base prompt is written from it: how that character always looks.
+                    A card added here gets a base prompt written from it: how that character always looks.
                     It goes into every picture they're in, word for word, so they look the same each time. Edit it if something's off.
                     Their outfit is tracked per chat: each picture saves what they wear, and the next one starts from it, changing only what the story changes.
                 </small>
+                <label class="checkbox_label" for="pp_auto_cards">
+                    <input type="checkbox" id="pp_auto_cards" ${settings.autoCards ? 'checked' : ''}>
+                    <span>Add the chat's characters on their own, when they're first in a picture (the open card, or a group's members)</span>
+                </label>
                 <input type="search" id="pp_card_search" class="text_pole" placeholder="Search your cards to add one…" autocomplete="off">
                 <div id="pp_card_results" class="pp_card_results"></div>
                 <div id="pp_cards" class="pp_cards"></div>
 
                 <div id="pp_character_block" class="pp_character_block">
                     <h4 id="pp_character_title">This character's pictures</h4>
-                    <label for="pp_frequency"><small>Sending photos on their own: they're told how to send one with each reply (saved on the card; characters added above start at Sometimes)</small></label>
+                    <label for="pp_frequency"><small>Sending photos on their own: they're told how to send one with each reply (saved on the card; characters you add above by hand start at Sometimes)</small></label>
                     <select id="pp_frequency" class="text_pole">
                         <option value="off">Off</option>
                         <option value="sometimes">Sometimes: when it fits, nudged when none of their last ${NUDGE_LOOKBACK} messages had one</option>
@@ -3311,6 +3355,10 @@ function renderSettings() {
         settings.useTracker = !!$(this).prop('checked');
         save();
         renderTrackerModules();
+    });
+    $('#pp_auto_cards').on('input', function () {
+        settings.autoCards = !!$(this).prop('checked');
+        save();
     });
     renderTrackerModules();
     try {
