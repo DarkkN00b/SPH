@@ -20,7 +20,7 @@ export const DEFAULT_SHEET_SYSTEM = 'You keep records for a roleplay. You read t
  *   id: string, name: string, runs: 'reply' | 'ask', keep: 'message' | 'chat',
  *   systemPrompt: string, instructions: string, schema: Record<string, any>,
  *   lore: { book: string, uids: number[] }[], dice: string, reads: string[], messages: number, maxTokens: number,
- *   header: string, chatModel: boolean, pictures: boolean, importFrom: string,
+ *   header: string, chatModel: boolean, pictures: boolean, importFrom: string, show: boolean, template: string,
  * }} Sheet
  *   runs: 'reply' writes it after every character reply, 'ask' only when asked;
  *   keep: 'message' keeps it with the message it was written for, 'chat' keeps one for the whole chat;
@@ -28,7 +28,9 @@ export const DEFAULT_SHEET_SYSTEM = 'You keep records for a roleplay. You read t
  *   lore: lorebook entries to read each time (dice, switches), by book and entry uid; dice: more of the same, typed in;
  *   reads: ids of other sheets it's given; messages: how many of the latest messages it reads;
  *   header: what the chat model sees above it; chatModel: the chat model reads it; pictures: the picture writer reads it;
- *   importFrom: the zTracker module whose saved notes count as this sheet's until it writes its own
+ *   importFrom: the zTracker module whose saved notes count as this sheet's until it writes its own;
+ *   show: shown in the message it's kept with; template: its layout there, Handlebars HTML with the record as
+ *   `data` (zTracker's), '' to show every field
  */
 
 /** A small scene sheet, so the tracker works before any are imported or written */
@@ -54,7 +56,8 @@ export const STARTER_SHEET = Object.freeze({
                     type: 'object',
                     properties: {
                         name: { type: 'string' },
-                        clothing: { type: 'string', description: 'Everything they wear now' },
+                        clothing: { type: 'string', description: 'Everything they wear now, and how it\'s worn' },
+                        hair: { type: 'string', description: 'How their hair is worn now (down, ponytail, bun, braid, clipped up) and its state (neat, messy, wet)' },
                         position: { type: 'string', description: 'Pose and where they are' },
                         expression: { type: 'string', description: 'Face and mood' },
                     },
@@ -72,6 +75,8 @@ export const STARTER_SHEET = Object.freeze({
     chatModel: true,
     pictures: true,
     importFrom: '',
+    show: true,
+    template: '',
 });
 
 /**
@@ -116,6 +121,8 @@ export function normalizeSheet(raw) {
         chatModel: raw.chatModel !== false,
         pictures: raw.pictures !== false,
         importFrom: String(raw.importFrom ?? ''),
+        show: raw.show !== false,
+        template: String(raw.template ?? ''),
     };
 }
 
@@ -153,6 +160,7 @@ export function sheetFromZTracker(module, { pictures = true } = {}) {
         chatModel: Number(module.injection?.includeLastXMessages ?? 1) > 0,
         pictures,
         importFrom: module.id,
+        template: typeof preset?.html === 'string' ? preset.html : '',
     });
 }
 
@@ -477,4 +485,423 @@ export function renderNotesHtml(value) {
                 + `${empty ? '' : (field && typeof field === 'object' && !Array.isArray(field) ? table(field) : `<div class="pp-notes-value">${cell(field)}</div>`)}</details>`;
         })
         .join('');
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Showing a sheet in its message
+
+/** Compiled layouts, by their text */
+const compiledLayouts = new Map();
+
+/**
+ * A sheet's record as HTML for its message: in the sheet's own layout (zTracker's Handlebars HTML, with the
+ * record as `data`), or every field when it has none or its layout fails.
+ * @param {Sheet} sheet
+ * @param {Record<string, any>} value
+ * @param {{ Handlebars?: any, sanitize?: (html: string) => string }} [tools] SillyTavern's Handlebars and DOMPurify
+ * @returns {string}
+ */
+export function renderSheetHtml(sheet, value, { Handlebars = null, sanitize = html => html } = {}) {
+    if (sheet.template.trim() && Handlebars?.create) {
+        try {
+            let render = compiledLayouts.get(sheet.template);
+            if (!render) {
+                const env = Handlebars.create();
+                env.registerHelper('join', (list, separator) => (Array.isArray(list)
+                    ? list.filter(item => item !== null && item !== undefined && item !== '').join(typeof separator === 'string' ? separator : ', ')
+                    : (list ?? '')));
+                render = env.compile(sheet.template);
+                compiledLayouts.set(sheet.template, render);
+            }
+            const rest = valueOutsideLayout(sheet.template, sheet.schema, value);
+            const more = rest ? `<details class="pp-notes-outside"><summary>More fields</summary>${renderNotesHtml(rest)}</details>` : '';
+            return sanitize(render({ data: value }) + more);
+        } catch (error) {
+            console.warn('[Phone Photos]', `${sheet.name}: its layout couldn't be shown, so every field is`, error);
+        }
+    }
+    return sanitize(renderNotesHtml(value));
+}
+
+/**
+ * The parts of a record its layout doesn't show, such as a field added to the sheet after its layout was
+ * written, so they show below it; people keep their name. null when the layout shows every field.
+ * @param {string} template
+ * @param {any} schema
+ * @param {any} value
+ * @returns {Record<string, any> | null}
+ */
+export function valueOutsideLayout(template, schema, value) {
+    // Only what's inside {{ }} counts: a label such as "Face and hair:" isn't the hair field
+    const references = ` ${[...String(template).matchAll(/\{\{([\s\S]*?)\}\}/g)].map(match => match[1]).join(' ')}`;
+    const named = key => new RegExp(`[.\\s(|/]${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(references);
+    /**
+     * @param {any} node
+     * @param {any} part
+     * @returns {any}
+     */
+    const outside = (node, part) => {
+        if (!part || typeof part !== 'object' || Array.isArray(part)) {
+            return null;
+        }
+        const properties = node?.properties && typeof node.properties === 'object' ? node.properties : {};
+        const missing = {};
+        for (const [key, child] of Object.entries(properties)) {
+            const field = part[key];
+            if (isBlank(field)) {
+                continue;
+            }
+            if (!named(key)) {
+                missing[key] = field;
+                continue;
+            }
+            const kind = fieldKind(child);
+            if (kind === 'group') {
+                const inner = outside(child, field);
+                if (inner) {
+                    missing[key] = inner;
+                }
+            } else if (kind === 'entries' && Array.isArray(field)) {
+                const items = field.map((item) => {
+                    const inner = outside(child.items, item);
+                    return inner ? { ...(typeof item?.name === 'string' ? { name: item.name } : {}), ...inner } : null;
+                }).filter(Boolean);
+                if (items.length) {
+                    missing[key] = items;
+                }
+            }
+        }
+        return Object.keys(missing).length ? missing : null;
+    };
+    return outside(schema, value);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Editing a record in a form
+
+/**
+ * The schema of a part of a record: from the sheet's schema, or guessed from the value when it has none.
+ * @param {any} node
+ * @param {any} value
+ * @returns {any}
+ */
+function nodeFor(node, value) {
+    if (node && typeof node === 'object' && (node.type || node.properties || node.items || node.enum)) {
+        return node;
+    }
+    if (Array.isArray(value)) {
+        const objects = value.filter(item => item && typeof item === 'object' && !Array.isArray(item));
+        if (objects.length) {
+            const keys = [...new Set(objects.flatMap(item => Object.keys(item)))];
+            return { type: 'array', items: { type: 'object', properties: Object.fromEntries(keys.map(key => [key, {}])) } };
+        }
+        return { type: 'array', items: { type: 'string' } };
+    }
+    if (value && typeof value === 'object') {
+        return { type: 'object', properties: Object.fromEntries(Object.keys(value).map(key => [key, {}])) };
+    }
+    if (typeof value === 'number') {
+        return { type: 'number' };
+    }
+    if (typeof value === 'boolean') {
+        return { type: 'boolean' };
+    }
+    return { type: 'string' };
+}
+
+/**
+ * What kind of field a schema node is: text, number, boolean, list (of text), group or entries (a list of groups).
+ * @param {any} node
+ * @returns {'text' | 'number' | 'boolean' | 'list' | 'group' | 'entries'}
+ */
+export function fieldKind(node) {
+    const type = Array.isArray(node?.type) ? node.type.find(item => item !== 'null') : node?.type;
+    if (type === 'object' || (!type && node?.properties)) {
+        return 'group';
+    }
+    if (type === 'array') {
+        const items = node.items ?? {};
+        const itemType = Array.isArray(items.type) ? items.type.find(item => item !== 'null') : items.type;
+        return itemType === 'object' || (!itemType && items.properties) ? 'entries' : 'list';
+    }
+    if (type === 'number' || type === 'integer') {
+        return 'number';
+    }
+    if (type === 'boolean') {
+        return 'boolean';
+    }
+    return 'text';
+}
+
+/** @param {(string | number)[]} path */
+function pathAttr(path) {
+    return `data-path="${escapeHtml(JSON.stringify(path))}"`;
+}
+
+/** Where a new list entry's index goes in its template, until it's added */
+export const NEW_INDEX = '__pp_new__';
+
+/**
+ * The parts of a group, in the schema's order, then any the record has that the schema doesn't.
+ * @param {any} node
+ * @param {Record<string, any>} value
+ * @returns {[string, any][]}
+ */
+function groupParts(node, value) {
+    const properties = node?.properties && typeof node.properties === 'object' ? node.properties : {};
+    const keys = [...Object.keys(properties), ...Object.keys(value ?? {}).filter(key => !(key in properties))];
+    return keys.map(key => [key, nodeFor(properties[key], value?.[key])]);
+}
+
+/**
+ * One field of the form, and everything inside it.
+ * @param {string} key
+ * @param {any} node
+ * @param {any} value
+ * @param {(string | number)[]} path
+ * @returns {string}
+ */
+function formField(key, node, value, path) {
+    const label = escapeHtml(humanize(key));
+    const help = node?.description ? ` title="${escapeHtml(node.description)}"` : '';
+    const kind = fieldKind(node);
+    if (kind === 'group') {
+        const object = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+        return `<details class="pp-form-group" open><summary${help}>${label}</summary>`
+            + `<div class="pp-form-fields">${groupParts(node, object).map(([part, child]) => formField(part, child, object[part], [...path, part])).join('')}</div></details>`;
+    }
+    if (kind === 'entries') {
+        const items = Array.isArray(value) ? value : [];
+        const itemNode = nodeFor(node.items, items.find(item => item && typeof item === 'object'));
+        const entry = (item, index) => {
+            const object = item && typeof item === 'object' && !Array.isArray(item) ? item : {};
+            const title = typeof object.name === 'string' && object.name ? escapeHtml(object.name) : `${label}: new`;
+            return `<div class="pp-form-entry"><div class="pp-form-entry-bar"><b>${title}</b>`
+                + '<span class="pp-form-remove fa-solid fa-trash-can" title="Remove" tabindex="0"></span></div>'
+                + `<div class="pp-form-fields">${groupParts(itemNode, object).map(([part, child]) => formField(part, child, object[part], [...path, index, part])).join('')}</div></div>`;
+        };
+        return `<div class="pp-form-group pp-form-entries" ${pathAttr(path)} data-kind="entries"><div class="pp-form-entries-title"${help}>${label}</div>`
+            + `<div class="pp-form-entry-list">${items.map(entry).join('')}</div>`
+            + `<template class="pp-form-new">${entry({}, NEW_INDEX)}</template>`
+            + `<div class="menu_button pp-form-add" tabindex="0"><i class="fa-solid fa-plus"></i> Add to ${label.toLowerCase()}</div></div>`;
+    }
+    const field = (input, note = '') => `<label class="pp-form-field"><span class="pp-form-label"${help}>${label}${note}</span>${input}</label>`;
+    const placeholder = node?.description ? ` placeholder="${escapeHtml(clip(String(node.description), 200))}"` : '';
+    if (kind === 'boolean') {
+        return `<label class="pp-form-field pp-form-check"><input type="checkbox" ${pathAttr(path)} data-kind="boolean"${value === true ? ' checked' : ''}><span${help}>${label}</span></label>`;
+    }
+    if (kind === 'number') {
+        return field(`<input type="number" class="text_pole" ${pathAttr(path)} data-kind="number" value="${escapeHtml(Number.isFinite(Number(value)) && value !== '' && value !== null ? String(value) : '')}">`);
+    }
+    if (kind === 'list') {
+        const lines = (Array.isArray(value) ? value : (value ? [value] : [])).map(item => (item && typeof item === 'object' ? JSON.stringify(item) : String(item)));
+        return field(`<textarea class="text_pole pp-form-text" ${pathAttr(path)} data-kind="list" rows="${Math.min(8, Math.max(2, lines.length + 1))}"${placeholder}>${escapeHtml(lines.join('\n'))}</textarea>`, ' <small>(one per line)</small>');
+    }
+    const text = value === null || value === undefined ? '' : (typeof value === 'object' ? JSON.stringify(value) : String(value));
+    if (Array.isArray(node?.enum) && node.enum.length) {
+        const options = [...new Set([...node.enum.map(String), ...(text && !node.enum.map(String).includes(text) ? [text] : [])])];
+        return field(`<select class="text_pole" ${pathAttr(path)} data-kind="text">${['', ...options].map(option => `<option value="${escapeHtml(option)}"${option === text ? ' selected' : ''}>${escapeHtml(option)}</option>`).join('')}</select>`);
+    }
+    const rows = Math.min(8, Math.max(1, Math.ceil(text.length / 70) + (text.includes('\n') ? text.split('\n').length - 1 : 0)));
+    return field(`<textarea class="text_pole pp-form-text" ${pathAttr(path)} data-kind="text" rows="${rows}"${placeholder}>${escapeHtml(text)}</textarea>`);
+}
+
+/**
+ * A form for a record: a box for each field, in the schema's order, groups folding open, and lists of
+ * entries (such as the people in a scene) where each can be removed and new ones added.
+ * @param {any} schema
+ * @param {Record<string, any>} value
+ * @returns {string}
+ */
+export function buildRecordForm(schema, value) {
+    const node = nodeFor(schema, value);
+    return `<div class="pp-form-fields">${groupParts(node, value ?? {}).map(([key, child]) => formField(key, child, value?.[key], [key])).join('')}</div>`;
+}
+
+/**
+ * Whether a part of a record has nothing in it.
+ * @param {any} value
+ * @returns {boolean}
+ */
+function isBlank(value) {
+    if (value === '' || value === null || value === undefined) {
+        return true;
+    }
+    if (Array.isArray(value)) {
+        return value.every(isBlank);
+    }
+    if (typeof value === 'object') {
+        return Object.values(value).every(isBlank);
+    }
+    return false;
+}
+
+/**
+ * The record a form holds, from its boxes in the order they're shown.
+ * @param {{ path: (string | number)[], kind: string, value: any }[]} entries Each box: where it goes, its kind
+ *   (text, number, boolean, list, or entries for a list of entries, which may be empty) and what's in it
+ * @returns {Record<string, any>}
+ */
+export function recordFromForm(entries) {
+    const record = {};
+    const set = (path, value) => {
+        let target = record;
+        for (let i = 0; i < path.length - 1; i++) {
+            const key = path[i];
+            if (target[key] === undefined || target[key] === null || typeof target[key] !== 'object') {
+                target[key] = typeof path[i + 1] === 'number' ? [] : {};
+            }
+            target = target[key];
+        }
+        const last = path[path.length - 1];
+        if (value !== undefined || target[last] === undefined) {
+            target[last] = value;
+        }
+    };
+    for (const { path, kind, value } of entries) {
+        if (!Array.isArray(path) || !path.length || path.includes(NEW_INDEX)) {
+            continue;
+        }
+        if (kind === 'entries') {
+            set(path, undefined);
+            const parent = path.slice(0, -1).reduce((target, key) => target?.[key], record);
+            if (parent && !Array.isArray(parent[path[path.length - 1]])) {
+                parent[path[path.length - 1]] = [];
+            }
+        } else if (kind === 'boolean') {
+            set(path, !!value);
+        } else if (kind === 'number') {
+            set(path, String(value ?? '').trim() === '' ? '' : Number(value));
+        } else if (kind === 'list') {
+            set(path, String(value ?? '').split('\n').map(line => line.trim()).filter(Boolean));
+        } else {
+            set(path, String(value ?? ''));
+        }
+    }
+    // Entries removed or added leave gaps in the numbering; entries left empty are dropped
+    const compact = (value) => {
+        if (Array.isArray(value)) {
+            return value.filter(item => item !== undefined).map(compact).filter(item => !(item && typeof item === 'object' && !Array.isArray(item) && isBlank(item)));
+        }
+        if (value && typeof value === 'object') {
+            return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, compact(item)]));
+        }
+        return value;
+    };
+    return compact(record);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Editing a sheet's fields
+
+/** The kinds of field a sheet can have, as they're named in the editor */
+export const FIELD_KINDS = Object.freeze({
+    text: 'Text',
+    number: 'Number',
+    boolean: 'Yes or no',
+    list: 'List of text',
+    group: 'Group of fields',
+    entries: 'List of entries (like people)',
+});
+
+/**
+ * A field of a sheet, as the field editor shows it. node is the schema it came from, so what the editor
+ * doesn't show (choices, limits) is kept; oldKey is its name when it came, to keep it required.
+ * @typedef {{ key: string, kind: keyof typeof FIELD_KINDS, description: string, children: SheetField[], node: any, oldKey: string }} SheetField
+ */
+
+/**
+ * The fields of a schema, for the field editor.
+ * @param {any} schema
+ * @returns {SheetField[]}
+ */
+export function fieldsFromSchema(schema) {
+    const properties = schema?.properties && typeof schema.properties === 'object' ? schema.properties : {};
+    return Object.entries(properties).map(([key, node]) => {
+        const kind = fieldKind(node);
+        const inner = kind === 'entries' ? node.items : node;
+        return {
+            key,
+            kind,
+            description: String(node?.description ?? ''),
+            children: kind === 'group' || kind === 'entries' ? fieldsFromSchema(inner) : [],
+            node: structuredClone(node ?? {}),
+            oldKey: key,
+        };
+    });
+}
+
+/**
+ * A schema from the field editor's fields, keeping what the editor doesn't show from the schema it came from.
+ * A group that required all its fields still does, new ones included.
+ * @param {SheetField[]} fields
+ * @param {any} [base] The schema the fields came from
+ * @returns {any}
+ */
+export function schemaFromFields(fields, base = { type: 'object' }) {
+    const schema = structuredClone(base && typeof base === 'object' ? base : {});
+    schema.type = 'object';
+    const used = new Set();
+    const properties = {};
+    for (const field of fields) {
+        const key = String(field.key ?? '').trim().replace(/\s+/g, '_');
+        if (!key || used.has(key)) {
+            continue;
+        }
+        used.add(key);
+        const sameKind = fieldKind(field.node) === field.kind;
+        let node = sameKind ? structuredClone(field.node ?? {}) : {};
+        if (field.kind === 'group') {
+            node = schemaFromFields(field.children ?? [], sameKind ? node : { type: 'object' });
+        } else if (field.kind === 'entries') {
+            node.type = 'array';
+            node.items = schemaFromFields(field.children ?? [], sameKind && node.items ? node.items : { type: 'object' });
+        } else if (field.kind === 'list') {
+            node.type = 'array';
+            node.items = sameKind && node.items ? node.items : { type: 'string' };
+        } else {
+            node.type = field.kind === 'text' ? 'string' : field.kind;
+            delete node.properties;
+            delete node.items;
+        }
+        if (String(field.description ?? '').trim()) {
+            node.description = String(field.description).trim();
+        } else {
+            delete node.description;
+        }
+        properties[key] = node;
+    }
+    const before = Object.keys(base?.properties ?? {});
+    const required = Array.isArray(base?.required) ? base.required : null;
+    schema.properties = properties;
+    if (required) {
+        const allRequired = before.length > 0 && before.every(key => required.includes(key));
+        schema.required = fields
+            .filter(field => used.has(String(field.key ?? '').trim().replace(/\s+/g, '_')))
+            .filter(field => (field.oldKey && required.includes(field.oldKey)) || (!field.oldKey && allRequired) || allRequired)
+            .map(field => String(field.key).trim().replace(/\s+/g, '_'));
+    }
+    return schema;
+}
+
+/**
+ * Brings the field editor's fields up to date with the schema made from them, in place (the editor's rows hold
+ * them): each takes its normalized name, and the node it became, as what it came from.
+ * @param {SheetField[]} fields
+ * @param {any} schema
+ */
+export function settleFields(fields, schema) {
+    for (const field of fields) {
+        const key = String(field.key ?? '').trim().replace(/\s+/g, '_');
+        const node = schema?.properties?.[key];
+        if (!key || !node) {
+            continue;
+        }
+        field.key = key;
+        field.oldKey = key;
+        field.node = structuredClone(node);
+        if (field.kind === 'group' || field.kind === 'entries') {
+            settleFields(field.children ?? [], field.kind === 'entries' ? node.items : node);
+        }
+    }
 }

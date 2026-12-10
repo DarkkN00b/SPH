@@ -267,44 +267,22 @@
     margin-top: 0.8em;
 }
 
-/* The 👁 under each message, and what's being written for it */
-.mes_block .pp-footer {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 1.4em;
-    margin-top: 2px;
-    font-size: 0.9em;
+/* The 👁 in the bar under the chat, after ☰ and the wand */
+#pp_eye_button {
+    order: 5;
 }
 
-.mes_block .pp-footer .pp-eye {
-    cursor: pointer;
-    padding: 2px 6px;
-    opacity: 0.45;
-    transition: opacity 0.15s;
-}
-
-.mes_block .pp-footer .pp-eye:hover,
-.mes_block .pp-footer .pp-eye:focus-visible,
-.mes_block .pp-footer .pp-eye.fa-beat-fade {
+#pp_eye_button.fa-beat-fade {
     opacity: 1;
-}
-
-.mes_block .pp-footer .pp-sheet-status {
-    font-size: 0.85em;
-    opacity: 0.8;
-}
-
-.mes_block .pp-footer .pp-sheet-stop {
-    cursor: pointer;
-    margin-left: 4px;
 }
 
 .pp-menu {
     position: fixed;
     z-index: 10000;
-    min-width: 220px;
+    min-width: 240px;
     max-width: calc(100vw - 16px);
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
     padding: 4px;
     border: 1px solid var(--SmartThemeBorderColor);
     border-radius: 10px;
@@ -313,17 +291,181 @@
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
 }
 
-.pp-menu .pp-menu-item {
+.pp-menu .pp-menu-item,
+.pp-menu .pp-menu-header {
     display: flex;
     align-items: center;
     gap: 10px;
     padding: 9px 12px;
     border-radius: 6px;
+}
+
+.pp-menu .pp-menu-item {
     cursor: pointer;
 }
 
-.pp-menu .pp-menu-item:hover {
+.pp-menu .pp-menu-header {
+    padding: 8px 12px 2px;
+    font-size: 0.85em;
+    opacity: 0.6;
+    border-top: 1px solid var(--SmartThemeBorderColor);
+    margin-top: 4px;
+}
+
+.pp-menu .pp-menu-item:hover,
+.pp-menu .pp-menu-item:focus-visible {
     background-color: var(--white30a);
+}
+
+/* Sheets in a message, above its text, where zTracker showed its notes */
+.mes_block .pp-sheets {
+    margin: 2px 0 6px;
+}
+
+.mes_block .pp-sheets-list:empty,
+.mes_block .pp-sheets-status:empty {
+    display: none;
+}
+
+.mes_block .pp-sheet {
+    margin-bottom: 4px;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 8px;
+    background-color: var(--black30a);
+}
+
+.mes_block .pp-sheet-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 3px 8px;
+    font-size: 0.85em;
+}
+
+.mes_block .pp-sheet-name {
+    cursor: pointer;
+    font-weight: bold;
+    opacity: 0.85;
+    user-select: none;
+}
+
+.mes_block .pp-sheet-name small {
+    font-weight: normal;
+    opacity: 0.7;
+}
+
+.mes_block .pp-sheet-name .fa-chevron-down {
+    transition: transform 0.15s;
+}
+
+.mes_block .pp-sheet.pp-folded .pp-sheet-name .fa-chevron-down {
+    transform: rotate(-90deg);
+}
+
+.mes_block .pp-sheet.pp-folded .pp-sheet-body {
+    display: none;
+}
+
+.mes_block .pp-sheet-tools {
+    display: flex;
+    gap: 12px;
+}
+
+.mes_block .pp-sheet-tools i,
+.mes_block .pp-sheet-stop {
+    cursor: pointer;
+    opacity: 0.45;
+    transition: opacity 0.15s;
+}
+
+.mes_block .pp-sheet-tools i:hover,
+.mes_block .pp-sheet-tools i:focus-visible,
+.mes_block .pp-sheet-stop:hover {
+    opacity: 1;
+}
+
+.mes_block .pp-sheet-failed {
+    border-color: var(--warning, #e8a33d);
+}
+
+.mes_block .pp-sheet-problem {
+    opacity: 0.85;
+}
+
+.mes_block .pp-sheet-body {
+    padding: 0 8px 6px;
+}
+
+.mes_block .pp-sheets-status {
+    font-size: 0.85em;
+    opacity: 0.8;
+    padding: 2px 4px;
+}
+
+/* A sheet's record: in zTracker's layout, or every field */
+.pp-sheet-body .ztracker_default_mes_template,
+.pp-sheet-body .ztracker_plot_steer_mes_template {
+    font-size: smaller;
+}
+
+.pp-sheet-body .ztracker_default_mes_template table {
+    border-collapse: collapse;
+}
+
+.pp-sheet-body .ztracker_default_mes_template tr td {
+    vertical-align: top;
+    padding: 1px 4px;
+}
+
+.pp-sheet-body .ztracker_default_mes_template tr td:first-child {
+    text-align: right;
+    font-weight: bold;
+    white-space: nowrap;
+}
+
+.pp-sheet-body .ztracker_default_mes_template details summary {
+    cursor: pointer;
+    font-weight: bold;
+}
+
+.pp-sheet-body .ztracker_default_mes_template details table,
+.pp-sheet-body .ztracker_default_mes_template details .mes_ztracker_characters {
+    padding-left: 20px;
+}
+
+.pp-sheet-body .ztracker_default_mes_template hr {
+    margin: 4px 0;
+}
+
+.pp-sheet-body .pp-notes-part summary {
+    cursor: pointer;
+    font-weight: bold;
+    margin: 4px 0;
+}
+
+.pp-sheet-body .pp-notes-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.92em;
+}
+
+.pp-sheet-body .pp-notes-table td {
+    vertical-align: top;
+    padding: 2px 6px;
+    border-bottom: 1px solid var(--SmartThemeBorderColor);
+}
+
+.pp-sheet-body .pp-notes-key {
+    width: 1%;
+    white-space: nowrap;
+    opacity: 0.75;
+}
+
+.pp-sheet-body .pp-notes-item {
+    margin: 4px 0 8px;
+    padding-left: 6px;
+    border-left: 2px solid var(--SmartThemeBorderColor);
 }
 
 /* A sheet, read in its popup */
@@ -337,38 +479,123 @@
     opacity: 0.8;
 }
 
-.pp-notes .pp-notes-part summary {
+/* A sheet's record, edited in a form */
+.pp-form {
+    text-align: left;
+}
+
+.pp-form .pp-form-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.pp-form .pp-form-head h3 {
+    margin: 0;
+}
+
+.pp-form .pp-form-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.pp-form .pp-form-body {
+    margin-top: 8px;
+}
+
+.pp-form .pp-form-field {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.pp-form .pp-form-check {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+}
+
+.pp-form .pp-form-label {
+    font-size: 0.85em;
+    font-weight: bold;
+    opacity: 0.8;
+}
+
+.pp-form .pp-form-text {
+    resize: vertical;
+    margin: 0;
+}
+
+.pp-form .pp-form-group {
+    padding: 4px 8px 8px;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 8px;
+}
+
+.pp-form details.pp-form-group > summary,
+.pp-form .pp-form-entries-title {
     cursor: pointer;
     font-weight: bold;
-    margin: 6px 0;
+    margin: 2px 0 6px;
 }
 
-.pp-notes .pp-notes-table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 0.92em;
+.pp-form .pp-form-entries-title {
+    cursor: default;
 }
 
-.pp-notes .pp-notes-table td {
-    vertical-align: top;
-    padding: 3px 6px;
-    border-bottom: 1px solid var(--SmartThemeBorderColor);
+.pp-form .pp-form-entry-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
 }
 
-.pp-notes .pp-notes-key {
-    width: 1%;
-    white-space: nowrap;
-    opacity: 0.75;
+.pp-form .pp-form-entry {
+    padding: 4px 8px 8px;
+    border-left: 3px solid var(--SmartThemeQuoteColor, var(--SmartThemeBorderColor));
+    background-color: var(--black30a);
+    border-radius: 6px;
 }
 
-.pp-notes .pp-notes-item {
-    margin: 4px 0 8px;
-    padding-left: 6px;
-    border-left: 2px solid var(--SmartThemeBorderColor);
+.pp-form .pp-form-entry-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
 }
 
+.pp-form .pp-form-remove {
+    cursor: pointer;
+    opacity: 0.5;
+}
+
+.pp-form .pp-form-remove:hover,
+.pp-form .pp-form-remove:focus-visible {
+    opacity: 1;
+}
+
+.pp-form .pp-form-add {
+    align-self: flex-start;
+    width: fit-content;
+    margin-top: 6px;
+}
+
+.pp-form .pp-form-raw {
+    margin-top: 8px;
+    font-family: var(--monoFontFamily, monospace);
+}
+
+/* Settings: the sheets */
 .phone-photos-settings .pp_warning {
     color: var(--warning, #e8a33d);
+}
+
+.phone-photos-settings .pp_ztracker_warning {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
 }
 
 .phone-photos-settings .pp_sheet_fields {
@@ -376,4 +603,82 @@
     flex-direction: column;
     gap: 2px;
     margin: 6px 0;
+}
+
+.phone-photos-settings .pp_sheet_section {
+    margin-top: 8px;
+    font-weight: bold;
+}
+
+.phone-photos-settings .pp_sheet_more > summary {
+    cursor: pointer;
+    margin: 8px 0 4px;
+    opacity: 0.85;
+}
+
+.phone-photos-settings .pp_sheet_more {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.phone-photos-settings .pp-fields-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.phone-photos-settings .pp-fields-row {
+    padding: 4px 6px;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 6px;
+}
+
+.phone-photos-settings .pp-fields-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.phone-photos-settings .pp-fields-key {
+    flex: 1 1 35%;
+    min-width: 0;
+    margin: 0;
+}
+
+.phone-photos-settings .pp-fields-kind {
+    flex: 1 1 40%;
+    min-width: 0;
+    margin: 0;
+}
+
+.phone-photos-settings .pp-fields-description {
+    margin: 4px 0 0;
+    font-size: 0.9em;
+}
+
+.phone-photos-settings .pp-fields-tool {
+    cursor: pointer;
+    opacity: 0.55;
+    padding: 2px;
+}
+
+.phone-photos-settings .pp-fields-tool:hover,
+.phone-photos-settings .pp-fields-tool:focus-visible {
+    opacity: 1;
+}
+
+.phone-photos-settings .pp-fields-tool.disabled {
+    opacity: 0.15;
+    cursor: default;
+}
+
+.phone-photos-settings .pp-fields-children {
+    margin: 6px 0 2px 12px;
+    padding-left: 8px;
+    border-left: 2px solid var(--SmartThemeBorderColor);
+}
+
+.phone-photos-settings .pp-fields-add {
+    width: fit-content;
 }

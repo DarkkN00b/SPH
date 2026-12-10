@@ -797,11 +797,14 @@ export function getLookGuards(prompt) {
 export function buildBasePromptRequest({ name, text, style }) {
     const natural = (STYLE_PRESETS[style]?.format ?? 'tags') === 'natural';
     const formatRules = natural
-        ? ['Write one or two plain sentences on how they look: hair, eyes, face, skin, build, chest and permanent marks such as tattoos. No tags and no lists.',
+        ? ['Write one or two plain sentences on how they look: hair (colour, length, texture), eyes, face, skin, build, chest and permanent marks such as tattoos. '
+            + 'Leave out how the hair is worn (ponytail, bun, braid, down): that changes from scene to scene. No tags and no lists.',
             'Reply with the base prompt only: no explanations, quality tags or artist names.']
         : ['Reply with two lines and nothing else: no explanations, quality tags or artist names.',
-            'Base: comma-separated Danbooru tags for how they look dressed: first 1girl, 1boy or 1other, then hair colour, hair length and hairstyle, eye colour, '
-                + 'face details (freckles, mole, glasses, beard), skin, build, chest size, and permanent marks that show when dressed (tattoos, piercings, scars) with where they are. '
+            'Base: comma-separated Danbooru tags for how they look dressed: first 1girl, 1boy or 1other, then hair colour, hair length, its texture and a cut that stays '
+                + '(wavy hair, curly hair, bangs, bob cut), eye colour, face details (freckles, mole, glasses, beard), skin, build, chest size, '
+                + 'and permanent marks that show when dressed (tattoos, piercings, scars) with where they are. '
+                + 'Leave out how the hair is worn (ponytail, hair bun, braid, twintails, hair down): that changes from scene to scene and is kept with their outfit. '
                 + DANBOORU_WORDS,
             'Undressed: Danbooru tags for what only shows undressed, used only in pictures that show it: genitals and pubic hair (shaved pussy, pubic hair, large penis), '
                 + 'nipples and areolae (puffy nipples, large areolae), and piercings or tattoos there (nipple piercing, pubic tattoo). NONE when the card says nothing about them.'];
@@ -877,6 +880,9 @@ const LOOK_KINDS = [
     /^(?:(?:light|dark)\s+)?(?:black|brown|blue|green|grey|gray|red|pink|purple|yellow|orange|aqua|hazel|amber|golden|silver)\s+eyes$/i,
     /^(?:flat chest|(?:small|medium|large|huge|gigantic)\s+breasts)$/i,
 ];
+
+/** How hair is worn at the moment, which the outfit line carries and a base prompt's own gives way to */
+const HAIRSTYLE = /^(?:(?:high|low|side|short|long|messy|loose|tight)\s+)?(?:ponytail|twintails|pigtails|braids?|twin braids|french braid|crown braid|single braid|side braid|hair bun|single hair bun|double bun|bun|updo|half updo|hair up|hair down|loose hair|tied hair|hair tied|hair over shoulder|hair over one shoulder|messy hair|wet hair|bedhead|disheveled hair|hair in a towel|towel on head)$/i;
 
 /**
  * How many people a prompt's count tags say are in the picture, or null when it has none.
@@ -980,11 +986,16 @@ export function mergeBasePrompts(prompt, bases) {
     const given = bases.map(base => (typeof base === 'string' ? { looks: base } : base));
     // What the picture shows: the writer's tags and the outfits, not the looks that wait to be shown
     const shown = [...tags, ...given.flatMap(base => [...splitTags(base.looks).filter(tag => !undressedPart(tag)), ...splitTags(base.outfit ?? '')])].join(', ');
-    const baseTags = given.flatMap(base => [
-        ...splitTags(withoutUndressedLooks(base.looks, shown)),
-        ...showUndressedLooks(base.undressed ?? '', shown),
-        ...splitTags(base.outfit ?? ''),
-    ]);
+    const baseTags = given.flatMap((base) => {
+        const outfit = splitTags(base.outfit ?? '');
+        // How the hair is worn now, from the outfit line, replaces a hairstyle the base prompt still has
+        const hairNow = outfit.some(tag => HAIRSTYLE.test(tag));
+        return [
+            ...splitTags(withoutUndressedLooks(base.looks, shown)).filter(tag => !(hairNow && HAIRSTYLE.test(tag))),
+            ...showUndressedLooks(base.undressed ?? '', shown),
+            ...outfit,
+        ];
+    });
     if (!baseTags.length) {
         return tags.join(', ');
     }
@@ -1075,8 +1086,10 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + (bases.length ? '' : ' Then write "Prompt: " and the prompt.');
     const outfitLines = `${rated ? 'After the Rating line, write' : pov ? 'Start your reply with' : 'After the Why line, write'} one line per person: ${bases.map(base => `"Outfit ${base.name}: "`).join(', ')} and `
         + (format === 'natural' ? 'a short list of' : 'the tags for')
-        + ' everything they are wearing right now and how it\'s worn (black dress, dress pulled up, bra pull, high heels; nude when they wear nothing). '
-        + 'Start from their outfit so far, when given, and change only what the photo description, scene notes or latest messages say changed. ';
+        + ' everything they are wearing right now and how it\'s worn (black dress, dress pulled up, bra pull, high heels; nude when they wear nothing), '
+        + 'then how their hair is worn right now (hair down, ponytail, hair bun, braid, twintails, messy hair, wet hair). '
+        + 'Start from their outfit so far, when given, and change only what the photo description, scene notes or latest messages say changed; '
+        + 'with no outfit so far, take the hair from those, else as their card usually has it. ';
     const baseRule = !bases.length ? '' : format === 'natural'
         ? `${baseNames}: describe how they look with their base prompt below, keeping its words. ${outfitLines}`
             + 'Then write "Prompt: " and the sentences, describing that outfit too.'
@@ -1091,6 +1104,8 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         'Everyone is an adult; describe them as adults.',
         'How people look comes from their character sheet: keep hair colour and length, eye colour, skin, face details (freckles, beard, glasses), build and chest exactly as the sheet says, '
             + 'the same in every photo. Don\'t invent body traits the sheet and the scene don\'t give.',
+        'How hair is worn changes, like clothes: give everyone their hairstyle right now (hair down, ponytail, hair bun, braid, twintails) and its state (messy hair, wet hair), '
+            + 'from the photo description first, then their hair in the scene notes, then the latest messages; otherwise as it was, or as their card usually has it.',
         'Clothes, place, time of day, lighting, pose and what\'s happening come from the photo description first, then the scene notes and latest messages.',
         'Dress everyone in the picture exactly as they are dressed right now: the photo description first, then their clothing in the scene notes, then the latest messages. '
             + 'Name every piece that shows in the frame with its colour and how it\'s worn (black dress, dress pulled up, open shirt, oversized shirt, off shoulder, bra pull, panties aside, '

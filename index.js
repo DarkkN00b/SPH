@@ -63,16 +63,23 @@ import {
 import { generateKyruneImage, listKyruneModels } from './kyrune.js';
 import {
     CHAT_NOTES_KEY,
+    FIELD_KINDS,
+    NEW_INDEX,
     NOTES_KEY,
     STARTER_SHEET,
+    buildRecordForm,
     buildSheetInjection,
     buildSheetRequest,
+    fieldsFromSchema,
     findNotes,
     getOwnNote,
     isBusyError,
     normalizeSheet,
     parseSheetReply,
-    renderNotesHtml,
+    recordFromForm,
+    renderSheetHtml,
+    schemaFromFields,
+    settleFields,
     sheetFromZTracker,
 } from './sheets.js';
 
@@ -146,7 +153,9 @@ const DEFAULT_SETTINGS = Object.freeze({
      * The built-in tracker (sheets, kept in `sheets`): enabled: write and use sheets; profile: the connection that
      * writes them, '' for the prompt model's; inject: the chat model reads them, `depth` messages from the end
      */
-    tracker: Object.freeze({ enabled: false, profile: '', inject: true, depth: 1 }),
+    tracker: Object.freeze({ enabled: true, profile: '', inject: true, depth: 1 }),
+    /** Sheets folded up in messages, by sheet id */
+    sheetsFolded: Object.freeze({}),
 });
 
 /** Old default screenshot tags, which made the model draw a phone screen instead of the photo in it */
@@ -196,6 +205,11 @@ function getSettings() {
         }
     }
     // Pictures used to be made automatically by default; switched off once, then it's the user's choice again
+    // Sheets replace zTracker: on once for settings saved while they were off by default, then the user's choice
+    if (!settings.sheetsOnReset) {
+        settings.tracker.enabled = true;
+        settings.sheetsOnReset = true;
+    }
     if (!settings.autoGenerateReset) {
         settings.autoGenerate = false;
         settings.autoGenerateReset = true;
@@ -1484,10 +1498,10 @@ function renderOutfit(avatar) {
         return [];
     }
     const latest = findLatestOutfit(context.chat ?? [], (context.chat?.length ?? 0) - 1, avatar, { start: getStartOutfit(avatar) });
-    const label = latest && latest.messageId >= 0 ? `Outfit in this chat (from their picture in message ${latest.messageId})` : 'Outfit in this chat';
+    const label = latest && latest.messageId >= 0 ? `Outfit and hair in this chat (from their picture in message ${latest.messageId})` : 'Outfit and hair in this chat';
     const area = $('<textarea class="text_pole textarea_compact pp_card_outfit" rows="2"></textarea>')
         .val(latest?.outfit ?? '')
-        .attr('placeholder', 'Nothing yet: written with their next picture in this chat, from the scene. Type one to start them in it.')
+        .attr('placeholder', 'Nothing yet: written with their next picture in this chat, from the scene. Type one (clothes, then how the hair is worn) to start them in it.')
         .on('change', function () {
             saveOutfit(avatar, String($(this).val() ?? '').trim()).catch(error => console.error(LOG_PREFIX, error));
         });
@@ -1565,11 +1579,11 @@ function renderTrackerModules() {
 /** Shows the sheets' settings when they're on, zTracker's otherwise, and warns while both trackers are on. */
 function updateTrackerBlock() {
     const on = isSheetTrackerOn();
+    const both = on && isTrackerOn();
     $('#pp_tracker_block').toggle(on);
     $('#pp_ztracker_block').toggle(!on);
-    $('#pp_tracker_warning')
-        .text(on && isTrackerOn() ? 'zTracker is still on: switch it off under Extensions, or both write notes after every reply.' : '')
-        .toggle(on && isTrackerOn());
+    $('#pp_tracker_warning_text').text(both ? 'zTracker is still on, so both write after every reply: twice the cost, and Kyrune busy.' : '');
+    $('#pp_tracker_warning').toggle(both);
 }
 
 /**
@@ -1599,12 +1613,14 @@ function renderSheetFields(selectId) {
      * @param {JQuery} input
      * @param {string} [help]
      */
+    /** Where the next setting goes: the sheet's box, then More */
+    let target = box;
     const field = (label, input, help) => {
         const id = `pp_sheet_${Math.random().toString(36).slice(2, 8)}`;
         input.attr('id', id);
-        box.append($(`<label for="${id}">`).append($('<small>').text(label)), input);
+        target.append($(`<label for="${id}">`).append($('<small>').text(label)), input);
         if (help) {
-            box.append($('<small class="pp_help">').text(help));
+            target.append($('<small class="pp_help">').text(help));
         }
         return input;
     };
@@ -1637,7 +1653,8 @@ function renderSheetFields(selectId) {
             sheet[key] = !!$(this).prop('checked');
             save();
         });
-        box.append($('<label class="checkbox_label">').append(input, $('<span>').text(label)));
+        target.append($('<label class="checkbox_label">').append(input, $('<span>').text(label)));
+        return input;
     };
     const number = (label, key, min, max) => field(label, $(`<input type="number" class="text_pole" min="${min}" max="${max}" step="1">`).val(sheet[key]))
         .on('input', function () {
@@ -1648,24 +1665,160 @@ function renderSheetFields(selectId) {
             }
         });
 
-    text('Name', 'name');
-    choice('Written', 'runs', { reply: 'After every reply from the character', ask: 'When I ask (👁 under a message)' });
+    text('Name', 'name').on('change', renderAllSheets);
+    choice('Written', 'runs', { reply: 'After every reply from the character', ask: 'When I ask (from the 👁 in the bar, or ↻ on it in a message)' });
     choice('Kept', 'keep', { message: 'With each reply: how things are at that message', chat: 'For the whole chat, until written again' });
+    check('Shown in its message', 'show').on('input', renderAllSheets);
     check('The chat model reads it', 'chatModel');
     check('Pictures use it', 'pictures');
+
+    // The fields: what the model writes in it
+    box.append($('<div class="pp_sheet_section">').text('Fields: what the model writes in it'));
+    if (sheet.template.trim()) {
+        box.append($('<small class="pp_help">').text('In messages it\'s shown in zTracker\'s layout (under More), which shows only the fields written into it. Empty the layout to show every field.'));
+    }
+    const fieldsBox = $('<div class="pp-fields">');
+    box.append(fieldsBox);
+    let fields = fieldsFromSchema(sheet.schema);
+    const schemaText = $('<textarea class="text_pole textarea_compact" rows="10">').val(JSON.stringify(sheet.schema, null, 1));
+    const commitFields = () => {
+        sheet.schema = schemaFromFields(fields, sheet.schema);
+        settleFields(fields, sheet.schema);
+        save();
+        if (!schemaText.is(':focus')) {
+            schemaText.val(JSON.stringify(sheet.schema, null, 1));
+        }
+    };
+    /** @returns {import('./sheets.js').SheetField} */
+    const newField = (items, key = '') => {
+        let name = key;
+        for (let n = 1; !name || items.some(item => item.key === name); n++) {
+            name = `${key || 'field'}${n}`;
+        }
+        return { key: name, kind: 'text', description: '', children: [], node: {}, oldKey: '' };
+    };
+    /**
+     * @param {import('./sheets.js').SheetField[]} items
+     * @returns {JQuery}
+     */
+    const fieldList = (items) => {
+        const list = $('<div class="pp-fields-list">');
+        items.forEach((item, index) => list.append(fieldRow(items, item, index)));
+        list.append($('<div class="menu_button pp-fields-add" tabindex="0">').html('<i class="fa-solid fa-plus"></i> Add a field').on('click', () => {
+            const added = newField(items);
+            items.push(added);
+            commitFields();
+            drawFields();
+            fieldsBox.find('.pp-fields-key').filter((_, input) => $(input).data('field') === added).trigger('focus').trigger('select');
+        }));
+        return list;
+    };
+    /**
+     * @param {import('./sheets.js').SheetField[]} items
+     * @param {import('./sheets.js').SheetField} item
+     * @param {number} index
+     * @returns {JQuery}
+     */
+    const fieldRow = (items, item, index) => {
+        const row = $('<div class="pp-fields-row">');
+        const key = $('<input type="text" class="text_pole pp-fields-key" placeholder="Name" title="Its name in the record (no spaces)">')
+            .val(item.key)
+            .data('field', item)
+            .on('change', function () {
+                item.key = String($(this).val() ?? '').trim().replace(/\s+/g, '_');
+                $(this).val(item.key);
+                commitFields();
+            });
+        const kind = $('<select class="text_pole pp-fields-kind" title="What kind of field it is">');
+        for (const [value, label] of Object.entries(FIELD_KINDS)) {
+            kind.append($('<option>').val(value).text(label));
+        }
+        kind.val(item.kind).on('change', function () {
+            item.kind = /** @type {any} */ (String($(this).val()));
+            if (item.kind === 'group' || item.kind === 'entries') {
+                if (!item.children.length) {
+                    item.children.push(newField(item.children, item.kind === 'entries' ? 'name' : ''));
+                }
+            } else {
+                item.children = [];
+            }
+            commitFields();
+            drawFields();
+        });
+        const tool = (icon, title, action, disabled = false) => $(`<i class="fa-solid ${icon} pp-fields-tool" tabindex="0"></i>`)
+            .attr('title', title)
+            .toggleClass('disabled', disabled)
+            .on('click', () => {
+                if (!disabled) {
+                    action();
+                }
+            });
+        const move = (to) => {
+            items.splice(to, 0, items.splice(index, 1)[0]);
+            commitFields();
+            drawFields();
+        };
+        const remove = async () => {
+            if (item.children.length) {
+                const sure = await getContext().callGenericPopup(`Remove "${escapeHtml(item.key)}" and the ${item.children.length} fields in it?`, getContext().POPUP_TYPE.CONFIRM);
+                if (!sure) {
+                    return;
+                }
+            }
+            items.splice(items.indexOf(item), 1);
+            commitFields();
+            drawFields();
+        };
+        const description = $('<input type="text" class="text_pole pp-fields-description" placeholder="What the model writes here (it reads this)">')
+            .val(item.description)
+            .on('input', function () {
+                item.description = String($(this).val() ?? '');
+                commitFields();
+            });
+        row.append(
+            $('<div class="pp-fields-line">').append(
+                key,
+                kind,
+                tool('fa-arrow-up', 'Move up', () => move(index - 1), index === 0),
+                tool('fa-arrow-down', 'Move down', () => move(index + 1), index === items.length - 1),
+                tool('fa-trash-can', 'Remove this field', () => remove().catch(error => console.error(LOG_PREFIX, error))),
+            ),
+            description,
+        );
+        if (item.kind === 'group' || item.kind === 'entries') {
+            row.append($('<div class="pp-fields-children">')
+                .append($('<small>').text(item.kind === 'entries' ? 'Each entry has:' : 'In it:'), fieldList(item.children)));
+        }
+        return row;
+    };
+    const drawFields = () => {
+        fieldsBox.empty().append(fieldList(fields));
+    };
+    fieldsBox.on('keydown', '[tabindex]', function (event) {
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            $(this).trigger('click');
+        }
+    });
+    drawFields();
+
+    // The rest, folded away
+    const more = $('<details class="pp_sheet_more"><summary>More: header, what it reads, prompts, layout, JSON</summary></details>');
+    box.append(more);
+    target = more;
     text('Header: what the chat model and other sheets see above it', 'header');
     number('Messages it reads (the latest ones)', 'messages', 1, 100);
     number('Longest answer (tokens; reasoning models need room to think)', 'maxTokens', 500, 64000);
 
     const others = settings.sheets.filter(item => item !== sheet);
     if (others.length) {
-        box.append($('<small>').text('Sheets it reads:'));
+        more.append($('<small>').text('Sheets it reads:'));
         for (const other of others) {
             const input = $('<input type="checkbox">').prop('checked', sheet.reads.includes(other.id)).on('input', function () {
                 sheet.reads = $(this).prop('checked') ? [...new Set([...sheet.reads, other.id])] : sheet.reads.filter(id => id !== other.id);
                 save();
             });
-            box.append($('<label class="checkbox_label">').append(input, $('<span>').text(other.name)));
+            more.append($('<label class="checkbox_label">').append(input, $('<span>').text(other.name)));
         }
     }
 
@@ -1683,8 +1836,10 @@ function renderSheetFields(selectId) {
     area('Dice and switches (macros like {{random::a::b}} and {{roll:1d20}} come out new each time)', 'dice', 3);
     area('System prompt (empty: Phone Photos\' own)', 'systemPrompt', 4);
     area('Instructions ({{schema}} and {{example_response}} are filled in)', 'instructions', 8);
+    area('Layout in messages (HTML: {{data.place}} for a field, {{join data.present ", "}}, {{#each data.characters as |c|}}…{{/each}}; empty: every field, laid out on its own)', 'template', 6)
+        .on('change', renderAllSheets);
     const schemaError = $('<small class="pp_help pp_warning">').hide();
-    field('Schema (JSON): the fields the record has', $('<textarea class="text_pole textarea_compact" rows="8">').val(JSON.stringify(sheet.schema, null, 1)))
+    field('Fields as JSON (a JSON schema; the same as the fields above)', schemaText)
         .on('input', function () {
             try {
                 const schema = JSON.parse(String($(this).val() ?? ''));
@@ -1692,13 +1847,15 @@ function renderSheetFields(selectId) {
                     throw new Error('it has to be a JSON object');
                 }
                 sheet.schema = schema;
+                fields = fieldsFromSchema(schema);
+                drawFields();
                 schemaError.hide();
                 save();
             } catch (error) {
                 schemaError.text(`Not saved: ${error.message}`).show();
             }
         });
-    box.append(schemaError, $('<small class="pp_help">').text(`Id: ${sheet.id}${sheet.importFrom ? `; zTracker's ${sheet.importFrom} notes count as its own until it writes them` : ''}`));
+    more.append(schemaError, $('<small class="pp_help">').text(`Id: ${sheet.id}${sheet.importFrom ? `; zTracker's ${sheet.importFrom} notes count as its own until it writes them` : ''}`));
 }
 
 /**
@@ -2050,8 +2207,7 @@ function findLastMessageId() {
 
 function onChatChanged() {
     closeEyeMenu();
-    addFooters();
-    showSheetStatus();
+    renderAllSheets();
     refreshModelLists();
     updateNudge();
     updateCharacterBlock().catch(error => console.error(LOG_PREFIX, error));
@@ -2143,10 +2299,12 @@ async function saveSheetValue(sheet, messageId, swipeId, value) {
         context.chatMetadata[CHAT_NOTES_KEY] ??= {};
         context.chatMetadata[CHAT_NOTES_KEY][sheet.id] = { value, messageId, created: Date.now() };
         await context.saveMetadata();
+        renderAllSheets();
         return;
     }
     storeNote(context.chat[messageId], swipeId, sheet.id, value);
     await context.saveChat();
+    renderMessageSheets(messageId);
 }
 
 /**
@@ -2208,6 +2366,9 @@ function sheetJobKey(chatId, messageId, sheetId) {
  * @param {string} [chatId]
  * @returns {SheetJob[]}
  */
+/** Sheets that failed to be written this session, by job key, with why: shown in their message */
+const sheetFailures = new Map();
+
 function getChatSheetJobs(chatId = getContext().getCurrentChatId()) {
     return [...sheetJobs.values()].filter(job => job.chatId === chatId);
 }
@@ -2236,8 +2397,19 @@ function runSheet(sheet, messageId) {
             console.error(LOG_PREFIX, `${sheet.name} wasn't written`, error);
             return { ok: false, error: String(error?.message || error) };
         })
+        .then((result) => {
+            if (result.ok) {
+                sheetFailures.delete(key);
+            } else if (!result.cancelled) {
+                sheetFailures.set(key, result.error);
+            }
+            return result;
+        })
         .finally(() => {
             sheetJobs.delete(key);
+            if (getContext().getCurrentChatId() === chatId) {
+                renderMessageSheets(messageId);
+            }
             showSheetStatus();
         });
     sheetJobs.set(key, job);
@@ -2343,7 +2515,7 @@ async function runReplySheets(messageId) {
             return;
         }
         if (!result.ok && !result.cancelled) {
-            toastr.warning(`${sheet.name} wasn't written for message #${messageId}: ${result.error}. The last one still counts; redo it from the 👁 under the message.`, TOAST_TITLE, { timeOut: 15000 });
+            toastr.warning(`${sheet.name} wasn't written for message #${messageId}: ${result.error}. The last one still counts; write it again with ↻ in the message.`, TOAST_TITLE, { timeOut: 15000 });
         }
     }
 }
@@ -2374,7 +2546,7 @@ async function checkSheets(messageId, chatId, { onStage = () => {} } = {}) {
             return '';
         }
         if (!result.ok) {
-            return result.cancelled ? '' : `${sheet.name} couldn't be written for this message (${result.error}), so no picture was made. Redo it from the 👁 under the message, then try again.`;
+            return result.cancelled ? '' : `${sheet.name} couldn't be written for this message (${result.error}), so no picture was made. Write it again with ↻ in the message, then try again.`;
         }
     }
     return null;
@@ -2428,24 +2600,168 @@ function updateSheetPrompt(type) {
     context.setExtensionPrompt(SHEET_PROMPT_KEY, text, PROMPT_IN_CHAT, Math.max(0, Number(settings.tracker.depth) || 0), false, ROLE_USER);
 }
 
-/** Shows what's being written under each message, with a stop button, and lets the eye pulse meanwhile. */
-function showSheetStatus() {
-    const chatId = getContext().getCurrentChatId();
-    document.querySelectorAll('#chat .mes[mesid]').forEach((element) => {
-        const footer = element.querySelector('.pp-footer');
-        if (!footer) {
-            return;
+/** The 👁 in the bar under the chat, next to ☰ and the wand */
+const EYE_ID = 'pp_eye_button';
+const EYE_TITLE = 'Phone Photos: POV, send a photo, sheets';
+
+/** SillyTavern's Handlebars, for zTracker's layouts, and DOMPurify, to clean what they make */
+const LAYOUT_TOOLS = {
+    get Handlebars() {
+        return globalThis.Handlebars ?? null;
+    },
+    sanitize: html => (globalThis.DOMPurify ? globalThis.DOMPurify.sanitize(html) : html),
+};
+
+/**
+ * Where a message shows its sheets: above its text, where zTracker showed its notes.
+ * @param {Element} element A message (.mes)
+ * @param {boolean} create Make the place when it isn't there yet
+ * @returns {HTMLElement | null}
+ */
+function getSheetBox(element, create) {
+    let box = /** @type {HTMLElement | null} */ (element.querySelector('.pp-sheets'));
+    if (!box && create) {
+        const text = element.querySelector('.mes_text');
+        if (!text) {
+            return null;
         }
+        box = document.createElement('div');
+        box.className = 'pp-sheets';
+        box.innerHTML = '<div class="pp-sheets-list"></div><div class="pp-sheets-status"></div>';
+        text.before(box);
+    }
+    return box;
+}
+
+/**
+ * Where each sheet kept for the whole chat is shown: at the message it was written at, or, for zTracker's
+ * carried-over notes, at its latest.
+ * @returns {Record<string, number>} By sheet id
+ */
+function getChatSheetPlaces() {
+    const { chat } = getContext();
+    const notes = getChatNotes();
+    /** @type {Record<string, number>} */
+    const places = {};
+    for (const sheet of getSheets().filter(item => item.keep === 'chat')) {
+        if (notes[sheet.id]) {
+            places[sheet.id] = Math.min(Number(notes[sheet.id].messageId) || 0, chat.length - 1);
+        } else if (sheet.importFrom) {
+            for (let i = chat.length - 1; i >= 0; i--) {
+                if (getOwnTrackerValue(chat[i], sheet.importFrom)) {
+                    places[sheet.id] = i;
+                    break;
+                }
+            }
+        }
+    }
+    return places;
+}
+
+/**
+ * The sheets a message shows: each sheet's record kept with it, and those kept for the whole chat where they
+ * were written. zTracker's notes carried over show once zTracker is off; until then zTracker shows them itself.
+ * @param {number} messageId
+ * @param {Record<string, number>} places From getChatSheetPlaces
+ * @returns {{ sheet: import('./sheets.js').Sheet, value: Record<string, any>, carried: boolean }[]}
+ */
+function getMessageSheets(messageId, places) {
+    const message = getContext().chat[messageId];
+    if (!message || message.is_system) {
+        return [];
+    }
+    const zTrackerShows = isTrackerOn();
+    const shown = [];
+    for (const sheet of getSheets().filter(item => item.show)) {
+        if (sheet.keep === 'chat') {
+            if (places[sheet.id] !== messageId) {
+                continue;
+            }
+            const own = getChatNotes()[sheet.id]?.value;
+            const value = own ?? (zTrackerShows ? null : getOwnTrackerValue(message, sheet.importFrom));
+            if (value) {
+                shown.push({ sheet, value, carried: !own });
+            }
+            continue;
+        }
+        const own = getOwnNote(message, { ...sheet, importFrom: '' });
+        const carried = !own && sheet.importFrom && !zTrackerShows ? getOwnTrackerValue(message, sheet.importFrom) : null;
+        if (own || carried) {
+            shown.push({ sheet, value: own ?? carried, carried: !own });
+        }
+    }
+    return shown;
+}
+
+/**
+ * Shows a message's sheets in it, each in its own layout, with buttons to fold, rewrite, edit or delete it.
+ * @param {Element} element A message (.mes)
+ * @param {Record<string, number>} places From getChatSheetPlaces
+ */
+function renderSheetsIn(element, places) {
+    const messageId = Number(element.getAttribute('mesid'));
+    const shown = getSettings().enabled && isSheetTrackerOn() ? getMessageSheets(messageId, places) : [];
+    const chatId = getContext().getCurrentChatId();
+    const failed = getSettings().enabled && isSheetTrackerOn()
+        ? getSheets().map(sheet => ({ sheet, error: sheetFailures.get(sheetJobKey(chatId, messageId, sheet.id)) })).filter(item => item.error)
+        : [];
+    const box = getSheetBox(element, shown.length > 0 || failed.length > 0);
+    if (!box) {
+        return;
+    }
+    const folded = getSettings().sheetsFolded;
+    box.querySelector('.pp-sheets-list').innerHTML = shown.map(({ sheet, value, carried }) => {
+        const isFolded = !!folded[sheet.id];
+        const redo = sheet.keep === 'chat' ? 'Update it from the chat as it is now' : 'Write it again for this message';
+        return `<div class="pp-sheet${isFolded ? ' pp-folded' : ''}" data-sheet="${escapeHtml(sheet.id)}">`
+            + '<div class="pp-sheet-bar">'
+            + `<span class="pp-sheet-name" tabindex="0" title="Fold or unfold ${escapeHtml(sheet.name)} in every message"><i class="fa-solid fa-chevron-down fa-fw"></i>${escapeHtml(sheet.name)}`
+            + `${carried ? ' <small>(zTracker\'s)</small>' : ''}${sheet.keep === 'chat' ? ' <small>(whole chat)</small>' : ''}</span>`
+            + '<span class="pp-sheet-tools">'
+            + `<i class="fa-solid fa-rotate pp-sheet-redo" tabindex="0" title="${redo}"></i>`
+            + '<i class="fa-solid fa-pen pp-sheet-edit" tabindex="0" title="Edit"></i>'
+            + (carried ? '' : '<i class="fa-solid fa-trash-can pp-sheet-delete" tabindex="0" title="Delete this record"></i>')
+            + '</span></div>'
+            + `<div class="pp-sheet-body">${renderSheetHtml(sheet, value, LAYOUT_TOOLS)}</div></div>`;
+    }).join('') + failed.map(({ sheet, error }) => `<div class="pp-sheet pp-sheet-failed" data-sheet="${escapeHtml(sheet.id)}"><div class="pp-sheet-bar">`
+        + `<span class="pp-sheet-problem"><i class="fa-solid fa-triangle-exclamation fa-fw"></i>${escapeHtml(sheet.name)} wasn't written: ${escapeHtml(clip(String(error), 200))}. The last one still counts.</span>`
+        + `<span class="pp-sheet-tools"><i class="fa-solid fa-rotate pp-sheet-redo" tabindex="0" title="Write it again for this message"></i></span></div></div>`).join('');
+}
+
+/** @param {number} messageId */
+function renderMessageSheets(messageId) {
+    const element = document.querySelector(`#chat .mes[mesid="${messageId}"]`);
+    if (element) {
+        renderSheetsIn(element, getChatSheetPlaces());
+    }
+}
+
+/** Shows every message's sheets, and what's being written. */
+function renderAllSheets() {
+    const places = getChatSheetPlaces();
+    document.querySelectorAll('#chat .mes[mesid]').forEach(element => renderSheetsIn(element, places));
+    showSheetStatus();
+}
+
+/** Shows what's being written in each message, with a stop button, and lets the 👁 pulse meanwhile. */
+function showSheetStatus() {
+    const jobs = getChatSheetJobs();
+    const eye = document.getElementById(EYE_ID);
+    if (eye) {
+        eye.classList.toggle('fa-beat-fade', jobs.length > 0);
+        eye.title = jobs.length ? `${EYE_TITLE}\n${jobs.map(job => `#${job.messageId}: ${job.stage}`).join('\n')}` : EYE_TITLE;
+    }
+    document.querySelectorAll('#chat .mes[mesid]').forEach((element) => {
         const messageId = Number(element.getAttribute('mesid'));
-        const jobs = getChatSheetJobs(chatId).filter(job => job.messageId === messageId);
-        const status = footer.querySelector('.pp-sheet-status');
-        footer.querySelector('.pp-eye')?.classList.toggle('fa-beat-fade', jobs.length > 0);
+        const mine = jobs.filter(job => job.messageId === messageId);
+        const status = getSheetBox(element, mine.length > 0)?.querySelector('.pp-sheets-status');
         if (!status) {
             return;
         }
-        status.innerHTML = jobs.length
-            ? jobs.map(job => `${escapeHtml(job.stage)} ${Math.floor((Date.now() - job.started) / 1000)}s`).join(' · ')
-                + ' <span class="pp-sheet-stop fa-solid fa-xmark" title="Stop writing"></span>'
+        status.innerHTML = mine.length
+            ? '<i class="fa-solid fa-spinner fa-spin fa-fw"></i> '
+                + mine.map(job => `${escapeHtml(job.stage)} ${Math.floor((Date.now() - job.started) / 1000)}s`).join(' · ')
+                + ' <span class="pp-sheet-stop fa-solid fa-xmark" title="Stop writing" tabindex="0"></span>'
             : '';
     });
 }
@@ -2453,6 +2769,49 @@ function showSheetStatus() {
 /** @param {number} messageId */
 function stopSheets(messageId) {
     getChatSheetJobs().filter(job => job.messageId === messageId).forEach(job => job.controller.abort());
+}
+
+/**
+ * Writes a sheet again: one kept with each reply for its message, one kept for the whole chat from the chat as
+ * it is now. Says how it went.
+ * @param {import('./sheets.js').Sheet} sheet
+ * @param {number} messageId
+ */
+async function rewriteSheet(sheet, messageId) {
+    const at = sheet.keep === 'chat' ? findLastMessageId() : messageId;
+    if (at < 0) {
+        return;
+    }
+    const outcome = await runSheet(sheet, at);
+    if (outcome.ok) {
+        toastr.success(`${sheet.name} written.`, TOAST_TITLE);
+    } else if (!outcome.cancelled) {
+        toastr.error(`${sheet.name} wasn't written: ${outcome.error}. What it said before still counts.`, TOAST_TITLE);
+    }
+}
+
+/**
+ * Deletes a sheet's record: this message's own, or the chat's. What was before it counts again.
+ * @param {import('./sheets.js').Sheet} sheet
+ * @param {number} messageId
+ */
+async function deleteSheetRecord(sheet, messageId) {
+    const context = getContext();
+    const where = sheet.keep === 'chat' ? 'for the whole chat' : 'for this message';
+    const confirmed = await context.callGenericPopup(`Delete ${escapeHtml(sheet.name)} ${where}? The one before it counts again.`, context.POPUP_TYPE.CONFIRM, '', { okButton: 'Delete', cancelButton: 'Keep it' });
+    if (confirmed !== (context.POPUP_RESULT?.AFFIRMATIVE ?? 1)) {
+        return;
+    }
+    if (sheet.keep === 'chat') {
+        delete context.chatMetadata?.[CHAT_NOTES_KEY]?.[sheet.id];
+        await context.saveMetadata();
+    } else {
+        const message = context.chat[messageId];
+        delete message?.extra?.[NOTES_KEY]?.[sheet.id];
+        delete message?.swipe_info?.[Number(message.swipe_id) || 0]?.extra?.[NOTES_KEY]?.[sheet.id];
+        await context.saveChat();
+    }
+    renderAllSheets();
 }
 
 /**
@@ -2476,89 +2835,303 @@ async function openSheetViewer(sheetId, messageId) {
     } else if (sheet.keep === 'chat') {
         where = chatNotes[sheet.id]
             ? `Kept for the whole chat (written at message #${found.messageId}) until you write it again.`
-            : `Carried over from zTracker (message #${found.messageId}); kept for the whole chat until you write it again.`;
+            : `zTracker's, carried over (message #${found.messageId}); kept for the whole chat until you write it again.`;
     } else if (found.messageId === messageId) {
-        where = ownHere ? 'Written for this message.' : 'Carried over from zTracker for this message.';
+        where = ownHere ? `Written for message #${messageId}.` : `zTracker's, carried over, for message #${messageId}.`;
     } else {
-        where = `This message has none of its own, so the one from message #${found.messageId} still counts.`;
+        where = `Message #${messageId} has none of its own, so the one from message #${found.messageId} still counts.`;
     }
     const container = document.createElement('div');
     container.className = 'pp-notes';
-    container.innerHTML = `<h3>${escapeHtml(sheet.name)}</h3><small class="pp-notes-where">${escapeHtml(where)}</small>${found ? renderNotesHtml(found.value) : ''}`;
+    container.innerHTML = `<h3>${escapeHtml(sheet.name)}</h3><small class="pp-notes-where">${escapeHtml(where)}</small>`
+        + `<div class="pp-sheet-body">${found ? renderSheetHtml(sheet, found.value, LAYOUT_TOOLS) : ''}</div>`;
     const write = sheet.keep === 'chat'
         ? (found ? 'Update from the chat' : 'Write it')
-        : (found?.messageId === messageId ? 'Write again' : 'Write for this message');
+        : (found?.messageId === messageId ? 'Write again' : 'Write it now');
     const buttons = [write, ...(found ? ['Edit'] : [])];
     const result = await context.callGenericPopup(container, context.POPUP_TYPE.TEXT, '', {
         wide: true, large: true, allowVerticalScrolling: true, okButton: 'Close', customButtons: buttons,
     });
     if (result === 2) {
-        const outcome = await runSheet(sheet, messageId);
-        if (outcome.ok) {
-            toastr.success(`${sheet.name} written.`, TOAST_TITLE);
-            await openSheetViewer(sheetId, messageId);
-        } else if (!outcome.cancelled) {
-            toastr.error(`${sheet.name} wasn't written: ${outcome.error}. What it said before still counts.`, TOAST_TITLE);
-        }
+        await rewriteSheet(sheet, messageId);
     } else if (result === 3 && found) {
-        await editSheet(sheet, messageId, found.value);
+        await editSheetRecord(sheet, sheet.keep === 'chat' ? found.messageId : messageId, found.value);
     }
 }
 
 /**
- * Lets the user change a sheet's record by hand, as JSON. Saved as this message's own (or the chat's).
+ * The record a form holds now.
+ * @param {Element} root
+ * @returns {Record<string, any>}
+ */
+function readRecordForm(root) {
+    const entries = [...root.querySelectorAll('[data-path]')].map((element) => {
+        const kind = element.getAttribute('data-kind') ?? 'text';
+        const input = /** @type {HTMLInputElement} */ (element);
+        return {
+            path: JSON.parse(element.getAttribute('data-path') ?? '[]'),
+            kind,
+            value: kind === 'boolean' ? !!input.checked : input.value,
+        };
+    });
+    return recordFromForm(entries);
+}
+
+/** Numbers new list entries in a form apart from those it came with */
+let newEntryIndex = 100000;
+
+/**
+ * Gives a new list entry its number: the first placeholder in each of its boxes' paths, its own lists'
+ * templates included.
+ * @param {ParentNode} root
+ * @param {number} index
+ */
+function numberNewEntry(root, index) {
+    root.querySelectorAll('[data-path]').forEach((element) => {
+        const path = JSON.parse(element.getAttribute('data-path') ?? '[]');
+        const at = path.indexOf(NEW_INDEX);
+        if (at >= 0) {
+            path[at] = index;
+            element.setAttribute('data-path', JSON.stringify(path));
+        }
+    });
+    root.querySelectorAll('template').forEach(template => numberNewEntry(template.content, index));
+}
+
+/**
+ * Makes a record form's buttons work: adding and removing entries, and naming an entry as its name is typed.
+ * @param {HTMLElement} root
+ */
+function wireRecordForm(root) {
+    /** @param {Element} target */
+    const act = (target) => {
+        const remove = target.closest('.pp-form-remove');
+        if (remove) {
+            remove.closest('.pp-form-entry')?.remove();
+            return;
+        }
+        const add = target.closest('.pp-form-add');
+        if (add) {
+            const list = add.closest('.pp-form-entries');
+            const template = /** @type {HTMLTemplateElement | null} */ (list?.querySelector(':scope > template.pp-form-new'));
+            if (!template) {
+                return;
+            }
+            const fragment = /** @type {DocumentFragment} */ (template.content.cloneNode(true));
+            numberNewEntry(fragment, newEntryIndex++);
+            const entry = fragment.firstElementChild;
+            list.querySelector(':scope > .pp-form-entry-list')?.append(fragment);
+            /** @type {HTMLElement | null} */ (entry?.querySelector('textarea, input, select'))?.focus();
+        }
+    };
+    root.addEventListener('click', event => act(/** @type {Element} */ (event.target)));
+    root.addEventListener('keydown', (event) => {
+        const target = /** @type {Element} */ (event.target);
+        if ((event.key === 'Enter' || event.key === ' ') && target.closest('.pp-form-remove, .pp-form-add')) {
+            event.preventDefault();
+            act(target);
+        }
+    });
+    root.addEventListener('input', (event) => {
+        const target = /** @type {HTMLInputElement} */ (event.target);
+        const path = target.getAttribute?.('data-path');
+        if (path && JSON.parse(path).at(-1) === 'name') {
+            const title = target.closest('.pp-form-entry')?.querySelector(':scope > .pp-form-entry-bar > b');
+            if (title) {
+                title.textContent = target.value || 'New';
+            }
+        }
+    });
+}
+
+/**
+ * Lets the user change a sheet's record in a form (or as JSON), saved as this message's own, or the chat's.
  * @param {import('./sheets.js').Sheet} sheet
  * @param {number} messageId
  * @param {Record<string, any>} value
  */
-async function editSheet(sheet, messageId, value) {
+async function editSheetRecord(sheet, messageId, value) {
     const context = getContext();
     const chatId = context.getCurrentChatId();
-    const text = await context.callGenericPopup(`Edit ${escapeHtml(sheet.name)} (JSON)`, context.POPUP_TYPE.INPUT, JSON.stringify(value, null, 2), {
-        wide: true, large: true, rows: 24, okButton: 'Save',
+    const message = context.chat[messageId];
+    const swipeId = Number(message?.swipe_id) || 0;
+    const container = document.createElement('div');
+    container.className = 'pp-form';
+    container.innerHTML = `<div class="pp-form-head"><h3>${escapeHtml(sheet.name)}</h3><span class="menu_button pp-form-mode" tabindex="0">Edit as JSON</span></div>`
+        + `<small class="pp_help">${sheet.keep === 'chat' ? 'Kept for the whole chat.' : `For message #${messageId}.`} Hover a field's name for what goes in it. Once saved, it's what the chat model, pictures and the other sheets read.</small>`
+        + `<div class="pp-form-body">${buildRecordForm(sheet.schema, value)}</div>`
+        + '<textarea class="text_pole pp-form-raw" rows="24" hidden></textarea>';
+    const body = /** @type {HTMLElement} */ (container.querySelector('.pp-form-body'));
+    const raw = /** @type {HTMLTextAreaElement} */ (container.querySelector('.pp-form-raw'));
+    const mode = /** @type {HTMLElement} */ (container.querySelector('.pp-form-mode'));
+    wireRecordForm(body);
+    let asJson = false;
+    const switchMode = () => {
+        if (!asJson) {
+            raw.value = JSON.stringify(readRecordForm(body), null, 2);
+        } else {
+            let parsed;
+            try {
+                parsed = JSON.parse(raw.value);
+            } catch (error) {
+                toastr.error(`That isn't valid JSON yet: ${error.message}`, TOAST_TITLE);
+                return;
+            }
+            body.innerHTML = buildRecordForm(sheet.schema, parsed);
+        }
+        asJson = !asJson;
+        body.hidden = asJson;
+        raw.hidden = !asJson;
+        mode.textContent = asJson ? 'Edit as a form' : 'Edit as JSON';
+    };
+    mode.addEventListener('click', switchMode);
+    mode.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            switchMode();
+        }
     });
-    if (typeof text !== 'string' || getContext().getCurrentChatId() !== chatId) {
+    const result = await context.callGenericPopup(container, context.POPUP_TYPE.CONFIRM, '', {
+        wide: true, large: true, allowVerticalScrolling: true, okButton: 'Save', cancelButton: 'Cancel',
+    });
+    if (result !== (context.POPUP_RESULT?.AFFIRMATIVE ?? 1)) {
+        return;
+    }
+    const now = getContext();
+    if (now.getCurrentChatId() !== chatId || (sheet.keep === 'message' && (now.chat[messageId] !== message || (Number(message.swipe_id) || 0) !== swipeId))) {
+        toastr.warning('The chat or the message changed meanwhile, so nothing was saved.', TOAST_TITLE);
         return;
     }
     let edited;
-    try {
-        edited = JSON.parse(text);
-    } catch (error) {
-        toastr.error(`That isn't valid JSON, so nothing was saved: ${error.message}`, TOAST_TITLE);
-        return;
+    if (asJson) {
+        try {
+            edited = JSON.parse(raw.value);
+        } catch (error) {
+            toastr.error(`That isn't valid JSON, so nothing was saved: ${error.message}`, TOAST_TITLE);
+            return;
+        }
+        if (!edited || typeof edited !== 'object' || Array.isArray(edited)) {
+            toastr.error('A sheet is a JSON object ({ … }), so nothing was saved.', TOAST_TITLE);
+            return;
+        }
+    } else {
+        edited = readRecordForm(body);
     }
-    if (!edited || typeof edited !== 'object' || Array.isArray(edited)) {
-        toastr.error('A sheet is a JSON object ({ … }), so nothing was saved.', TOAST_TITLE);
-        return;
-    }
-    const message = getContext().chat[messageId];
-    await saveSheetValue(sheet, messageId, Number(message?.swipe_id) || 0, edited);
+    await saveSheetValue(sheet, messageId, swipeId, edited);
     toastr.success(`${sheet.name} saved.`, TOAST_TITLE);
 }
 
-// ---------------------------------------------------------------------------------------------------------
-// The 👁 under each message: POV, sending a photo, and the sheets
-
-const EYE_TITLE = 'Phone Photos: POV, send a photo, sheets';
-
-function createFooter() {
-    const footer = document.createElement('div');
-    footer.className = 'pp-footer';
-    footer.innerHTML = `<div class="pp-eye fa-solid fa-eye" title="${EYE_TITLE}" tabindex="0"></div><span class="pp-sheet-status"></span>`;
-    return footer;
+/**
+ * The record shown for a sheet in a message, for its buttons there.
+ * @param {string} sheetId
+ * @param {number} messageId
+ */
+function getShownSheet(sheetId, messageId) {
+    return getMessageSheets(messageId, getChatSheetPlaces()).find(entry => entry.sheet.id === sheetId) ?? null;
 }
 
-/** Puts the 👁 under every message: in SillyTavern's message template, and under those already shown. */
-function addFooters() {
-    const template = document.querySelector('#message_template .mes_block');
-    if (template && !template.querySelector('.pp-footer')) {
-        template.append(createFooter());
+/**
+ * What a click on a sheet's bar in a message does: fold, write again, edit, delete or stop.
+ * @param {Element} target
+ */
+function onSheetBarAction(target) {
+    const element = target.closest('.mes');
+    const messageId = Number(element?.getAttribute('mesid'));
+    if (target.closest('.pp-sheet-stop')) {
+        stopSheets(messageId);
+        return;
     }
-    document.querySelectorAll('#chat .mes .mes_block').forEach((block) => {
-        if (!block.querySelector('.pp-footer')) {
-            block.append(createFooter());
+    const sheetId = target.closest('.pp-sheet')?.getAttribute('data-sheet') ?? '';
+    const sheet = getSheet(sheetId);
+    if (!sheet || !Number.isInteger(messageId)) {
+        return;
+    }
+    if (target.closest('.pp-sheet-name')) {
+        const settings = getSettings();
+        settings.sheetsFolded[sheetId] = !settings.sheetsFolded[sheetId];
+        getContext().saveSettingsDebounced();
+        document.querySelectorAll(`#chat .pp-sheet[data-sheet="${CSS.escape(sheetId)}"]`).forEach(block => block.classList.toggle('pp-folded', !!settings.sheetsFolded[sheetId]));
+    } else if (target.closest('.pp-sheet-redo')) {
+        rewriteSheet(sheet, messageId).catch(error => console.error(LOG_PREFIX, error));
+    } else if (target.closest('.pp-sheet-edit')) {
+        const shown = getShownSheet(sheetId, messageId);
+        if (shown) {
+            editSheetRecord(sheet, messageId, shown.value).catch(error => console.error(LOG_PREFIX, error));
         }
-    });
+    } else if (target.closest('.pp-sheet-delete')) {
+        deleteSheetRecord(sheet, messageId).catch(error => console.error(LOG_PREFIX, error));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// zTracker: Phone Photos does its job, so it can be switched off
+
+/** Asked this session whether to switch zTracker off */
+let askedAboutZTracker = false;
+
+/**
+ * zTracker's name in SillyTavern's extension list, such as "third-party/SillyTavern-zTracker"; '' if not found.
+ * @returns {Promise<string>}
+ */
+async function findZTrackerName() {
+    try {
+        const response = await fetch('/api/extensions/discover', { headers: getContext().getRequestHeaders() });
+        const list = response.ok ? await response.json() : [];
+        const found = (Array.isArray(list) ? list : []).find(item => /ztracker/i.test(String(item?.name ?? '')));
+        return found ? String(found.name) : '';
+    } catch (error) {
+        console.warn(LOG_PREFIX, 'Couldn\'t list the extensions', error);
+        return '';
+    }
+}
+
+/** Switches zTracker off in SillyTavern's extension list; SillyTavern reloads. */
+async function switchZTrackerOff() {
+    const name = await findZTrackerName();
+    if (!name) {
+        toastr.warning('zTracker wasn\'t found in your extensions. Switch it off under Extensions → Manage extensions.', TOAST_TITLE);
+        return;
+    }
+    await getContext().executeSlashCommandsWithOptions(`/extension-disable "${name.replace(/"/g, '\\"')}"`);
+}
+
+/** While sheets and zTracker are both on, offers once a session to switch zTracker off. */
+async function offerToSwitchZTrackerOff() {
+    if (askedAboutZTracker || !getSettings().enabled || !isSheetTrackerOn() || !isTrackerOn()) {
+        return;
+    }
+    askedAboutZTracker = true;
+    const context = getContext();
+    const names = getSheets().map(sheet => sheet.name).join(', ');
+    const result = await context.callGenericPopup(
+        '<h3>Phone Photos keeps your trackers now</h3>'
+        + `<p>They're sheets in Phone Photos (${escapeHtml(names)}): shown in each message, written after every reply, and read by the chat model and pictures, like zTracker's. zTracker's notes in your chats still count.</p>`
+        + '<p>zTracker is still on, so it would write them a second time after every reply: twice the cost, and Kyrune busy. Switch zTracker off? SillyTavern reloads.</p>',
+        context.POPUP_TYPE.CONFIRM, '', { okButton: 'Switch zTracker off', cancelButton: 'Not now' });
+    if (result === (context.POPUP_RESULT?.AFFIRMATIVE ?? 1)) {
+        await switchZTrackerOff();
+    } else {
+        toastr.info('Both write after every reply until zTracker is off. There\'s a button for it under Phone Photos → Sheets.', TOAST_TITLE, { timeOut: 10000 });
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// The 👁 in the bar: POV, sending a photo, and the sheets, for the latest message
+
+function addEyeButton() {
+    if (document.getElementById(EYE_ID)) {
+        return;
+    }
+    const bar = document.getElementById('leftSendForm');
+    if (!bar) {
+        return;
+    }
+    const eye = document.createElement('div');
+    eye.id = EYE_ID;
+    eye.className = 'fa-solid fa-eye interactable';
+    eye.title = EYE_TITLE;
+    eye.tabIndex = 0;
+    bar.append(eye);
 }
 
 function closeEyeMenu() {
@@ -2569,7 +3142,8 @@ function closeEyeMenu() {
 
 /** @param {PointerEvent} event */
 function onPointerOutsideMenu(event) {
-    if (!event.target?.closest?.('.pp-menu')) {
+    const target = /** @type {Element} */ (event.target);
+    if (!target?.closest?.('.pp-menu') && !target?.closest?.(`#${EYE_ID}`)) {
         closeEyeMenu();
     }
 }
@@ -2582,47 +3156,75 @@ function onMenuKey(event) {
 }
 
 /**
- * Opens the 👁 menu for a message.
+ * Opens the 👁 menu, for the latest message; a second press closes it.
  * @param {HTMLElement} eye
  */
-function openEyeMenu(eye) {
-    closeEyeMenu();
-    const context = getContext();
-    const messageId = Number(eye.closest('.mes')?.getAttribute('mesid'));
-    const message = context.chat[messageId];
-    if (!message || !getSettings().enabled) {
+function toggleEyeMenu(eye) {
+    if (document.querySelector('.pp-menu')) {
+        closeEyeMenu();
         return;
     }
-    const chatId = context.getCurrentChatId();
-    /** @type {{ icon: string, text: string, title?: string, action: () => unknown }[]} */
-    const items = [
-        { icon: 'fa-eye', text: 'POV: what you see', title: 'See what you see at this message, through your own eyes (uses the prompt model and a picture credit)', action: () => makePov(messageId) },
-    ];
-    if (!message.is_user) {
-        items.push({ icon: 'fa-camera', text: 'Send a photo from here', title: 'The character sends a photo from this moment (uses the prompt model and a picture credit)', action: () => sendPhotoForMessage(messageId) });
+    const settings = getSettings();
+    const lastId = findLastMessageId();
+    const replyId = findLastCharacterMessageId();
+    /** @type {{ icon: string, text: string, title?: string, action?: () => unknown, header?: boolean }[]} */
+    const items = [];
+    if (settings.enabled && lastId >= 0) {
+        items.push({ icon: 'fa-eye', text: 'POV: what you see now', title: 'See what you see at the latest message, through your own eyes (uses the prompt model and a picture credit)', action: () => makePov(lastId) });
     }
-    if (isSheetTrackerOn()) {
+    if (settings.enabled && replyId >= 0) {
+        items.push({ icon: 'fa-camera', text: 'Send a photo now', title: 'The character sends a photo from their latest message (uses the prompt model and a picture credit)', action: () => sendPhotoForMessage(replyId) });
+    }
+    if (settings.enabled && isSheetTrackerOn()) {
+        items.push({ icon: 'fa-table-list', text: 'Sheets', header: true });
         for (const sheet of getSheets()) {
-            const writing = sheetJobs.has(sheetJobKey(chatId, messageId, sheet.id));
+            const at = sheet.keep === 'chat' ? lastId : (replyId >= 0 ? replyId : lastId);
+            if (at < 0) {
+                continue;
+            }
+            const writing = sheetJobs.has(sheetJobKey(getContext().getCurrentChatId(), at, sheet.id));
             items.push({
                 icon: sheet.keep === 'chat' ? 'fa-book' : 'fa-clipboard-list',
                 text: `${sheet.name}${writing ? ' (being written…)' : ''}`,
-                title: sheet.keep === 'chat' ? 'Kept for the whole chat: see, update or edit it' : 'As it stands at this message: see, write again or edit it',
-                action: () => openSheetViewer(sheet.id, messageId),
+                title: sheet.keep === 'chat' ? 'Kept for the whole chat: see, update or edit it' : 'As it stands at the last reply: see, write again or edit it',
+                action: () => openSheetViewer(sheet.id, at),
             });
         }
+        if (replyId >= 0 && getSheets().some(sheet => sheet.runs === 'reply')) {
+            items.push({ icon: 'fa-rotate', text: 'Write the last reply\'s sheets again', title: 'Every sheet written after each reply, for the latest reply', action: () => runReplySheets(replyId) });
+        }
+    }
+    if (settings.enabled) {
+        items.push({
+            icon: isSheetTrackerOn() ? 'fa-toggle-on' : 'fa-toggle-off',
+            text: isSheetTrackerOn() ? 'Keep sheets: on' : 'Keep sheets: off',
+            title: 'Phone Photos\' own tracker, in place of zTracker',
+            action: () => setSheetTracker(!isSheetTrackerOn()),
+        });
+    } else {
+        items.push({ icon: 'fa-power-off', text: 'Phone Photos is off (Extensions → Phone Photos)', header: true });
     }
     const menu = document.createElement('div');
     menu.className = 'pp-menu';
     for (const item of items) {
         const row = document.createElement('div');
-        row.className = 'pp-menu-item';
+        row.className = item.header ? 'pp-menu-header' : 'pp-menu-item';
         row.title = item.title ?? '';
         row.innerHTML = `<i class="fa-solid ${item.icon} fa-fw"></i><span>${escapeHtml(item.text)}</span>`;
-        row.addEventListener('click', () => {
-            closeEyeMenu();
-            Promise.resolve().then(item.action).catch(error => console.error(LOG_PREFIX, error));
-        });
+        if (item.action) {
+            row.tabIndex = 0;
+            const run = () => {
+                closeEyeMenu();
+                Promise.resolve().then(item.action).catch(error => console.error(LOG_PREFIX, error));
+            };
+            row.addEventListener('click', run);
+            row.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    run();
+                }
+            });
+        }
         menu.append(row);
     }
     document.body.append(menu);
@@ -2633,6 +3235,22 @@ function openEyeMenu(eye) {
     menu.style.top = `${below ? rect.bottom + 4 : Math.max(8, rect.top - menu.offsetHeight - 4)}px`;
     document.addEventListener('pointerdown', onPointerOutsideMenu, true);
     document.addEventListener('keydown', onMenuKey, true);
+}
+
+/**
+ * Turns the sheets on or off, from the 👁 or the settings.
+ * @param {boolean} on
+ */
+function setSheetTracker(on) {
+    getSettings().tracker.enabled = on;
+    getContext().saveSettingsDebounced();
+    $('#pp_tracker_enabled').prop('checked', on);
+    updateTrackerBlock();
+    updateSheetPrompt();
+    renderAllSheets();
+    if (on) {
+        offerToSwitchZTrackerOff().catch(error => console.error(LOG_PREFIX, error));
+    }
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -3169,10 +3787,13 @@ function renderSettings() {
                 <h4>Sheets</h4>
                 <label class="checkbox_label" for="pp_tracker_enabled">
                     <input type="checkbox" id="pp_tracker_enabled" ${settings.tracker.enabled ? 'checked' : ''}>
-                    <span>Keep sheets: the model keeps notes on the scene and the people, which the chat model and pictures read (in place of zTracker)</span>
+                    <span>Keep sheets: Phone Photos' own tracker, in place of zTracker. The model keeps notes on the scene and the people, shown in each message and read by the chat model and pictures</span>
                 </label>
                 <div id="pp_tracker_block">
-                    <small id="pp_tracker_warning" class="pp_help pp_warning"></small>
+                    <div id="pp_tracker_warning" class="pp_ztracker_warning">
+                        <small id="pp_tracker_warning_text" class="pp_help pp_warning"></small>
+                        <div id="pp_ztracker_off" class="menu_button" title="Switch zTracker off in SillyTavern's extensions; SillyTavern reloads">Switch zTracker off</div>
+                    </div>
                     <label for="pp_tracker_profile"><small>Model that writes the sheets</small></label>
                     <select id="pp_tracker_profile" class="text_pole"></select>
                     <label class="checkbox_label" for="pp_tracker_inject">
@@ -3191,7 +3812,8 @@ function renderSettings() {
                     </div>
                     <small class="pp_help">
                         A sheet written after every reply is kept with that reply (and its swipe), and the next reply waits for it.
-                        A sheet kept for the whole chat, like a body sheet, is written when you ask, from the 👁 under a message, and stays until you write it again.
+                        A sheet kept for the whole chat, like a body sheet, is written when you ask, from the 👁 in the bar, and stays until you write it again.
+                        Each message shows its sheets above its text: ↻ writes one again, ✎ edits it in a form, and its name folds it.
                         If writing one fails, the last one still counts. zTracker's notes in your chats count until a sheet writes its own.
                     </small>
                 </div>
@@ -3381,11 +4003,9 @@ function renderSettings() {
         $('#pp_tracker_profile').empty().append($('<option>').val('').text('Same as the prompt model')).prop('disabled', true);
     }
     $('#pp_tracker_enabled').on('input', function () {
-        settings.tracker.enabled = !!$(this).prop('checked');
-        save();
-        updateTrackerBlock();
-        updateSheetPrompt();
+        setSheetTracker(!!$(this).prop('checked'));
     });
+    $('#pp_ztracker_off').on('click', () => switchZTrackerOff().catch(error => console.error(LOG_PREFIX, error)));
     $('#pp_tracker_inject').on('input', function () {
         settings.tracker.inject = !!$(this).prop('checked');
         save();
@@ -3397,6 +4017,7 @@ function renderSettings() {
         settings.sheets.push(sheet);
         save();
         renderSheetFields(sheet.id);
+        renderAllSheets();
     });
     $('#pp_sheet_delete').on('click', async () => {
         const sheet = getSheet(String($('#pp_sheet_select').val() ?? ''));
@@ -3408,6 +4029,7 @@ function renderSettings() {
             settings.sheets = settings.sheets.filter(item => item !== sheet);
             save();
             renderSheetFields();
+            renderAllSheets();
         }
     });
     $('#pp_sheet_import').on('click', () => {
@@ -3426,6 +4048,7 @@ function renderSettings() {
         }
         save();
         renderSheetFields(imported[0].id);
+        renderAllSheets();
         toastr.success(`Imported ${imported.map(sheet => sheet.name).join(', ')}.`, TOAST_TITLE);
     });
     updateTrackerBlock();
@@ -3586,29 +4209,51 @@ jQuery(() => {
     $(document).on('click', '#chat .custom-pp-generate, #chat .custom-pp-regen', onPictureButtonClick);
     $(document).on('click', '#chat .custom-pp-img', onPictureClick);
     $(document).on('click', '#chat .custom-pp-edit', (event) => onEditPromptClick(event).catch(error => console.error(LOG_PREFIX, error)));
-    addFooters();
     addWandButton();
-    $(document).on('click', '#chat .pp-eye', function (event) {
+    addEyeButton();
+    $(document).on('click', `#${EYE_ID}`, function (event) {
         event.stopPropagation();
-        openEyeMenu(this);
+        toggleEyeMenu(this);
     });
-    $(document).on('keydown', '#chat .pp-eye', function (event) {
+    $(document).on('keydown', `#${EYE_ID}`, function (event) {
         if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
-            openEyeMenu(this);
+            toggleEyeMenu(this);
         }
     });
-    $(document).on('click', '#chat .pp-sheet-stop', function () {
-        stopSheets(Number(this.closest('.mes')?.getAttribute('mesid')));
+    // A sheet's bar in a message: fold, write again, edit, delete, stop
+    $(document).on('click', '#chat .pp-sheet-bar, #chat .pp-sheet-stop', function (event) {
+        onSheetBarAction(/** @type {Element} */ (event.target));
     });
-    // New messages come from the template with the 👁; show what's being written on them
-    for (const eventName of ['CHARACTER_MESSAGE_RENDERED', 'USER_MESSAGE_RENDERED', 'MESSAGE_SWIPED', 'MORE_MESSAGES_LOADED']) {
+    $(document).on('keydown', '#chat .pp-sheet-bar [tabindex], #chat .pp-sheet-stop', function (event) {
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            onSheetBarAction(/** @type {Element} */ (event.target));
+        }
+    });
+    // A message shown or changed shows its sheets; a list of them, every message's
+    for (const eventName of ['CHARACTER_MESSAGE_RENDERED', 'USER_MESSAGE_RENDERED', 'MESSAGE_SWIPED', 'MESSAGE_UPDATED', 'MESSAGE_EDITED']) {
         if (context.eventTypes[eventName]) {
-            context.eventSource.on(context.eventTypes[eventName], () => {
-                addFooters();
-                showSheetStatus();
+            context.eventSource.on(context.eventTypes[eventName], (messageId) => {
+                if (Number.isInteger(Number(messageId)) && typeof messageId !== 'object') {
+                    renderMessageSheets(Number(messageId));
+                    showSheetStatus();
+                } else {
+                    renderAllSheets();
+                }
             });
         }
+    }
+    for (const eventName of ['MORE_MESSAGES_LOADED', 'MESSAGE_DELETED']) {
+        if (context.eventTypes[eventName]) {
+            context.eventSource.on(context.eventTypes[eventName], () => renderAllSheets());
+        }
+    }
+    // Once SillyTavern is up: offer to switch zTracker off while both keep trackers
+    if (context.eventTypes.APP_READY) {
+        context.eventSource.on(context.eventTypes.APP_READY, () => {
+            offerToSwitchZTrackerOff().catch(error => console.error(LOG_PREFIX, error));
+        });
     }
     $('.phone-photos-settings .inline-drawer-toggle').on('click', refreshModelLists);
     // zTracker's modules may have changed since the panel was built
