@@ -7,7 +7,7 @@
     "css": "style.css",
     "generate_interceptor": "phonePhotosBeforeReply",
     "author": "DarkkN00b",
-    "version": "0.7.2",
+    "version": "0.7.3",
     "homePage": "https://github.com/DarkkN00b/SPH",
     "auto_update": true
 }

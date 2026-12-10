@@ -121,9 +121,10 @@ const LOOKS_INSTRUCTIONS = 'Keep how everyone in this roleplay looks, for the im
     + 'Everyone is an adult; describe them as adults.';
 
 /**
- * How everyone in a chat looks, as tags pictures use word for word: kept for the whole chat, written when a
- * picture first needs someone it doesn't have, changed only when the story or the card changes someone.
- * Seeded from the base prompts, the card, and the other sheets (a body sheet's chest size).
+ * How everyone in a chat looks, as tags: kept for the whole chat, written when a picture first needs someone
+ * it doesn't have, changed only when the story or the card changes someone. Seeded from the base prompts, the
+ * card, and the other sheets (a body sheet's chest size). A helper for pictures: they take from it what a base
+ * prompt leaves out (see fillFromLooks), and the whole look of someone made up, who has no base prompt.
  */
 export const LOOKS_SHEET = Object.freeze({
     id: 'looks',

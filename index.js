@@ -34,8 +34,9 @@ import {
     findTrackerOutfit,
     findTrackerValues,
     formatTracker,
+    fillFromLooks,
+    fixCamera,
     fixLookTags,
-    fixPhotoCamera,
     fixSelfiePhone,
     getDimensions,
     getLookGuards,
@@ -44,6 +45,8 @@ import {
     getStyleTags,
     getTrackerModules,
     guessGender,
+    howNamed,
+    leastFraming,
     refersToSender,
     getTrackerNames,
     usesTrackerModule,
@@ -61,12 +64,14 @@ import {
     parseSentPhotoReply,
     parseWriterReply,
     ratePicture,
+    readCamera,
     readFraming,
     withoutLooks,
     readCarriedCast,
     readCarriedLooks,
     replaceMarkersInHtml,
     splitUndressedLooks,
+    takeCameraLine,
     takeOutfitLines,
     takeRatingLine,
 } from './lib.js';
@@ -768,9 +773,10 @@ function getPhotoMoment(marker, message, messageId) {
  * @param {string} style
  * @param {PictureBase[]} [bases]
  * @returns {Promise<{ prompt: string, outfits: Record<string, string>, framing: Record<string, import('./lib.js').Framing>,
- *   rating: string, intent: string }>} prompt '' if the model didn't write a usable one; outfits by name ('' when
+ *   rating: string, intent: string, camera: string }>} prompt '' if the model didn't write a usable one; outfits by name ('' when
  *   they aren't in it, or only their hand is); framing: how much of each one it shows, by name; rating: the
- *   writer's rating line, '' when it gave none; intent: why the photo is sent, as the writer saw it
+ *   writer's rating line, '' when it gave none; intent: why the photo is sent, as the writer saw it; camera:
+ *   who holds the camera and how (see readCamera), '' when it didn't say
  */
 async function writePrompt(marker, message, style, bases = []) {
     const scene = await getScene(marker, message);
@@ -781,7 +787,8 @@ async function writePrompt(marker, message, style, bases = []) {
     try {
         const reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.prompt);
         const why = takeIntentLine(reply);
-        const rated = takeRatingLine(why.text);
+        const held = takeCameraLine(why.text);
+        const rated = takeRatingLine(held.text);
         const { text, outfits } = takeOutfitLines(rated.text, bases.map(base => base.name));
         const prompt = parseWriterReply(text, style);
         if (!prompt) {
@@ -797,11 +804,11 @@ async function writePrompt(marker, message, style, bases = []) {
             framing[name] = read.framing;
             cleanOutfits[name] = read.outfit ? parseWriterReply(read.outfit, style) ?? '' : '';
         }
-        return { prompt: prompt ?? '', outfits: cleanOutfits, framing, rating: rated.rating, intent: why.intent };
+        return { prompt: prompt ?? '', outfits: cleanOutfits, framing, rating: rated.rating, intent: why.intent, camera: held.camera };
     } catch (error) {
         console.warn(LOG_PREFIX, 'The prompt model could not write the prompt, using the description instead', error);
         warnOnce('writer-failed', `The prompt model failed (${error?.cause?.message || error?.message || error}), so the description was used as the prompt.`);
-        return { prompt: '', outfits: {}, framing: {}, rating: '', intent: '' };
+        return { prompt: '', outfits: {}, framing: {}, rating: '', intent: '', camera: '' };
     }
 }
 
@@ -1126,7 +1133,9 @@ function writeBasePrompt(subject, style) {
 
 /**
  * An added character in a picture: their base prompt, and the outfit from their latest picture before it.
- * @typedef {{ avatar: string, name: string, prompt: string, outfit: string }} PictureBase
+ * undressed: what only shows undressed; framing: how much of them the description puts in the picture
+ * (a hand, when it names only their hand), unless the writer's outfit line for them says
+ * @typedef {{ avatar: string, name: string, prompt: string, undressed?: string, outfit: string, framing?: import('./lib.js').Framing }} PictureBase
  */
 
 /**
@@ -1142,9 +1151,11 @@ function getStartOutfit(avatar) {
  * The base prompts of the people in a picture: added cards' characters (the sender when it shows them, a
  * selfie or a photo naming them, and anyone else whose name the description gives), you when it names you,
  * and the sender's side characters it names, from their card's lorebook or the tags their card carries.
- * Missing ones are written now. With a Looks sheet and a tag model type, the looks it keeps for someone in
- * this chat come first, and people made up in the roleplay are in it too when the photo names them; for
- * anyone it lacks, it's written now. Each comes with the outfit they wore in their latest picture before this one
+ * Missing ones are written now. With a Looks sheet and a tag model type, it fills what someone's base prompt
+ * leaves out (a chest size, what shows undressed) and never overrides it; people made up in the roleplay, who
+ * have no base prompt, take their whole look from it when the photo names them; for anyone it lacks, it's
+ * written now. "Daniel's neck" puts Daniel in the picture, "Daniel's hand" only his hand, and "John's
+ * imagination" not John. Each comes with the outfit they wore in their latest picture before this one
  * in the chat, or the outfit a tracker keeps for them when that's newer.
  * @param {import('./lib.js').Marker} marker
  * @param {any} message
@@ -1158,10 +1169,11 @@ async function getPictureBases(marker, message, style, onStage) {
     const { characters, chat } = context;
     const messageId = chat.indexOf(message);
     const sender = findCharacter(message)?.character;
-    // Named as themself: "Daniel's hand" or "John's imagination" doesn't put Daniel or John in the picture
+    // Named as themself or a part of them: "Daniel's neck" puts Daniel in the picture, "Daniel's hand" his hand,
+    // "John's imagination" or "Daniel's shirt" (on her) not them
     const named = (name) => {
-        const variants = getNameVariants(name);
-        return variants.some(variant => mentionsName(marker.description, variant)) && !namedOnlyAsOwner(marker.description, variants);
+        const how = howNamed(marker.description, getNameVariants(name));
+        return how !== '' && how !== 'owner';
     };
     // Notes from after the photo could dress them in what they wear later
     const moment = getPhotoMoment(marker, message, messageId);
@@ -1322,7 +1334,14 @@ async function getPictureBases(marker, message, style, onStage) {
         const last = findLatestOutfit(chat, messageId, subject.key, { excludeKey: marker.key, start: getStartOutfit(subject.key) });
         const tracked = findTrackerOutfit(trackerValues, getNameVariants(subject.name));
         const outfit = tracked && (!last || tracked.messageId >= last.messageId) ? tracked.outfit : last?.outfit ?? '';
-        bases.push({ avatar: subject.key, name: subject.name, prompt: own?.base || prompt, undressed: own ? own.undressed : undressed, outfit });
+        // The base prompt is how they look, word for word: the Looks sheet only fills its gaps, or is all
+        // there is for someone made up
+        const looks = prompt ? fillFromLooks(prompt, undressed, own, style) : { base: own?.base ?? '', undressed: own?.undressed ?? '' };
+        // Someone else the description names only by a part of them shows only that: their hand ("Daniel's
+        // hand"), or their body without the face ("Daniel's neck"); the writer's outfit line can say otherwise
+        const how = subject.key === sender?.avatar ? '' : howNamed(marker.description, getNameVariants(subject.name));
+        const framing = how === 'hand' ? 'hand' : how === 'body' ? 'body' : '';
+        bases.push({ avatar: subject.key, name: subject.name, prompt: looks.base, undressed: looks.undressed, outfit, ...(framing ? { framing } : {}) });
     }
     return bases;
 }
@@ -1374,21 +1393,39 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     let body = '';
     let writerRating = '';
     let intent = '';
+    let camera = '';
     /** Outfits that go into this picture, by avatar */
     const wearing = {};
-    /** How much of each one the picture shows, by avatar */
+    /** How much of each one the picture shows, by avatar: the writer's outfit line, else what the description names of them */
     const framing = {};
+    for (const base of bases) {
+        framing[base.avatar] = base.framing ?? '';
+    }
     if (settings.promptWriter) {
         onStage('Writing the prompt…');
         const reply = await writePrompt(marker, message, style, bases);
         body = reply.prompt;
         writerRating = reply.rating;
         intent = body ? reply.intent : '';
+        camera = body ? reply.camera ?? '' : '';
         // Without a new outfit line, what they wore last carries over; so it does for someone not in it, or only their hand
         for (const base of bases) {
             wearing[base.avatar] = body ? (reply.outfits[base.name] || base.outfit) : '';
-            framing[base.avatar] = body ? reply.framing?.[base.name] ?? '' : '';
+            if (body && typeof reply.framing?.[base.name] === 'string') {
+                framing[base.avatar] = reply.framing[base.name];
+            }
         }
+    }
+    // Who holds the camera: the phone is in no one's hand in an arm's-length selfie, and someone else who takes
+    // the photo shows no more than a hand
+    const held = readCamera(camera, {
+        kind: marker.kind, description: marker.description, prompt: body,
+        photographer: String(message?.name || character?.name || ''),
+        people: bases.map(base => ({ name: base.name, framing: framing[base.avatar] })),
+    });
+    const holder = held.mode === 'other' ? bases.find(base => base.name === held.holder) : null;
+    if (holder) {
+        framing[holder.avatar] = leastFraming(framing[holder.avatar], 'hand');
     }
     const written = !!body;
     // Saved with the picture: the new outfits, or the last ones unchanged when the writer had nothing to say
@@ -1409,16 +1446,17 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     if (tagModel) {
         // Each base prompt and outfit goes in word for word, so the character looks and dresses the same from picture to
         // picture, and what only shows undressed when the picture shows it
-        body = mergeBasePrompts(body, bases.map(base => ({ looks: base.prompt, undressed: base.undressed, outfit: wearing[base.avatar], framing: framing[base.avatar] })));
+        // and no more of it than the writer's rating says the picture shows
+        body = mergeBasePrompts(body, bases.map(base => ({ looks: base.prompt, undressed: base.undressed, outfit: wearing[base.avatar], framing: framing[base.avatar] })),
+            { rating: writerRating });
         body = ensureTags(body, kindTags.split(',').map(tag => tag.trim()).filter(Boolean));
-        // The writer still slips in words like chestnut hair, which tag models draw orange
+        // The writer still slips in words like chestnut hair, which tag models draw orange, and "nothing explicit"
         body = fixLookTags(body);
-        // An arm's-length selfie is taken with the phone, so none shows in it
-        const selfie = fixSelfiePhone(body, marker);
-        body = selfie.prompt;
-        avoid.push(...selfie.negative);
-        // Someone else's photo of them isn't a selfie, or the phone ends up in their hand
-        body = fixPhotoCamera(body, marker);
+        // An arm's-length selfie is taken with the phone, so none shows in it and it's no one's eyes; someone
+        // else's photo of them isn't a selfie, or the phone ends up in their hand
+        const fixed = fixCamera(body, held.mode);
+        body = fixed.prompt;
+        avoid.push(...fixed.negative);
         if (settings.ratingTags) {
             // Tag models draw nudity and sex reliably only with a rating tag that allows them
             const rated = ratePicture(body, { style, rating: writerRating });
@@ -4281,7 +4319,8 @@ function renderSettings() {
                     A card can carry its own picture tags (data.extensions.phone_photos.base, and .people for its side characters), and then those are used as they are.
                     You get one too, from your persona, when a picture shows you; so do a card's side characters from its lorebook when a picture names them.
                     With the Looks sheet (under Sheets), each chat keeps everyone's looks in tags, starting from these base prompts and filling in what they leave out
-                    (chest size from a body sheet, say), and pictures in that chat follow it instead. It also keeps people made up in the roleplay.
+                    (chest size from a body sheet, say). Pictures take from it only that: a base prompt is never overridden.
+                    It also keeps people made up in the roleplay, who have no base prompt and take their whole look from it.
                     Their outfit is tracked per chat: each picture saves what they wear, and the next one starts from it, changing only what the story changes.
                 </small>
                 <label class="checkbox_label" for="pp_auto_cards">

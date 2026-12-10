@@ -157,28 +157,52 @@ export function mentionsName(text, name) {
 }
 
 /**
- * Whether a text names someone only as the owner of something (Daniel's hand, John's imagination), never
- * as themself: then at most a part of them is in the picture, or nothing, as when it's sent to them.
+ * A part of someone that puts them in the picture when a text names it as theirs: a hand or arm (Daniel's
+ * hand), their face (Daniel's smile), or the rest of their body (Daniel's neck)
+ */
+const OWN_BODY = /^\s+(?:[\p{L}-]+\s+){0,2}?(?:(hands?|fingers?|arms?|grip|palms?|wrists?|fists?|knuckles)|(face|smile|grin|mouth|lips|beard|eyes|gaze|head|hair)|(?:neck|chest|shoulders?|back|lap|body|form|silhouette|shadow|hips?|thighs?|legs?|cock|dick|penis|knees?|skin|torso|abs|waist))(?![\p{L}\p{N}])/iu;
+
+/**
+ * How a text names someone: as themself (Daniel kisses her, Daniel's smile), by a part of their body below
+ * the face (Daniel's neck), by their hand or arm only (Daniel's big hand), or only as the owner of something
+ * that isn't them (John's imagination, Daniel's shirt). The plainest way counts.
  * @param {string} text
  * @param {string[]} names The person's names (see getNameVariants)
- * @returns {boolean} false when it doesn't name them at all
+ * @returns {'' | 'self' | 'body' | 'hand' | 'owner'} '' when it doesn't name them at all
  */
-export function namedOnlyAsOwner(text, names) {
+export function howNamed(text, names) {
     // The longest name first, so "Elena Novak's" isn't read as "Elena" followed by more
     const alternatives = names.map(name => String(name ?? '').trim()).filter(Boolean)
         .sort((a, b) => b.length - a.length)
         .map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
     if (!alternatives.length) {
-        return false;
+        return '';
     }
-    let owner = false;
-    for (const match of String(text ?? '').matchAll(new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${alternatives.join('|')})(?![\\p{L}\\p{N}])(['’]s(?![\\p{L}\\p{N}]))?`, 'giu'))) {
+    const order = ['', 'owner', 'hand', 'body', 'self'];
+    let found = '';
+    const source = String(text ?? '');
+    for (const match of source.matchAll(new RegExp(`(?:^|[^\\p{L}\\p{N}])(?:${alternatives.join('|')})(?![\\p{L}\\p{N}])(['’]s(?![\\p{L}\\p{N}]))?`, 'giu'))) {
         if (!match[1]) {
-            return false;
+            return 'self';
         }
-        owner = true;
+        const part = source.slice(match.index + match[0].length).match(OWN_BODY);
+        const how = !part ? 'owner' : part[1] ? 'hand' : part[2] ? 'self' : 'body';
+        if (order.indexOf(how) > order.indexOf(found)) {
+            found = how;
+        }
     }
-    return owner;
+    return /** @type {'' | 'self' | 'body' | 'hand' | 'owner'} */ (found);
+}
+
+/**
+ * Whether a text names someone only as the owner of something that isn't part of them (John's imagination,
+ * Daniel's shirt), never as themself: then they aren't in the picture, as when it's sent to them.
+ * @param {string} text
+ * @param {string[]} names The person's names (see getNameVariants)
+ * @returns {boolean} false when it doesn't name them at all
+ */
+export function namedOnlyAsOwner(text, names) {
+    return howNamed(text, names) === 'owner';
 }
 
 export const FREQUENCIES = ['off', 'sometimes', 'often'];
@@ -258,6 +282,23 @@ function splitTags(text) {
 }
 
 /**
+ * Tags without those a test picks out, leaving a closing sentence be: a tag joined to the sentence by a full
+ * stop ("holding phone. A woman waves") goes alone, and the sentence stays.
+ * @param {string[]} tags
+ * @param {(tag: string) => boolean} drop
+ * @returns {string[]}
+ */
+function dropTags(tags, drop) {
+    return tags.flatMap((tag) => {
+        const joined = tag.match(/^([^.]+?)\.\s+(\p{Lu}.*)$/su);
+        if (joined && joined[1].trim().split(/\s+/).length <= 7) {
+            return drop(joined[1].trim()) ? [joined[2]] : [tag];
+        }
+        return drop(tag) ? [] : [tag];
+    });
+}
+
+/**
  * Starts a tag prompt with the required tags, in their order, followed by the prompt's other tags.
  * @param {string} prompt Comma-separated tags (a closing sentence is fine)
  * @param {string[]} required
@@ -319,24 +360,36 @@ export function readRating(word) {
 /**
  * How much a prompt's tags show, from the strongest sign in any of them.
  * @param {string} prompt
+ * @param {number} [nudeLevel] What nude or naked counts as: explicit, unless the framing keeps the genitals out of view
  * @returns {number} Index in RATINGS
  */
-export function rateTags(prompt) {
-    return Math.max(0, ...splitTags(prompt).map(rateTag));
+export function rateTags(prompt, nudeLevel = 3) {
+    return Math.max(0, ...splitTags(prompt).map(tag => rateTag(tag, nudeLevel)));
 }
+
+/** Nude or naked: explicit only while the genitals are in view */
+const NUDE_SIGN = RATING_SIGNS[0][1][0];
 
 /**
  * @param {string} tag
+ * @param {number} [nudeLevel] What nude or naked counts as
  * @returns {number} Index in RATINGS
  */
-function rateTag(tag) {
+function rateTag(tag, nudeLevel = 3) {
     const covered = COVERED_NIPPLES.test(tag);
+    let level = covered ? RATINGS.indexOf('sensitive') : 0;
     for (const [rating, signs] of RATING_SIGNS) {
-        if (!(covered && rating === 'questionable') && signs.some(sign => sign.test(tag))) {
-            return RATINGS.indexOf(rating);
+        const index = RATINGS.indexOf(rating);
+        if (index <= level || (covered && rating === 'questionable')) {
+            continue;
+        }
+        for (const sign of signs) {
+            if (sign.test(tag)) {
+                level = Math.max(level, sign === NUDE_SIGN ? nudeLevel : index);
+            }
         }
     }
-    return covered ? RATINGS.indexOf('sensitive') : 0;
+    return level;
 }
 
 /**
@@ -355,9 +408,20 @@ export function ratePicture(prompt, { style, rating = '' }) {
     }
     const tags = splitTags(prompt);
     const own = tags.filter(tag => RATING_TAG.test(tag)).map(readRating);
-    const rest = tags.filter(tag => !RATING_TAG.test(tag)).join(', ');
-    const name = RATINGS[Math.max(readRating(rating), rateTags(rest), ...own)];
-    return { prompt: rest, rating: name, tags: preset.ratings[name] ?? '', negative: preset.ratingNegatives?.[name] ?? '' };
+    const view = tags.filter(tag => !RATING_TAG.test(tag));
+    const rest = view.join(', ');
+    // Nudity framed so the genitals are out of view (close-up, upper body, from behind) is no more than
+    // questionable, or what the writer rated it when it says less: cropped to nothing explicit is sensitive
+    const writer = readRating(rating);
+    const hidden = view.some(tag => OUT_OF_VIEW.lower.test(tag)) && !view.some(tag => BRINGS_INTO_VIEW.lower.test(tag));
+    const nudeLevel = hidden ? (writer < 0 ? 2 : Math.min(Math.max(writer, 1), 2)) : 3;
+    const level = Math.max(writer, rateTags(rest, nudeLevel), ...own);
+    const name = RATINGS[level];
+    const nude = view.some(tag => NUDE_SIGN.test(tag));
+    // What the framing keeps out stays out
+    const keepOut = !nude || !hidden ? [] : level < 2 ? ['nipples', 'pussy', 'penis'] : level < 3 ? ['pussy', 'penis'] : [];
+    const negative = [preset.ratingNegatives?.[name] ?? '', ...keepOut].filter(Boolean).join(', ');
+    return { prompt: rest, rating: name, tags: preset.ratings[name] ?? '', negative };
 }
 
 /**
@@ -435,6 +499,125 @@ export function fixPhotoCamera(prompt, marker) {
         return prompt;
     }
     return splitTags(prompt).filter(tag => !SELFIE_TAG.test(tag)).join(', ');
+}
+
+/**
+ * Takes the "Camera: …" line out of the prompt writer's reply: who holds the camera, and how.
+ * @param {string} reply
+ * @returns {{ text: string, camera: string }} camera: '' when there's none
+ */
+export function takeCameraLine(reply) {
+    let camera = '';
+    let found = false;
+    const rest = [];
+    for (const line of String(reply ?? '').split('\n')) {
+        const match = !found && line.replace(/[*_]{1,3}/g, '').trim().match(/^camera\s*:\s*(.*)$/i);
+        if (match) {
+            found = true;
+            camera = clip(match[1].trim().replace(/[.]+$/, ''), 200);
+            continue;
+        }
+        rest.push(line);
+    }
+    return { text: rest.join('\n'), camera };
+}
+
+/**
+ * How the camera is held, from the words after the holder's name
+ * mirror: a mirror selfie, the phone in the picture; propped: set down or on a timer, no one holds it;
+ * selfie: at arm's length, the phone being the camera
+ */
+const CAMERA_HOW = [
+    ['mirror', /\bmirror\b/i],
+    ['propped', /\b(?:propped|prop(?:s|ping)?|(?:self-)?timer|tripod|set (?:up|down)|(?:on a|phone) stand)\b/i],
+    ['selfie', /\b(?:arm'?s'? length|selfie|one[- ]handed|outstretched|held out|holds? (?:it|the phone) out|front camera|own hand)\b/i],
+];
+
+/** Words for the photographer themself, in place of their name */
+const SELF_WORDS = /^(?:(?:her|him|them|my|your)sel(?:f|ves)|themself|self|me|i)$/i;
+
+/**
+ * @typedef {'' | 'selfie' | 'mirror' | 'propped' | 'other'} CameraMode
+ *   selfie: held at arm's length by someone in it; mirror: a mirror selfie; propped: set down or on a timer;
+ *   other: held by someone who isn't in it, but for a hand; '': nothing to go by
+ */
+
+/**
+ * Who holds the camera and how, from the writer's Camera line ("Elena, arm's length", "Elena, mirror",
+ * "Elena, propped up", "Daniel"), or from the kind of picture when there's none. Only a name is someone
+ * who isn't in it, unless it's the sender's own selfie, or a photo their outfit line puts them in.
+ * @param {string} camera The Camera line; '' when there's none
+ * @param {{ kind: string, description?: string, prompt?: string, photographer?: string,
+ *   people?: { name: string, framing?: Framing }[] }} options people: those in the picture with an outfit
+ *   line, and how much of them it shows
+ * @returns {{ mode: CameraMode, holder: string }} holder: the name of the one in `people` who holds it, else ''
+ */
+export function readCamera(camera, { kind, description = '', prompt = '', photographer = '', people = [] }) {
+    if (kind !== 'photo' && kind !== 'selfie') {
+        return { mode: '', holder: '' };
+    }
+    const line = String(camera ?? '').trim();
+    const comma = line.search(/[,(;:]|\s[—–-]\s/);
+    const who = (comma < 0 ? line : line.slice(0, comma)).trim();
+    const how = comma < 0 ? '' : line.slice(comma);
+    const named = (name) => getNameVariants(name).some(variant => mentionsName(who, variant));
+    const self = !!who && (SELF_WORDS.test(who) || (!!photographer && named(photographer)));
+    const person = people.find(item => named(item.name)) ?? (self ? people.find(item => getNameVariants(item.name).some(variant => getNameVariants(photographer).includes(variant))) : null);
+    const holder = person?.name ?? '';
+    const said = CAMERA_HOW.find(([, words]) => words.test(how) || (!how && words.test(who.replace(/^\S+\s*/, ''))));
+    if (said) {
+        return { mode: /** @type {CameraMode} */ (said[0]), holder };
+    }
+    const looksLike = /\bmirror\b/i.test(`${description} ${prompt}`) ? 'mirror' : 'selfie';
+    if (!who) {
+        // No line: a selfie is the sender's own, a photo someone else's, unless the description says otherwise
+        if (kind === 'selfie' || /\b(?:selfie|arm'?s length)\b/i.test(description)) {
+            return { mode: looksLike, holder: '' };
+        }
+        return { mode: /\bmirror\b/i.test(description) ? 'mirror' : 'other', holder: '' };
+    }
+    // Only a name: someone else took it; the sender, in a selfie or a photo they're in, took it of themself
+    const inPicture = !!person && (person.framing === '' || person.framing === 'body' || person.framing === undefined);
+    if (self && (kind === 'selfie' || inPicture)) {
+        return { mode: looksLike, holder };
+    }
+    return { mode: 'other', holder };
+}
+
+/** Tags that make it a first-person view: a man's eyes, not a phone's */
+const POV_TAG = /^(?:(?:fe)?male )?pov(?: hands)?$/i;
+/** A short tag that brings a phone into it (one arm out of frame holding phone); a longer one is a sentence */
+const PHONE_WORD = /\b(?:phone|cellphone|smartphone|cell phone|iphone)\b/i;
+
+/**
+ * Makes the prompt match how the camera is held: in an arm's-length selfie the phone is the camera, so none
+ * shows and it isn't anyone's eyes; propped up, no one holds it; held by someone not in it, it's no selfie.
+ * @param {string} prompt
+ * @param {CameraMode} mode
+ * @returns {{ prompt: string, negative: string[] }}
+ */
+export function fixCamera(prompt, mode) {
+    const tags = splitTags(prompt);
+    const shortPhone = tag => PHONE_WORD.test(tag) && tag.split(/\s+/).length <= 7;
+    if (mode === 'selfie') {
+        const kept = dropTags(tags, tag => shortPhone(tag) || POV_TAG.test(tag));
+        if (!kept.some(tag => /\bselfie\b/i.test(tag))) {
+            // Before the closing sentence, if there's one
+            const sentence = kept.findIndex(tag => tag.split(/\s+/).length > 6);
+            kept.splice(sentence < 0 ? kept.length : sentence, 0, 'selfie');
+        }
+        return { prompt: kept.join(', '), negative: ['holding phone', 'cellphone', 'smartphone'] };
+    }
+    if (mode === 'mirror') {
+        return { prompt: dropTags(tags, tag => POV_TAG.test(tag)).join(', '), negative: [] };
+    }
+    if (mode === 'propped') {
+        return { prompt: dropTags(tags, tag => shortPhone(tag) || POV_TAG.test(tag) || SELFIE_TAG.test(tag) || /^mirror selfie$/i.test(tag)).join(', '), negative: ['holding phone', 'selfie'] };
+    }
+    if (mode === 'other') {
+        return { prompt: dropTags(tags, tag => SELFIE_TAG.test(tag) || /^mirror selfie$/i.test(tag)).join(', '), negative: [] };
+    }
+    return { prompt, negative: [] };
 }
 
 /**
@@ -882,6 +1065,35 @@ export function readCarriedLooks(looks, style) {
     return { base: split.dressed, undressed };
 }
 
+/** A chest-size tag */
+const CHEST_TAG = /^(?:flat chest|(?:small|medium|large|huge|gigantic)\s+breasts)$/i;
+
+/**
+ * Someone's look for a picture when they have a base prompt and the chat's Looks sheet has them too. The base
+ * prompt is how they look, word for word: the Looks sheet only fills what it leaves out, a chest size and
+ * what shows undressed, so their look stays as set whatever the sheet says about hair, eyes or skin.
+ * @param {string} base The base prompt
+ * @param {string} undressed The base prompt's own undressed looks
+ * @param {{ base: string, undressed: string } | null} looks The Looks sheet's entry (see readCarriedLooks)
+ * @param {string} style
+ * @returns {{ base: string, undressed: string }}
+ */
+export function fillFromLooks(base, undressed, looks, style) {
+    if (!looks || STYLE_PRESETS[style]?.format === 'natural') {
+        return { base, undressed };
+    }
+    const tags = splitTags(base);
+    const chest = tags.some(tag => CHEST_TAG.test(tag)) ? '' : splitTags(looks.base).find(tag => CHEST_TAG.test(tag)) ?? '';
+    // Undressed looks it may add: those on a part of the body, not marks the card doesn't give (moles, scars)
+    const bare = splitTags(undressed).length ? undressed : splitTags(looks.undressed).filter(tag => undressedPart(tag)).join(', ');
+    if (chest) {
+        // Before a closing sentence, if the base prompt has one
+        const sentence = tags.findIndex(tag => tag.split(/\s+/).length > 6);
+        tags.splice(sentence < 0 ? tags.length : sentence, 0, chest);
+    }
+    return { base: chest ? tags.join(', ') : base, undressed: bare };
+}
+
 /**
  * The side characters' looks a card carries, by name: "Name: tags" lines, or an object by name whose
  * values readCarriedLooks reads.
@@ -922,10 +1134,13 @@ const HAIR_FIXES = Object.entries(HAIR_WORDS).map(([tag, words]) => {
 const SHOULDER_LENGTH = /\bshoulder[ -]length\s+(?:([a-z]+)\s+)?hair\b/gi;
 /** A look someone doesn't have: tag models read "no piercings" as piercings, so such tags are dropped */
 const ABSENT_LOOK = /^(?:no|without)\s+(?:visible\s+)?(?:piercings?|tattoos?|scars?|make-?up|freckles|moles?|glasses|eyewear|jewel(?:le)?ry|earrings?|marks?|blemishes|birthmarks?|beard|facial hair|body hair|accessories)$/i;
+/** Something the writer says isn't shown ("no explicit nudity visible", "nothing explicit"), which the model draws anyway */
+const ABSENT_SHOWING = /^(?:no|not|nothing|without|zero|non)\b.*\b(?:nud(?:e|ity)|naked|explicit|nsfw|nipples?|genitals?|pussy|penis|private parts)\b|\bnothing explicit\b|\b(?:not|never) (?:shown|visible)\b/i;
 
 /**
  * Turns hair words tag models don't know into the Danbooru tags they mean (chestnut hair → brown hair,
- * shoulder-length hair → medium hair), then drops repeated tags and looks someone doesn't have (no piercings).
+ * shoulder-length hair → medium hair), then drops repeated tags, looks someone doesn't have (no piercings)
+ * and what the picture isn't to show (no explicit nudity): tag models draw every word they're given.
  * @param {string} prompt
  * @returns {string}
  */
@@ -935,9 +1150,10 @@ export function fixLookTags(prompt) {
         text = text.replace(pattern, tag);
     }
     const seen = new Set();
-    return text.split(',').map(part => part.trim()).filter((part) => {
+    const parts = dropTags(text.split(',').map(part => part.trim()), part => ABSENT_LOOK.test(part) || ABSENT_SHOWING.test(part));
+    return parts.filter((part) => {
         const key = part.toLowerCase();
-        if (!part || seen.has(key) || ABSENT_LOOK.test(part)) {
+        if (!part || seen.has(key)) {
             return false;
         }
         seen.add(key);
@@ -1127,10 +1343,11 @@ const BRINGS_INTO_VIEW = {
  * @param {'lower' | 'upper'} part
  * @param {string} shown The picture's tags with the outfits
  * @param {string[]} [view] The picture's own tags (the writer's), for its framing; none: framing isn't checked
+ * @param {{ upper: boolean, lower: boolean } | null} [allow] What the writer's rating lets show; null: no rating
  * @returns {boolean}
  */
-function showsPart(part, shown, view = []) {
-    if (!SHOWS_PART[part].test(shown)) {
+function showsPart(part, shown, view = [], allow = null) {
+    if ((allow && !allow[part]) || !SHOWS_PART[part].test(shown)) {
         return false;
     }
     return !view.some(tag => OUT_OF_VIEW[part].test(tag)) || view.some(tag => BRINGS_INTO_VIEW[part].test(tag));
@@ -1154,11 +1371,22 @@ function undressedPart(tag) {
  * @param {string[]} [view] The picture's own tags, for its framing (see showsPart)
  * @returns {string}
  */
-export function withoutUndressedLooks(prompt, shown = '', view = []) {
+export function withoutUndressedLooks(prompt, shown = '', view = [], allow = null) {
     return splitTags(prompt).filter(tag => {
         const part = undressedPart(tag);
-        return !part || showsPart(part, shown, view);
+        return !part || showsPart(part, shown, view, allow);
     }).join(', ');
+}
+
+/**
+ * What a writer's rating lets show undressed: nothing for general or sensitive, the chest for questionable
+ * (bare breasts, genitals out of view), everything for explicit.
+ * @param {string} rating The writer's rating line; '' or unknown: no limit
+ * @returns {{ upper: boolean, lower: boolean } | null}
+ */
+function allowedByRating(rating) {
+    const level = readRating(rating);
+    return level < 0 ? null : { upper: level >= 2, lower: level >= 3 };
 }
 
 /**
@@ -1183,9 +1411,9 @@ export function splitUndressedLooks(prompt) {
  * @param {string[]} [view] The picture's own tags, for its framing
  * @returns {string[]}
  */
-function showUndressedLooks(undressed, shown, view = []) {
-    const lower = showsPart('lower', shown, view);
-    const upper = showsPart('upper', shown, view);
+function showUndressedLooks(undressed, shown, view = [], allow = null) {
+    const lower = showsPart('lower', shown, view, allow);
+    const upper = showsPart('upper', shown, view, allow);
     return splitTags(undressed).filter(tag => {
         const part = undressedPart(tag);
         return part === 'lower' ? lower : part === 'upper' ? upper : lower || upper;
@@ -1224,6 +1452,17 @@ export function readFraming(outfit) {
     return { framing: body ? 'body' : '', outfit: tags.filter(tag => !FRAMING_TAGS.body.test(tag)).join(', ') };
 }
 
+/**
+ * The framing that shows the least of someone: not in it, then a hand, then a body without the face, then all of them.
+ * @param {...(Framing | undefined)} framings
+ * @returns {Framing}
+ */
+export function leastFraming(...framings) {
+    /** @type {Framing[]} */
+    const order = ['', 'body', 'hand', 'out'];
+    return order[Math.max(0, ...framings.map(framing => order.indexOf(framing ?? '')))];
+}
+
 /** Looks that are in someone's face or hair: left out when their face isn't in the picture, or they'd go to someone else's */
 const FACE_LOOK = /\b(?:eyes|eyebrows?|eyelashes|beard|stubble|mustache|moustache|goatee|sideburns|glasses|freckles|lips|makeup|lipstick|eyeshadow|clean-shaven|bangs|sidelocks|ahoge|bob cut|undercut|buzz cut|crew cut|pixie cut|hime cut|face|facial)\b|(?<!\b(?:body|chest|pubic|arm|leg|armpit|underarm|back|stomach)\s)\bhair\b/i;
 /** Looks a hand shows */
@@ -1241,13 +1480,16 @@ const BARING_ACT = /\b(?:sex|vaginal|anal|fellatio|handjob|paizuri|cunnilingus|f
  * can't contradict the card. Undressed looks typed into a base prompt are held back the same way.
  * Only as much of someone goes in as the picture shows: no one who isn't in it, a hand's skin, or a body
  * without the face and hair when their face is out of frame (as when the writer makes a man faceless), so
- * their looks don't go to someone else. What shows undressed follows each person's own outfit.
+ * their looks don't go to someone else. What shows undressed follows each person's own outfit, and no more
+ * than the writer's rating says the picture shows.
  * @param {string} prompt
  * @param {(PictureBase | string)[]} bases A string is a base prompt with nothing else
+ * @param {{ rating?: string }} [options] rating: the writer's rating line
  * @returns {string}
  */
-export function mergeBasePrompts(prompt, bases) {
+export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
     const tags = splitTags(prompt);
+    const allow = allowedByRating(rating);
     const given = bases.map(base => (typeof base === 'string' ? { looks: base } : base)).filter(base => base.framing !== 'out');
     // What the picture shows: the writer's tags and the outfits, not the looks that wait to be shown
     const shown = [...tags, ...given.flatMap(base => [...splitTags(base.looks).filter(tag => !undressedPart(tag)), ...splitTags(base.outfit ?? '')])].join(', ');
@@ -1265,13 +1507,13 @@ export function mergeBasePrompts(prompt, bases) {
         const hairNow = outfit.some(tag => HAIRSTYLE.test(tag));
         // Someone with their own outfit line is as bare as it says, not as bare as everyone else
         const own = outfit.length ? [...splitTags(base.looks).filter(tag => !undressedPart(tag)), ...outfit, ...acts].join(', ') : shown;
-        const looks = splitTags(withoutUndressedLooks(base.looks, own, tags)).filter(tag => !(hairNow && HAIRSTYLE.test(tag)));
+        const looks = splitTags(withoutUndressedLooks(base.looks, own, tags, allow)).filter(tag => !(hairNow && HAIRSTYLE.test(tag)));
         if (framing === 'body') {
             facesOut.add(guessGender(base.looks) === 'male' ? 'faceless male' : 'head out of frame');
         }
         return [
             ...(framing === 'body' ? looks.filter(tag => COUNT_TAG.test(tag) || !FACE_LOOK.test(tag)) : looks),
-            ...showUndressedLooks(base.undressed ?? '', own, tags),
+            ...showUndressedLooks(base.undressed ?? '', own, tags, allow),
             ...outfit,
         ];
     });
@@ -1354,19 +1596,25 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
     const whyRule = pov ? '' : `Start your reply with a line "Why: " and one short sentence on why ${photographer} sends this photo and what they want the one getting it to see `
         + '(to show off a new dress, to prove where they are, to tease, to say good morning), from the latest messages, what they write with it and the description. '
         + 'Make the picture for that reason: what it\'s meant to show is in frame and in focus, and the framing, pose and expression suit it. '
-        + 'A photo about something else (the view, a meal, a goodnight hello) is framed on that, and needn\'t show more of their body than that takes, whatever they wear.'
+        + 'A photo about something else (the view, a meal, a goodnight hello) is framed on that, and needn\'t show more of their body than that takes, whatever they wear.';
+    // Who holds the phone decides whether one shows, and whose hand it's in
+    const cameraRule = pov ? '' : 'After the Why line, write a line "Camera: " with who holds the camera and how: their name, then arm\'s length '
+        + '(a selfie: the phone is the camera, so none shows), mirror (a mirror selfie), or propped up (set down or on a timer); or only the name of whoever else takes it. '
+        + 'Whoever holds it is in the picture only at arm\'s length, in a mirror or propped up; someone else who takes it shows no more than a hand. '
+        + 'Make the prompt match: an arm\'s-length selfie has no phone in it and isn\'t pov.'
         + (rated || bases.length ? '' : ' Then write "Prompt: " and the prompt.');
     const povRule = !pov ? '' : `POV: this isn't a photo but what ${photographer} sees with their own eyes right now, a first-person view, as the Seeing note says. `
         + `${photographer} isn't in it, except their own hands, arms, legs or body where they'd see them, never their face. Everyone else is seen from ${photographer}'s eyes. `
         + { tags: `Tag it pov, add female pov when ${photographer} is a woman, and pov hands when their hands show.`,
             hybrid: `Tag it pov, add female pov when ${photographer} is a woman, and pov hands when their hands show; say it in the sentence too (seen through their eyes).`,
             natural: 'Say so plainly: a first-person view through their eyes.' }[format];
-    const ratingRule = !rated ? '' : `${pov ? 'Start your reply with' : 'After the Why line, write'} a line "Rating: " and one word for how much the picture shows: `
-        + 'general (nothing sexual and no more skin than in public), sensitive (underwear, swimwear, cleavage or a suggestive pose), '
+    const ratingRule = !rated ? '' : `${pov ? 'Start your reply with' : 'After the Camera line, write'} a line "Rating: " and one word for how much the picture shows: `
+        + 'general (nothing sexual and no more skin than in public), sensitive (underwear, swimwear, cleavage, a suggestive pose, '
+        + 'or nudity cropped or covered so no nipples or genitals show, as at the edge of nothing explicit), '
         + 'questionable (bare breasts or nipples, or nudity with the genitals out of view, as from behind) or explicit (genitals in view, sex or cum). '
         + 'Leave rating tags (general, sensitive, nsfw, explicit) out of the prompt: they are added from this line.'
         + (bases.length ? '' : ' Then write "Prompt: " and the prompt.');
-    const outfitLines = `${rated ? 'After the Rating line, write' : pov ? 'Start your reply with' : 'After the Why line, write'} one line per person: ${bases.map(base => `"Outfit ${base.name}: "`).join(', ')} and `
+    const outfitLines = `${rated ? 'After the Rating line, write' : pov ? 'Start your reply with' : 'After the Camera line, write'} one line per person: ${bases.map(base => `"Outfit ${base.name}: "`).join(', ')} and `
         + (format === 'natural' ? 'a short list of' : 'the tags for')
         + ' everything they are wearing right now and how it\'s worn (black dress, dress pulled up, bra pull, high heels; nude when they wear nothing), '
         + 'then how their hair is worn right now (hair down, ponytail, hair bun, braid, twintails, messy hair, wet hair). '
@@ -1398,6 +1646,8 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         'Give everyone whose face is in the picture an expression: their eyes, mouth and blush (smile, blush, half-closed eyes, open mouth, tongue out, tears, looking at viewer, and so on). '
             + 'Take it from the photo description first, then their face or expression notes and the mood in the scene notes, then the latest messages.',
         'Only what a camera sees: no sounds, smells, thoughts, feelings or backstory.',
+        'Never write what isn\'t in the picture (no nudity, nothing explicit, not visible, no phone): image models draw every word they get. '
+            + 'Keep things out by the framing (close-up, upper body, from behind, cropped at the chest, steam, an arm across her breasts) and the rating.',
         `Selfie: ${photographer} takes it of themself, at arm's length or in a mirror. Photo: ${photographer} sends it, and took it unless the latest messages or what they write after it `
             + 'show someone else holding the camera (a date, a friend). Whoever takes a photo isn\'t in it, unless the description says so (a mirror, their hand in the frame). '
             + `A description that says her or him without naming anyone means ${photographer}. `
@@ -1408,6 +1658,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         viewRules,
         povRule,
         whyRule,
+        cameraRule,
         ratingRule,
         baseRule,
     ].filter(Boolean).join('\n');
@@ -1437,7 +1688,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
     sections.push(pov
         ? `The view:\nSeen by: ${photographer}, through their own eyes\n${doing ? `Doing: ${doing}\n` : ''}Seeing: ${marker.description}`
         : `The photo:\nKind: ${kindLabel}\n${marker.kind === 'photo' ? 'Sent' : 'Taken'} by: ${photographer}\nDescription: ${marker.description}`);
-    const replyLines = [pov ? '' : 'Why: …', rated ? 'Rating: …' : '', ...bases.map(base => `Outfit ${base.name}: …`), 'Prompt: …'].filter(Boolean);
+    const replyLines = [pov ? '' : 'Why: …', pov ? '' : 'Camera: …', rated ? 'Rating: …' : '', ...bases.map(base => `Outfit ${base.name}: …`), 'Prompt: …'].filter(Boolean);
     return { systemPrompt, prompt: `${sections.join('\n\n')}\n\nReply with these lines:\n${replyLines.join('\n')}` };
 }
 
