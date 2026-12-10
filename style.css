@@ -174,8 +174,51 @@
     align-items: center;
 }
 
-.phone-photos-settings .pp_key_row input {
+.phone-photos-settings .pp_key_row input,
+.phone-photos-settings .pp_key_row select {
     flex: 1;
+    min-width: 0;
+}
+
+.phone-photos-settings #pp_lora_block {
+    margin-top: 0.5em;
+}
+
+.phone-photos-settings .pp_lora_row {
+    border: 1px solid var(--SmartThemeBorderColor, #555);
+    border-radius: 6px;
+    padding: 4px 6px;
+    margin-top: 4px;
+}
+
+.phone-photos-settings .pp_lora_head {
+    display: flex;
+    align-items: center;
+    gap: 0.5em;
+}
+
+.phone-photos-settings .pp_lora_name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.phone-photos-settings .pp_lora_meta {
+    opacity: 0.7;
+}
+
+.phone-photos-settings .pp_lora_fields {
+    display: grid;
+    grid-template-columns: 5em 1fr 1fr;
+    gap: 0 0.5em;
+}
+
+.phone-photos-settings .pp_lora_field {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
 }
 
 .phone-photos-settings .pp_error {

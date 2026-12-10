@@ -52,6 +52,12 @@ import {
     howNamed,
     leastFraming,
     refersToSender,
+    speaksAsSender,
+    getMarkGuards,
+    getViewerGuards,
+    chooseLoras,
+    KYRUNE_MAX_LORAS,
+    loraStrength,
     getTrackerNames,
     usesTrackerModule,
     withoutCameraTalk,
@@ -81,7 +87,7 @@ import {
     takePlaceLine,
     takeRatingLine,
 } from './lib.js';
-import { generateKyruneImage, listKyruneModels } from './kyrune.js';
+import { generateKyruneImage, listKyruneLoras, listKyruneModels } from './kyrune.js';
 import {
     CHAT_NOTES_KEY,
     FIELD_KINDS,
@@ -173,6 +179,11 @@ const DEFAULT_SETTINGS = Object.freeze({
     /** The user's own quality tags and negative prompt, by model type; missing ones use the defaults */
     styleOverrides: Object.freeze({}),
     /**
+     * Kyrune LoRAs added under Pictures (lib.js LoraChoice): each goes into the pictures of models of its
+     * architecture, every picture or only when the prompt has one of its tags, with its trigger words
+     */
+    loras: Object.freeze([]),
+    /**
      * The built-in tracker (sheets, kept in `sheets`): enabled: write and use sheets; profile: the connection that
      * writes them, '' for the prompt model's; inject: the chat model reads them, `depth` messages from the end
      */
@@ -242,6 +253,9 @@ function getSettings() {
     }
     if (settings.tags.screenshot === OLD_SCREENSHOT_TAGS) {
         settings.tags.screenshot = '';
+    }
+    if (!Array.isArray(settings.loras)) {
+        settings.loras = [];
     }
     moveUndressedLooks(settings.basePrompts);
     if (!sheetsChecked) {
@@ -508,7 +522,7 @@ function refreshAllMessages() {
 }
 
 /**
- * @typedef {{ url: string, prompt: string, negative: string, style: string, model: string, outfits?: Record<string, string>, intent?: string, doing?: string, place?: string }} Picture
+ * @typedef {{ url: string, prompt: string, negative: string, style: string, model: string, outfits?: Record<string, string>, intent?: string, doing?: string, place?: string, loras?: { id: string, strength: number }[] }} Picture
  *   outfits: what each added character in it wears, by avatar; the next picture of them starts from it;
  *   intent: why it was sent, as the prompt writer saw it; doing: for a POV, what the user is doing;
  *   place: where it is, as tags; the next picture starts from it
@@ -1328,7 +1342,8 @@ async function getPictureBases(marker, message, style, onStage) {
         /** @param {BaseSubject} subject */
         const genderOf = subject => guessGender(String(readChatLooks(chatLooks, subject.name, style)?.base ?? settings.basePrompts[subject.key]?.prompts?.[style]
             ?? readCarriedLooks(subject.looks, style)?.base ?? ''), subject.text);
-        if (refersToSender(marker.description, genderOf(unnamedSender), [...mentioned, ...madeUp].map(genderOf))) {
+        // ...or speaks as them: "my view looking down at him" is theirs, so they're in it
+        if (speaksAsSender(marker.description) || refersToSender(marker.description, genderOf(unnamedSender), [...mentioned, ...madeUp].map(genderOf))) {
             const item = await prepare(unnamedSender);
             if (item) {
                 found.unshift(item);
@@ -1386,7 +1401,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
      */
     const finish = (prompt, outfits, avoid = [], intent = '', place = '') => {
         // Keep the hair as the prompt says: brown hair keeps red and orange out of the picture; and only the people it has
-        const guards = tagModel ? [...getLookGuards(prompt), ...getPeopleGuards(prompt)].join(', ') : '';
+        const guards = tagModel ? [...getLookGuards(prompt), ...getPeopleGuards(prompt), ...getMarkGuards(prompt)].join(', ') : '';
         const negative = [settings.styleQuality ? styleTags.negative.trim().replace(/,+$/, '') : '', guards, ...avoid, SAFETY_NEGATIVE].filter(Boolean).join(', ');
         return { prompt, negative, style, ...(outfits && Object.keys(outfits).length ? { outfits } : {}), ...(intent ? { intent } : {}), ...(place ? { place } : {}) };
     };
@@ -1500,6 +1515,10 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         const fixed = fixCamera(body, cameraMode, holderLooks);
         body = fixed.prompt;
         avoid.push(...fixed.negative);
+        if (marker.kind === 'pov') {
+            // Through your own eyes: as a man, your face isn't in it
+            avoid.push(...getViewerGuards(guessGender('', personaSubject()?.text ?? ''), bases.map(base => guessGender(base.prompt))));
+        }
         if (settings.ratingTags) {
             // Tag models draw nudity and sex reliably only with a rating tag that allows them
             const rated = ratePicture(body, { style, rating: writerRating });
@@ -1553,6 +1572,55 @@ async function loadKyruneModels(force = false) {
             kyruneModelsLoading = null;
         });
     return kyruneModelsLoading;
+}
+
+/** Kyrune's LoRAs for the saved key, and how many a picture takes; null until loaded */
+let kyruneLoras = null;
+let kyruneLorasKey = '';
+let kyruneMaxLoras = 0;
+let kyruneLorasLoading = null;
+
+/**
+ * Loads Kyrune's LoRA list for the saved key, once per key unless forced.
+ * @param {boolean} [force]
+ * @returns {Promise<{ id: string, name: string, architecture: string, category: string, strength: number, owned: boolean }[]>}
+ */
+async function loadKyruneLoras(force = false) {
+    const key = getSettings().kyruneKey.trim();
+    if (!key) {
+        kyruneLoras = null;
+        kyruneLorasKey = '';
+        return [];
+    }
+    if (!force && kyruneLoras && kyruneLorasKey === key) {
+        return kyruneLoras;
+    }
+    kyruneLorasLoading ??= listKyruneLoras(key)
+        .then(({ loras, max }) => {
+            kyruneLoras = loras;
+            kyruneLorasKey = key;
+            kyruneMaxLoras = max;
+            return loras;
+        })
+        .catch((error) => {
+            kyruneLoras = null;
+            throw error;
+        })
+        .finally(() => {
+            kyruneLorasLoading = null;
+        });
+    return kyruneLorasLoading;
+}
+
+/**
+ * The architecture of a Kyrune model (anima, illustrious, pony…), which its LoRAs must share; '' when the list
+ * isn't loaded. No model is Kyrune's default, the first in its list.
+ * @param {string} model
+ * @returns {string}
+ */
+function getModelArchitecture(model) {
+    const models = kyruneModels ?? [];
+    return (model ? models.find(item => item.value === model) : models[0])?.architecture ?? '';
 }
 
 /**
@@ -1632,7 +1700,7 @@ async function saveToGallery(image, format, characterName) {
 /**
  * Makes one picture with Kyrune and saves it to the gallery.
  */
-async function makeWithKyrune({ prompt, negative, model, width, height, characterName, onStage }) {
+async function makeWithKyrune({ prompt, negative, model, width, height, loras = [], characterName, onStage }) {
     const settings = getSettings();
     onStage('Sending to Kyrune…');
     const result = await generateKyruneImage({
@@ -1642,8 +1710,12 @@ async function makeWithKyrune({ prompt, negative, model, width, height, characte
         model,
         width,
         height,
+        loras,
         onStatus: status => onStage(status === 'queued' ? 'Waiting in Kyrune\'s queue…' : 'Drawing the picture…'),
     });
+    if (result.lorasIgnored) {
+        warnOnce(`loras-ignored:${model}`, `Kyrune left out ${result.lorasIgnored} of this picture's LoRAs: they aren't for this model's architecture.`);
+    }
     if ('url' in result) {
         return result.url;
     }
@@ -1719,15 +1791,26 @@ async function requestPicture(marker, message, options = {}) {
     console.debug(LOG_PREFIX, { source: settings.source, prompt, negative, style, model: model || '(default)', size: size ? `${size.width}x${size.height} ${orientation}` : '(Image Generation\'s)' });
 
     let url = '';
+    let sent = prompt;
+    /** @type {{ id: string, strength: number }[]} */
+    let loras = [];
     if (useKyrune) {
         const sd = context.extensionSettings.sd;
         const { width, height } = size ?? { width: Number(sd?.width) || settings.size.short, height: Number(sd?.height) || settings.size.long };
-        url = await makeWithKyrune({ prompt, negative, model, width, height, characterName, onStage });
+        // The LoRAs for this model and what the prompt shows, with their trigger words
+        if (settings.loras.length) {
+            await Promise.all([loadKyruneModels().catch(() => null), loadKyruneLoras().catch(() => null)]);
+            ({ prompt: sent, loras } = chooseLoras(prompt, settings.loras, { architecture: getModelArchitecture(model), max: kyruneMaxLoras || KYRUNE_MAX_LORAS }));
+            if (loras.length) {
+                console.debug(LOG_PREFIX, 'LoRAs', loras);
+            }
+        }
+        url = await makeWithKyrune({ prompt: sent, negative, model, width, height, loras, characterName, onStage });
     } else {
         onStage('Drawing the picture…');
         url = await makeWithImageGeneration({ command, prompt, negative, model, size });
     }
-    return url ? { url, prompt, negative, style, model, ...(outfits ? { outfits } : {}), ...(intent ? { intent } : {}), ...(place ? { place } : {}) } : null;
+    return url ? { url, prompt: sent, negative, style, model, ...(loras.length ? { loras } : {}), ...(outfits ? { outfits } : {}), ...(intent ? { intent } : {}), ...(place ? { place } : {}) } : null;
 }
 
 /**
@@ -2395,7 +2478,7 @@ function renderSheetFields(selectId) {
  */
 function refreshModelLists() {
     if (getSettings().source === 'kyrune') {
-        loadKyruneModels().catch(() => null).finally(updateModelSelects);
+        loadKyruneLists().finally(updateModelSelects);
         updateModelSelects();
         return;
     }
@@ -2417,6 +2500,61 @@ function updateModelSelects() {
     if (character) {
         fillModelSelect($('#pp_character_model'), 'Same as above', settings.characterModels[character.avatar] || '');
     }
+    renderLoraBlock();
+}
+
+/**
+ * Loads Kyrune's models and LoRAs for the saved key.
+ * @param {boolean} [force] Load them again
+ * @returns {Promise<void>}
+ */
+async function loadKyruneLists(force = false) {
+    await Promise.all([loadKyruneModels(force).catch(() => null), loadKyruneLoras(force).catch(() => null)]);
+}
+
+/**
+ * Fills the LoRA picker with Kyrune's LoRAs for the architecture of the model chosen above (yours first, then by
+ * category), and lists the ones added, each with its strength, the tags that bring it in and its trigger words.
+ */
+function renderLoraBlock() {
+    const settings = getSettings();
+    const architecture = getModelArchitecture(settings.model);
+    $('#pp_lora_arch').text(architecture ? `for ${architecture} models, like the one chosen below` : kyruneModels ? '' : '(they show once your key works)');
+    const added = new Set(settings.loras.map(lora => lora.id));
+    const offered = (kyruneLoras ?? []).filter(lora => !added.has(lora.id) && (!architecture || lora.architecture === architecture))
+        .sort((a, b) => Number(b.owned) - Number(a.owned) || a.name.localeCompare(b.name));
+    const pick = $('#pp_lora_pick').empty()
+        .append($('<option>').val('').text(!kyruneLoras ? 'No LoRA list yet' : offered.length ? `Add a LoRA (${offered.length} to choose from)…` : 'No more LoRAs for this model'));
+    /** @type {Map<string, JQuery>} */
+    const groups = new Map();
+    for (const lora of offered) {
+        const group = lora.owned ? 'Yours' : lora.category || 'Other';
+        if (!groups.has(group)) {
+            groups.set(group, $('<optgroup>').attr('label', group));
+        }
+        groups.get(group)?.append($('<option>').val(lora.id).text(lora.name));
+    }
+    for (const group of [...groups.keys()].sort((a, b) => Number(b === 'Yours') - Number(a === 'Yours') || a.localeCompare(b))) {
+        pick.append(groups.get(group) ?? []);
+    }
+
+    const list = $('#pp_lora_list').empty();
+    settings.loras.forEach((lora, index) => {
+        const fits = !architecture || !lora.architecture || lora.architecture === architecture;
+        const field = (label, input) => $('<label class="pp_lora_field">').append($('<small>').text(label), input);
+        list.append($('<div class="pp_lora_row">').attr('data-index', index).append(
+            $('<div class="pp_lora_head">').append(
+                $('<span class="pp_lora_name">').text(lora.name || lora.id),
+                $('<small class="pp_lora_meta">').text([lora.architecture, lora.category].filter(Boolean).join(' · ') + (fits ? '' : ' · not for the model above')),
+                $('<div class="pp_lora_remove menu_button fa-solid fa-xmark" title="Remove this LoRA">'),
+            ),
+            $('<div class="pp_lora_fields">').append(
+                field('Strength', $('<input type="number" class="text_pole pp_lora_strength" step="0.05" min="-2" max="2">').val(loraStrength(lora.strength))),
+                field('Use when the prompt has', $('<input type="text" class="text_pole pp_lora_when" placeholder="every picture">').val(lora.when ?? '')),
+                field('Add to the prompt', $('<input type="text" class="text_pole pp_lora_add" placeholder="its trigger words, if any">').val(lora.add ?? '')),
+            ),
+        ));
+    });
 }
 
 /** Shows the open character's settings, or hides that part in group chats and with no character. */
@@ -4271,6 +4409,15 @@ function renderSettings() {
                     </div>
                     <small id="pp_kyrune_status" class="pp_help"></small>
                     <small class="pp_help">Saved in your SillyTavern settings and sent only to kyrune.red.</small>
+                    <div id="pp_lora_block">
+                        <label for="pp_lora_pick"><small>LoRAs <span id="pp_lora_arch"></span></small></label>
+                        <div class="pp_key_row">
+                            <select id="pp_lora_pick" class="text_pole"></select>
+                            <div id="pp_lora_add" class="menu_button fa-solid fa-plus" title="Add this LoRA"></div>
+                        </div>
+                        <div id="pp_lora_list"></div>
+                        <small class="pp_help">A LoRA goes into every picture, or, with tags under "Use when the prompt has", only into those whose prompt has one of them (standing sex, against wall). Only those for the picture's model architecture are used, at most ${KYRUNE_MAX_LORAS} a picture. LoRAs you upload on kyrune.red show up here under Yours.</small>
+                    </div>
                 </div>
                 <label for="pp_model"><small>Model</small></label>
                 <select id="pp_model" class="text_pole"></select>
@@ -4463,12 +4610,41 @@ function renderSettings() {
         settings.kyruneKey = String($(this).val() ?? '').trim();
         save();
         clearTimeout(keyTimer);
-        keyTimer = setTimeout(() => loadKyruneModels(true).catch(() => null).finally(updateModelSelects), 800);
+        keyTimer = setTimeout(() => loadKyruneLists(true).finally(updateModelSelects), 800);
     });
-    $('#pp_kyrune_refresh').on('click', () => loadKyruneModels(true).catch(() => null).finally(updateModelSelects));
+    $('#pp_kyrune_refresh').on('click', () => loadKyruneLists(true).finally(updateModelSelects));
     $('#pp_model').on('change', function () {
         settings.model = String($(this).val() ?? '');
         save();
+        renderLoraBlock();
+    });
+    $('#pp_lora_add').on('click', () => {
+        const lora = (kyruneLoras ?? []).find(item => item.id === String($('#pp_lora_pick').val() ?? ''));
+        if (!lora || settings.loras.some(item => item.id === lora.id)) {
+            return;
+        }
+        settings.loras.push({ id: lora.id, name: lora.name, architecture: lora.architecture, category: lora.category, strength: lora.strength, when: '', add: '' });
+        save();
+        renderLoraBlock();
+    });
+    $('#pp_lora_list').on('input', 'input', function () {
+        const lora = settings.loras[Number($(this).closest('.pp_lora_row').attr('data-index'))];
+        if (!lora) {
+            return;
+        }
+        if ($(this).hasClass('pp_lora_strength')) {
+            lora.strength = loraStrength($(this).val());
+        } else if ($(this).hasClass('pp_lora_when')) {
+            lora.when = String($(this).val() ?? '');
+        } else if ($(this).hasClass('pp_lora_add')) {
+            lora.add = String($(this).val() ?? '');
+        }
+        save();
+    });
+    $('#pp_lora_list').on('click', '.pp_lora_remove', function () {
+        settings.loras.splice(Number($(this).closest('.pp_lora_row').attr('data-index')), 1);
+        save();
+        renderLoraBlock();
     });
     // The quality and negative fields show the model type selected above
     const fillStyleFields = () => {

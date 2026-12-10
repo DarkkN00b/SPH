@@ -46,10 +46,10 @@ function toBase64(buffer) {
 }
 
 /**
- * The image models the key can use.
+ * The image models the key can use, with their architecture (anima, illustrious, pony…), which a LoRA must share.
  * @param {string} key
  * @param {AbortSignal} [signal]
- * @returns {Promise<{ value: string, text: string }[]>}
+ * @returns {Promise<{ value: string, text: string, architecture: string }[]>}
  */
 export async function listKyruneModels(key, signal) {
     const response = await fetch(`${IMAGES_URL}/models`, { headers: { Authorization: `Bearer ${key}` }, signal });
@@ -59,19 +59,47 @@ export async function listKyruneModels(key, signal) {
     const data = await response.json();
     return (Array.isArray(data?.data) ? data.data : [])
         .filter(model => model?.id)
-        .map(model => ({ value: String(model.id), text: String(model.name || model.id) }));
+        .map(model => ({ value: String(model.id), text: String(model.name || model.id), architecture: String(model.architecture ?? '') }));
+}
+
+/**
+ * The LoRAs the key can use: Kyrune's own and the member's uploads, each for one architecture.
+ * @param {string} key
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<{ loras: { id: string, name: string, architecture: string, category: string, strength: number, owned: boolean }[], max: number }>}
+ *   max: how many one picture takes, 0 when Kyrune didn't say
+ */
+export async function listKyruneLoras(key, signal) {
+    const response = await fetch(`${IMAGES_URL}/loras`, { headers: { Authorization: `Bearer ${key}` }, signal });
+    if (!response.ok) {
+        throw await toError(response);
+    }
+    const data = await response.json();
+    const loras = (Array.isArray(data?.data) ? data.data : [])
+        .filter(lora => lora?.id)
+        .map(lora => ({
+            id: String(lora.id),
+            name: String(lora.name || lora.id),
+            architecture: String(lora.architecture ?? ''),
+            category: String(lora.category ?? ''),
+            strength: Number.isFinite(Number(lora.default_strength)) ? Number(lora.default_strength) : 0.8,
+            owned: !!lora.owned,
+        }));
+    return { loras, max: Number(data?.max_loras) || 0 };
 }
 
 /**
  * Makes one picture: creates the job, then checks on it until it's done.
  * @param {{
  *   key: string, prompt: string, negative?: string, model?: string, width?: number, height?: number,
+ *   loras?: { id: string, strength: number }[],
  *   onStatus?: (status: 'queued' | 'processing') => void, signal?: AbortSignal,
  * }} request
- * @returns {Promise<{ image: string, format: string } | { url: string }>} The picture in base64, or, if it
- *   couldn't be downloaded, its address
+ * @returns {Promise<({ image: string, format: string } | { url: string }) & { lorasIgnored?: number }>} The
+ *   picture in base64, or, if it couldn't be downloaded, its address; lorasIgnored: how many LoRAs Kyrune
+ *   skipped because they don't fit the model
  */
-export async function generateKyruneImage({ key, prompt, negative = '', model = '', width, height, onStatus = () => {}, signal }) {
+export async function generateKyruneImage({ key, prompt, negative = '', model = '', width, height, loras = [], onStatus = () => {}, signal }) {
     const auth = { Authorization: `Bearer ${key}` };
     // No Idempotency-Key: Kyrune doesn't allow that header from browsers, and the request is never retried
     const created = await fetch(`${IMAGES_URL}/generations`, {
@@ -83,6 +111,7 @@ export async function generateKyruneImage({ key, prompt, negative = '', model = 
             model: model || undefined,
             width: Number.isFinite(width) ? Math.round(width) : undefined,
             height: Number.isFinite(height) ? Math.round(height) : undefined,
+            loras: loras.length ? loras : undefined,
         }),
         signal,
     });
@@ -93,6 +122,8 @@ export async function generateKyruneImage({ key, prompt, negative = '', model = 
     if (!job?.id) {
         throw new Error('Kyrune: the picture job was not created.');
     }
+    const ignored = Number(job.loras_ignored) || 0;
+    const extra = ignored > 0 ? { lorasIgnored: ignored } : {};
     onStatus('queued');
 
     const statusUrl = `${IMAGES_URL}/generations/${encodeURIComponent(job.id)}`;
@@ -122,7 +153,7 @@ export async function generateKyruneImage({ key, prompt, negative = '', model = 
         // Kyrune usually returns the picture inline
         if (picture?.b64_json) {
             const image = String(picture.b64_json).replace(/^data:[^,]*,/, '');
-            return { image, format: getImageFormat(image, status?.output_format) };
+            return { image, format: getImageFormat(image, status?.output_format), ...extra };
         }
         if (!picture?.url) {
             throw new Error('Kyrune: the job finished without a picture.');
@@ -135,13 +166,13 @@ export async function generateKyruneImage({ key, prompt, negative = '', model = 
                 throw await toError(file);
             }
             const image = toBase64(await file.arrayBuffer());
-            return { image, format: getImageFormat(image, (file.headers.get('content-type') || '').split('/')[1]) };
+            return { image, format: getImageFormat(image, (file.headers.get('content-type') || '').split('/')[1]), ...extra };
         } catch (error) {
             if (signal?.aborted) {
                 throw error;
             }
             console.warn('[Phone Photos] Could not download the picture from Kyrune, linking to it instead', error);
-            return { url: fileUrl.href };
+            return { url: fileUrl.href, ...extra };
         }
     }
     throw new Error('Kyrune: timed out waiting for the picture. It may still appear in your Kyrune account.');
