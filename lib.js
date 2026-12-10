@@ -394,6 +394,24 @@ export function fixSelfiePhone(prompt, marker) {
     return { prompt: tags.filter(tag => !PHONE_TAG.test(tag)).join(', '), negative: ['holding phone', 'cellphone', 'smartphone'] };
 }
 
+/** Tags for a photo someone takes of themself */
+const SELFIE_TAG = /^(?:selfie|self shot|taking (?:a )?selfie|(?:at )?arm'?s length|arms length|selfie stick)$/i;
+
+/**
+ * A photo, not a selfie, is taken by someone else (or by the sender, of something else): selfie tags in it
+ * put the phone in the subject's hand. Takes them out, unless the description says it's a selfie or
+ * shot in a mirror.
+ * @param {string} prompt
+ * @param {Pick<Marker, 'kind' | 'description'>} marker
+ * @returns {string}
+ */
+export function fixPhotoCamera(prompt, marker) {
+    if (marker?.kind !== 'photo' || /\b(?:selfie|arm'?s length|mirror)\b/i.test(String(marker.description ?? ''))) {
+        return prompt;
+    }
+    return splitTags(prompt).filter(tag => !SELFIE_TAG.test(tag)).join(', ');
+}
+
 /**
  * Shortens text to a length, marking the cut.
  * @param {unknown} text
@@ -863,10 +881,12 @@ const HAIR_FIXES = Object.entries(HAIR_WORDS).map(([tag, words]) => {
     return /** @type {[RegExp, string]} */ ([new RegExp(`\\b(?:${alternatives})\\s+hair\\b`, 'gi'), tag]);
 });
 const SHOULDER_LENGTH = /\bshoulder[ -]length\s+(?:([a-z]+)\s+)?hair\b/gi;
+/** A look someone doesn't have: tag models read "no piercings" as piercings, so such tags are dropped */
+const ABSENT_LOOK = /^(?:no|without)\s+(?:visible\s+)?(?:piercings?|tattoos?|scars?|make-?up|freckles|moles?|glasses|eyewear|jewel(?:le)?ry|earrings?|marks?|blemishes|birthmarks?|beard|facial hair|body hair|accessories)$/i;
 
 /**
  * Turns hair words tag models don't know into the Danbooru tags they mean (chestnut hair → brown hair,
- * shoulder-length hair → medium hair), then drops repeated tags.
+ * shoulder-length hair → medium hair), then drops repeated tags and looks someone doesn't have (no piercings).
  * @param {string} prompt
  * @returns {string}
  */
@@ -878,7 +898,7 @@ export function fixLookTags(prompt) {
     const seen = new Set();
     return text.split(',').map(part => part.trim()).filter((part) => {
         const key = part.toLowerCase();
-        if (!part || seen.has(key)) {
+        if (!part || seen.has(key) || ABSENT_LOOK.test(part)) {
             return false;
         }
         seen.add(key);
@@ -1037,8 +1057,8 @@ function countPeople(tags) {
 
 /** Looks a base prompt may hold that only show undressed, by the part of the body they're on */
 const UNDRESSED_LOOKS = {
-    lower: /\b(?:pussy|vulva|vagina|labia|clitoris|pubic hair|pubic tattoo|penis|testicles|scrotum|foreskin|anus)\b/i,
-    upper: /\b(?:nipples?|areolae?|nipple piercings?)\b/i,
+    lower: /\b(?:pussy|vulva|vagina|labia|clit|clitoris|pubic|landing strip|bush|penis|cock|dick|testicles|balls|scrotum|foreskin|glans|anus)\b/i,
+    upper: /\b(?:nipples?|areolae?|areolas|nipple piercings?)\b/i,
 };
 
 /** Tags that show those parts */
@@ -1046,6 +1066,36 @@ const SHOWS_PART = {
     lower: new RegExp(`\\b(?:nude|naked)\\b(?!\\s+(?:${NOT_NUDE})\\b)|\\b(?:bottomless|no panties|pussy|vulva|vagina|penis|panties aside|panty pull|pants pull|clothing aside|crotchless|sex|vaginal|anal)\\b`, 'i'),
     upper: new RegExp(`\\b(?:nude|naked)\\b(?!\\s+(?:${NOT_NUDE})\\b)|\\b(?:topless(?! male)|nipples?|areolae?|bare breasts|breasts out|exposed breasts|nipple slip|bra lift|bra pull)\\b`, 'i'),
 };
+
+/**
+ * Framing that keeps a part out of view: from behind, the genitals and nipples face away; an upper-body
+ * shot leaves the genitals out of frame. Whole tags only, so "looking back" or "arched back" don't count.
+ */
+const OUT_OF_VIEW = {
+    lower: /^(?:from behind|facing away|back view|rear view|back focus|back|upper body|portrait|close-up|face focus|breast focus|head out of frame)$/i,
+    upper: /^(?:from behind|facing away|back view|rear view|back focus|back|lower body|ass focus|feet focus|foot focus|legs focus|crotch focus)$/i,
+};
+
+/** Tags that bring a part into view whatever the framing: sex, spreading, presenting, bending over; breasts in frame */
+const BRINGS_INTO_VIEW = {
+    lower: /\b(?:pussy|vulva|vagina|labia|clitoris|penis|testicles|anus|spread legs|spread pussy|spread ass|spreading|presenting|bent over|bending over|top-down bottom-up|all fours|ass up|sex|vaginal|anal|fingering|masturbation|cunnilingus|fellatio|handjob|crotch focus|pussy juice)\b/i,
+    upper: /\b(?:nipples?|areolae?|breasts?|sideboob|underboob)\b/i,
+};
+
+/**
+ * Whether a picture shows a part of the body undressed: its tags show it bare (topless the chest, bottomless
+ * the rest, nude both), and its framing has it in view, unless the picture brings it into view anyway.
+ * @param {'lower' | 'upper'} part
+ * @param {string} shown The picture's tags with the outfits
+ * @param {string[]} [view] The picture's own tags (the writer's), for its framing; none: framing isn't checked
+ * @returns {boolean}
+ */
+function showsPart(part, shown, view = []) {
+    if (!SHOWS_PART[part].test(shown)) {
+        return false;
+    }
+    return !view.some(tag => OUT_OF_VIEW[part].test(tag)) || view.some(tag => BRINGS_INTO_VIEW[part].test(tag));
+}
 
 /**
  * Which part of the body a base prompt's tag describes when it only shows undressed.
@@ -1062,12 +1112,13 @@ function undressedPart(tag) {
  * undress every picture of them, and earn it an explicit rating.
  * @param {string} prompt
  * @param {string} [shown]
+ * @param {string[]} [view] The picture's own tags, for its framing (see showsPart)
  * @returns {string}
  */
-export function withoutUndressedLooks(prompt, shown = '') {
+export function withoutUndressedLooks(prompt, shown = '', view = []) {
     return splitTags(prompt).filter(tag => {
         const part = undressedPart(tag);
-        return !part || SHOWS_PART[part].test(shown);
+        return !part || showsPart(part, shown, view);
     }).join(', ');
 }
 
@@ -1086,16 +1137,19 @@ export function splitUndressedLooks(prompt) {
 
 /**
  * The undressed looks a picture shows: each one when the picture shows its part (topless the chest,
- * bottomless the rest, nude both), and those on no particular part (tan lines) when it shows either.
+ * bottomless the rest, nude both) and has it in view, and those on no particular part (tan lines) when it
+ * shows either. What isn't seen isn't there: a nude back view gets no genitals unless it's sex or spreading.
  * @param {string} undressed
  * @param {string} shown The rest of the picture's tags
+ * @param {string[]} [view] The picture's own tags, for its framing
  * @returns {string[]}
  */
-function showUndressedLooks(undressed, shown) {
-    const showsAny = SHOWS_PART.lower.test(shown) || SHOWS_PART.upper.test(shown);
+function showUndressedLooks(undressed, shown, view = []) {
+    const lower = showsPart('lower', shown, view);
+    const upper = showsPart('upper', shown, view);
     return splitTags(undressed).filter(tag => {
         const part = undressedPart(tag);
-        return part ? SHOWS_PART[part].test(shown) : showsAny;
+        return part === 'lower' ? lower : part === 'upper' ? upper : lower || upper;
     });
 }
 
@@ -1106,7 +1160,7 @@ function showUndressedLooks(undressed, shown) {
 
 /**
  * Puts the base prompts of the people in a picture into its tag prompt: the count tags first, then each
- * base prompt word for word, with the undressed looks the picture shows and the outfit, then the writer's
+ * base prompt word for word, with the undressed looks the picture shows and has in view, and the outfit, then the writer's
  * scene tags. When every person in the picture has a base prompt, the writer's own hair colour, hair
  * length, eye colour and chest tags are dropped where a base prompt gives them, so a slip like "long hair"
  * can't contradict the card. Undressed looks typed into a base prompt are held back the same way.
@@ -1124,8 +1178,8 @@ export function mergeBasePrompts(prompt, bases) {
         // How the hair is worn now, from the outfit line, replaces a hairstyle the base prompt still has
         const hairNow = outfit.some(tag => HAIRSTYLE.test(tag));
         return [
-            ...splitTags(withoutUndressedLooks(base.looks, shown)).filter(tag => !(hairNow && HAIRSTYLE.test(tag))),
-            ...showUndressedLooks(base.undressed ?? '', shown),
+            ...splitTags(withoutUndressedLooks(base.looks, shown, tags)).filter(tag => !(hairNow && HAIRSTYLE.test(tag))),
+            ...showUndressedLooks(base.undressed ?? '', shown, tags),
             ...outfit,
         ];
     });
@@ -1214,7 +1268,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
             natural: 'Say so plainly: a first-person view through their eyes.' }[format];
     const ratingRule = !rated ? '' : `${pov ? 'Start your reply with' : 'After the Why line, write'} a line "Rating: " and one word for how much the picture shows: `
         + 'general (nothing sexual and no more skin than in public), sensitive (underwear, swimwear, cleavage or a suggestive pose), '
-        + 'questionable (bare breasts or nipples, or nudity with the genitals out of view) or explicit (genitals in view, sex or cum). '
+        + 'questionable (bare breasts or nipples, or nudity with the genitals out of view, as from behind) or explicit (genitals in view, sex or cum). '
         + 'Leave rating tags (general, sensitive, nsfw, explicit) out of the prompt: they are added from this line.'
         + (bases.length ? '' : ' Then write "Prompt: " and the prompt.');
     const outfitLines = `${rated ? 'After the Rating line, write' : pov ? 'Start your reply with' : 'After the Why line, write'} one line per person: ${bases.map(base => `"Outfit ${base.name}: "`).join(', ')} and `
@@ -1249,7 +1303,10 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         `Selfie: ${photographer} takes it of themself, at arm's length or in a mirror. Photo: ${photographer} sends it, and took it unless the latest messages or what they write after it `
             + 'show someone else holding the camera (a date, a friend). Whoever takes a photo isn\'t in it, unless the description says so (a mirror, their hand in the frame). '
             + `A description that says her or him without naming anyone means ${photographer}. `
+            + 'A photo someone else takes is never a selfie: no selfie, mirror selfie or arm\'s length; tag the angle they shot it from (from behind, from below, from above). '
             + 'Screenshot: show only the picture inside it (such as a profile photo), with no phone, app screen or text.',
+        'One picture is one shot. When the description tells of several (a second shot, another one, then one from lower), draw only the first: '
+            + 'its angle, framing, pose and what it shows, with nothing from the others.',
         viewRules,
         povRule,
         whyRule,

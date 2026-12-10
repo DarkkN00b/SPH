@@ -79,19 +79,8 @@ export const STARTER_SHEET = Object.freeze({
     template: '',
 });
 
-/**
- * How everyone in a chat looks, as tags pictures use word for word: kept for the whole chat, written when a
- * picture first needs someone it doesn't have, changed only when the story changes someone for good.
- * Seeded from the base prompts, the card, and the other sheets (a body sheet's chest size).
- */
-export const LOOKS_SHEET = Object.freeze({
-    id: 'looks',
-    name: 'Looks',
-    role: 'looks',
-    runs: 'ask',
-    keep: 'chat',
-    systemPrompt: '',
-    instructions: 'Keep how everyone in this roleplay looks, for the image model that draws its pictures: the character, the user\'s character, '
+/** The Looks sheet's first instructions, which said nothing of looks someone lacks: updated while unedited */
+const LOOKS_INSTRUCTIONS_1 = 'Keep how everyone in this roleplay looks, for the image model that draws its pictures: the character, the user\'s character, '
         + 'and everyone else who has appeared, one entry each. Only what stays the same from scene to scene.\n'
         + 'Write looks and undressed as Danbooru tags, with plain colour words (brown hair, not chestnut hair; green eyes, not emerald eyes).\n'
         + 'looks: first 1girl or 1boy, then hair colour, hair length, its texture and a cut that stays (wavy hair, bangs, bob cut, undercut), eye colour, '
@@ -104,7 +93,22 @@ export const LOOKS_SHEET = Object.freeze({
         + 'For someone the roleplay only mentions, take what it says and add plain looks that fit; invent nothing striking.\n'
         + 'Keep every entry word for word unless the roleplay has changed it for good (dyed or cut hair, a new tattoo or piercing); then change only that, '
         + 'and say what in changed.\n'
-        + 'Everyone is an adult; describe them as adults.',
+        + 'Everyone is an adult; describe them as adults.';
+
+/**
+ * How everyone in a chat looks, as tags pictures use word for word: kept for the whole chat, written when a
+ * picture first needs someone it doesn't have, changed only when the story changes someone for good.
+ * Seeded from the base prompts, the card, and the other sheets (a body sheet's chest size).
+ */
+export const LOOKS_SHEET = Object.freeze({
+    id: 'looks',
+    name: 'Looks',
+    role: 'looks',
+    runs: 'ask',
+    keep: 'chat',
+    systemPrompt: '',
+    instructions: LOOKS_INSTRUCTIONS_1.replace('Everyone is an adult;', 'Only what they have: never what they lack (no piercings, no tattoos), '
+        + 'because an image model draws every word it gets.\nEveryone is an adult;'),
     schema: Object.freeze({
         type: 'object',
         properties: {
@@ -137,6 +141,19 @@ export const LOOKS_SHEET = Object.freeze({
     show: true,
     template: '',
 });
+
+/**
+ * Brings a Looks sheet's instructions up to date while they're still an earlier version's, unedited.
+ * @param {Sheet} sheet
+ * @returns {boolean} whether they changed
+ */
+export function updateLooksSheet(sheet) {
+    if (sheet?.role === 'looks' && sheet.instructions === LOOKS_INSTRUCTIONS_1) {
+        sheet.instructions = LOOKS_SHEET.instructions;
+        return true;
+    }
+    return false;
+}
 
 /**
  * A sheet with every field present and of the right type, or null when it can't be one.

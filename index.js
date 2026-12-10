@@ -35,6 +35,7 @@ import {
     findTrackerValues,
     formatTracker,
     fixLookTags,
+    fixPhotoCamera,
     fixSelfiePhone,
     getDimensions,
     getLookGuards,
@@ -88,6 +89,7 @@ import {
     schemaFromFields,
     settleFields,
     sheetFromZTracker,
+    updateLooksSheet,
 } from './sheets.js';
 
 const MODULE = 'phone_photos';
@@ -233,6 +235,7 @@ function getSettings() {
         settings.sheets = Array.isArray(settings.sheets)
             ? settings.sheets.map(normalizeSheet).filter(Boolean)
             : importZTrackerSheets(settings) ?? [normalizeSheet(STARTER_SHEET)];
+        settings.sheets.forEach(updateLooksSheet);
     }
     // The Looks sheet is added once; deleted, it stays gone until it's added again under Sheets
     if (!settings.looksSheetAdded) {
@@ -1334,6 +1337,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         const selfie = fixSelfiePhone(body, marker);
         body = selfie.prompt;
         avoid.push(...selfie.negative);
+        // Someone else's photo of them isn't a selfie, or the phone ends up in their hand
+        body = fixPhotoCamera(body, marker);
         if (settings.ratingTags) {
             // Tag models draw nudity and sex reliably only with a rating tag that allows them
             const rated = ratePicture(body, { style, rating: writerRating });
