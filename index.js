@@ -58,6 +58,7 @@ import {
     addPovAngle,
     fixPovBody,
     fixLegLock,
+    addSkinContrast,
     handsAtWork,
     withoutViewerFace,
     withoutComicEffects,
@@ -1569,6 +1570,9 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         body = addPovAngle(fixPovBody(body, { hands: !idleHands, onlyMan: viewer === 'male' && !others.includes('male') }));
         // Her legs around his waist as she lies on her back: he lies on her, or they go up in the air
         body = fixLegLock(body);
+        // A tan man next to a pale woman: interracial, and the sentence says whose skin is darker, or his tan fades
+        // to hers
+        body = addSkinContrast(body);
         // A phone photo, not a manga panel: no motion or emphasis lines (an orgasm keeps its trembling); and a close
         // shot's soft background, as a phone camera gives it
         const plain = withoutComicEffects(fixFlaccid(withoutCumRope(body)));

@@ -2027,7 +2027,11 @@ const HELD_UP = /^(?:leaning forward|hands on bed|arm support|arms support|strai
  * @returns {string}
  */
 export function fixLegLock(prompt) {
-    const tags = splitTags(prompt);
+    const all = splitTags(prompt);
+    // The tags, not the closing sentence's pieces ("…, legs around his waist, …" stays in it)
+    const start = all.findIndex(isSentence);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const sentence = start < 0 ? [] : all.slice(start);
     const lock = tags.some(tag => /^leg lock$/i.test(tag) || LEGS_AROUND.test(tag));
     const onBack = tags.some(tag => /^(?:on back|lying on back|missionary)$/i.test(tag));
     if (!lock || !onBack || tags.some(tag => POV_TAG.test(tag) || /^mating press$/i.test(tag))) {
@@ -2036,10 +2040,41 @@ export function fixLegLock(prompt) {
     // The writer's words for it become the tag where they were
     const named = tags.some(tag => /^leg lock$/i.test(tag));
     const first = tags.findIndex(tag => LEGS_AROUND.test(tag));
-    const kept = dropTags(tags.map((tag, i) => (!named && i === first ? 'leg lock' : tag)), tag => HELD_UP.test(tag) || LEGS_AROUND.test(tag));
+    const kept = tags.map((tag, i) => (!named && i === first ? 'leg lock' : tag)).filter(tag => !HELD_UP.test(tag) && !LEGS_AROUND.test(tag));
     const at = kept.findIndex(tag => /^leg lock$/i.test(tag));
     kept.splice(at + 1, 0, ...['crossed ankles', 'hug'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
-    return kept.join(', ');
+    // (a tag joined to the sentence by a full stop, "hands on bed. A woman…", goes alone)
+    return [...kept, ...dropTags(sentence.slice(0, 1), tag => HELD_UP.test(tag)), ...sentence.slice(1)].join(', ');
+}
+
+/**
+ * A man and a woman in it, only one of them with tan or dark skin (dark-skinned male or female, as mergeBasePrompts
+ * tags it): interracial, and the closing sentence saying whose skin is darker. Next to her pale skin the model drew
+ * his tan hardly darker than hers, though alone it drew him brown. Neither alone did much (the weight
+ * "(dark-skinned male:1.4)", dark skin, a negative pale skin and his tags first did nothing); together he came out
+ * tan-brown with her still pale. Through someone's own eyes it stays as written: the sentence never tells of them.
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function addSkinContrast(prompt) {
+    const all = splitTags(prompt);
+    const start = all.findIndex(isSentence);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const sentence = start < 0 ? [] : all.slice(start);
+    const dark = ['male', 'female'].filter(gender => tags.some(tag => tag.toLowerCase() === `dark-skinned ${gender}`));
+    const count = tags.filter(tag => COUNT_TAG.test(tag)).join(' ');
+    if (dark.length !== 1 || tags.some(tag => POV_TAG.test(tag)) || !/\b\d*girls?\b/i.test(count) || !/\b\d*boys?\b/i.test(count)) {
+        return String(prompt ?? '');
+    }
+    const kept = tags.some(tag => /^interracial$/i.test(tag)) ? tags : [...tags, 'interracial'];
+    if (sentence.length && !/\bmuch darker than\b/i.test(sentence.join(', '))) {
+        const [own, other] = dark[0] === 'male' ? ['his', 'her'] : ['her', 'his'];
+        const pale = tags.some(tag => /^(?:pale|fair|light|porcelain|white) skin$/i.test(tag));
+        const shade = /\btan(?:ned)?\b/i.test(sentence.join(', ')) ? 'a deep tanned brown' : 'dark brown';
+        const last = sentence.length - 1;
+        sentence[last] = `${sentence[last].replace(/[.!\s]+$/, '')}, ${own} skin ${shade}, much darker than ${pale ? `${other} pale skin` : `${other === 'her' ? 'hers' : 'his'}`}.`;
+    }
+    return [...kept, ...sentence].join(', ');
 }
 
 /** "his hips … at the top of the frame", with nothing of hers in between */
