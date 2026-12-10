@@ -34,6 +34,26 @@ The **prompt model** writes each picture's prompt (one small extra request per p
 
 Choose the **Prompt model** from your connection profiles, so prompts can come from a different (cheaper, or less restricted) model than the chat; "Same as the chat" uses the chat's connection. If the prompt model refuses or fails, the description is used as the prompt.
 
+With **Keep sheets** on (see below), pictures read the sheets ticked **Pictures use it** in place of zTracker's notes, and the paragraphs above about zTracker apply to those sheets: a picture waits while its message's sheets are written, and writes the ones it needs that are missing.
+
+## Sheets: notes on the scene
+
+Sheets are Phone Photos' own tracker, so you don't need zTracker as well. A sheet is a record the model keeps, such as the scene (time, place, light, who's there, what they wear, their pose and faces, the mood) or a body sheet. The chat model reads the latest ones, and so do pictures. Turn it on with **Keep sheets** under **Extensions → Phone Photos → Sheets**.
+
+- **Written after every reply** (most sheets): after each reply from the character, the sheet is written for that message and kept with it, and with its swipe. A new swipe gets its own; going back to an old swipe brings its sheet back. The next reply waits for sheets still being written, so it always reads the latest.
+- **Kept for the whole chat** (a body sheet, say): written only when you ask, from the 👁 under a message, and it stays until you write it again.
+- **A sheet stays until it's written again.** If writing one fails, or the model writes story instead of the record, the last one still counts and a message says so. Nothing is lost by a bad reply.
+- **The chat model reads them** just after the message they're for, under each sheet's header. Turn off **The chat model reads the latest sheets** to keep them for pictures only, or untick **The chat model reads it** on one sheet.
+- **One request at a time.** Sheets, prompts and POV notes go to the model one after another, because some services (Kyrune's roleplay API among them) write one reply at a time per key. A busy reply is retried after 5, 10 and 20 seconds.
+
+**The model writes JSON, not story.** Each sheet is asked for once, in a single message: its instructions and schema, then the card, persona, lorebook entries, the sheets it reads and its last record, with the latest messages last, inside a transcript. If the reply is story anyway, it's asked once more. A reply with a missing part keeps that part from the last record.
+
+**zTracker's notes carry over.** The first time Phone Photos loads with sheets, it makes a sheet from each module switched on in zTracker, with its prompt, schema, lorebook entries and dice. **Import zTracker's modules** does it again. Until a sheet writes its own record, zTracker's notes in your chats count as the sheet's: on each message for sheets written after every reply, and the latest one in the chat for sheets kept for the whole chat. With no zTracker settings, you start with a plain **Scene** sheet. Switch zTracker off once sheets are on, or both write after every reply.
+
+**The 👁 under a message** lists every sheet. Open one to see its record as it stands at that message, where it came from (written for this message, an earlier one, or carried over from zTracker), and to **Write again**, **Update from the chat**, or **Edit** it by hand as JSON. While sheets are being written, the 👁 pulses and shows which one and for how long; ✕ stops them.
+
+Each sheet has a name, when it's written, how long it's kept, whether the chat model and pictures read it, its header, how many of the latest messages it reads, the longest answer (reasoning models need room to think), which other sheets it reads, lorebook entries it always reads, dice and switches (`{{random::a::b}}`, `{{roll:1d20}}`), its system prompt and instructions, and its schema. **Model that writes the sheets** picks a connection profile; "Same as the prompt model" uses that one.
+
 ## Characters: base prompts
 
 So that a character looks the same in every picture, add their card under **Characters**: search your cards by name and pick one. The prompt model then writes the card's **base prompt**, how they always look (hair colour, length and style, eyes, face, skin, build, chest, tattoos and piercings), from the card's description and personality, in the format of that card's model type. Hair words tag models don't know are fixed, as described under Model types.
@@ -83,19 +103,19 @@ A picture is only made when the character writes a marker. Three things make sur
 
 - **Sending photos on their own** (per character, saved on the card; characters you've added under **Characters** start at **Sometimes**, others at **Off**). With each reply, the character is told how a photo is written, as a marker right where it's sent, so one is never only told of. **Sometimes** sends one when it fits: when you ask for one, or when there's something worth showing while texting, with a nudge when none of their last 4 messages had a photo. **Often** sends one whenever there's something to show. It never goes into background requests, writing as you, or group chats.
 - **Photos only told of:** when a new message says the character sent a photo but has no marker for it ("I found a decent shot and hit send"), the prompt model writes the marker from what the message says the photo shows, and it goes in where the photo is sent. The picture is then made like any other, when you tap **Generate**. It's only for characters who send photos on their own, costs one prompt-model request for messages that speak of a photo and of sending, and never changes greetings or a message you edited meanwhile. Turn it off with **Add the photo when a message only tells of sending one**.
-- **Camera button** in a character message's ⋯ menu, or `/sendphoto [message id]`: the character sends a photo from that moment, and the picture is made. A message that already tells of sending a photo gets that photo; otherwise the prompt model writes the description from the scene, and the marker is added to the end of the message so the story knows about it. Texting-style messages get a new `**[Name HH:MM]**` line a minute after their last one.
+- **Send a photo from here** in the 👁 menu under a character's message, or `/sendphoto [message id]`: the character sends a photo from that moment, and the picture is made. A message that already tells of sending a photo gets that photo; otherwise the prompt model writes the description from the scene, and the marker is added to the end of the message so the story knows about it. Texting-style messages get a new `**[Name HH:MM]**` line a minute after their last one.
 
 ## POV: what you see
 
-POV shows the scene through your own eyes, at a message: what you're doing and what's in front of you, as you'd see it. It's only made when you ask for it: the eye button in a message's ⋯ menu, **POV: what you see** in the wand menu (for the last message), or `/pov [message id]`.
+POV shows the scene through your own eyes, at a message: what you're doing and what's in front of you, as you'd see it. It's only made when you ask for it: **POV: what you see** in the 👁 menu under a message, or in the wand menu (for the last message), or `/pov [message id]`.
 
-First Phone Photos' own tracker writes two notes, from your persona, the character's card, zTracker's notes and the latest messages, as things are at the end of that message: **Doing** (what you're doing right now, your pose and hands) and **Seeing** (what's in front of your eyes: who's in view and what they wear and do, your own hands or body where you'd see them, the place and the light). This tracker runs only for POV, never on its own. The picture is then made from those notes like any other: a first-person view (`pov`, `female pov` when your persona is a woman, `pov hands` when your hands show), with the base prompts, Undressed looks and outfits of the added characters it names, and the same ratings and guards. A character's outfit in it carries on to their next photo, as with photos.
+First Phone Photos writes two notes, from your persona, the character's card, the sheets (or zTracker's notes) and the latest messages, as things are at the end of that message: **Doing** (what you're doing right now, your pose and hands) and **Seeing** (what's in front of your eyes: who's in view and what they wear and do, your own hands or body where you'd see them, the place and the light). This tracker runs only for POV, never on its own. The picture is then made from those notes like any other: a first-person view (`pov`, `female pov` when your persona is a woman, `pov hands` when your hands show), with the base prompts, Undressed looks and outfits of the added characters it names, and the same ratings and guards. A character's outfit in it carries on to their next photo, as with photos.
 
 The picture is shown under the message, with the notes when you hover it. The message text isn't changed, so the character never reads it as a photo you sent. ↻ looks again, writing the notes afresh from the scene as it is now; ✎ makes the same view with a prompt you change. One POV is kept per message, made from a character's message or your own, and saved to the character's gallery.
 
 ## Install
 
-In SillyTavern, open **Extensions → Install extension** and paste this repository's URL. Then, under **Extensions → Phone Photos**, either choose **Kyrune** and paste your key, or turn on **Image Generation** with a working source. zTracker and Connection Manager are optional.
+In SillyTavern, open **Extensions → Install extension** and paste this repository's URL. Then, under **Extensions → Phone Photos**, either choose **Kyrune** and paste your key, or turn on **Image Generation** with a working source. Connection Manager is optional, and so is zTracker: sheets do its job.
 
 ## Settings
 
@@ -103,7 +123,8 @@ Under **Extensions → Phone Photos**:
 
 - Show pictures in place of markers; make them automatically for new messages (off by default), and for which kinds; add the photo when a message only tells of sending one
 - **Pictures:** source, Kyrune key, model, model type, quality tags and negative prompt for that type, rating tags, style tags
-- **Prompts:** write prompts from the cards and the scene, prompt model, use zTracker's notes, which zTracker modules, and a zTracker module to run before each picture
+- **Prompts:** write prompts from the cards and the scene, prompt model; with sheets off: use zTracker's notes, which zTracker modules, and a zTracker module to run before each picture
+- **Sheets:** keep sheets, the model that writes them, whether the chat model reads them, each sheet's settings, add, delete, and import zTracker's modules
 - **Characters:** add cards; see, edit or rewrite each one's base prompt and Undressed looks for its model type; see or edit their outfit in the open chat
 - **[Character]'s pictures** (one-on-one chats): sending photos on their own (saved on the card), and a model and model type for just that character (saved in your settings, because model names depend on your source)
 - **Layout:** most pictures per message; portrait or landscape for each picture (default 832×1216 or 1216×832: selfies and screenshots are portrait, photos are portrait unless the description sounds like a wide scene); descriptions under pictures; extra tags for each kind (default for selfies: `selfie, looking at viewer`)

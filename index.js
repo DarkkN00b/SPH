@@ -61,6 +61,20 @@ import {
     takeRatingLine,
 } from './lib.js';
 import { generateKyruneImage, listKyruneModels } from './kyrune.js';
+import {
+    CHAT_NOTES_KEY,
+    NOTES_KEY,
+    STARTER_SHEET,
+    buildSheetInjection,
+    buildSheetRequest,
+    findNotes,
+    getOwnNote,
+    isBusyError,
+    normalizeSheet,
+    parseSheetReply,
+    renderNotesHtml,
+    sheetFromZTracker,
+} from './sheets.js';
 
 const MODULE = 'phone_photos';
 const LOG_PREFIX = '[Phone Photos]';
@@ -123,12 +137,17 @@ const DEFAULT_SETTINGS = Object.freeze({
     ratingTags: true,
     /** The user's own quality tags and negative prompt, by model type; missing ones use the defaults */
     styleOverrides: Object.freeze({}),
+    /**
+     * The built-in tracker (sheets, kept in `sheets`): enabled: write and use sheets; profile: the connection that
+     * writes them, '' for the prompt model's; inject: the chat model reads them, `depth` messages from the end
+     */
+    tracker: Object.freeze({ enabled: false, profile: '', inject: true, depth: 1 }),
 });
 
 /** Old default screenshot tags, which made the model draw a phone screen instead of the photo in it */
 const OLD_SCREENSHOT_TAGS = 'phone screenshot, user interface';
 /** How much of each source the prompt writer gets */
-const LIMITS = { card: 3000, lore: 1000, persona: 1500, message: 700, photoMessage: 1500, recentMessages: 6, sentPhotoMessage: 4000, sentWith: 400 };
+const LIMITS = { card: 3000, lore: 1000, persona: 1500, message: 700, photoMessage: 1500, recentMessages: 6, sentPhotoMessage: 4000, sentWith: 400, sheetMessage: 6000, sheetCard: 12000 };
 
 /** Answer limits for the prompt model. Generous, because a reasoning model's thinking counts toward them */
 const ANSWER_TOKENS = { prompt: 2000, description: 1000, base: 1000 };
@@ -183,7 +202,34 @@ function getSettings() {
         settings.tags.screenshot = '';
     }
     moveUndressedLooks(settings.basePrompts);
+    if (!sheetsChecked) {
+        sheetsChecked = true;
+        settings.sheets = Array.isArray(settings.sheets)
+            ? settings.sheets.map(normalizeSheet).filter(Boolean)
+            : importZTrackerSheets(settings) ?? [normalizeSheet(STARTER_SHEET)];
+    }
     return settings;
+}
+
+/** Whether the saved sheets were checked this session */
+let sheetsChecked = false;
+
+/**
+ * Sheets made from zTracker's switched-on modules, keeping which ones pictures used; null when zTracker has none.
+ * @param {any} settings Phone Photos' settings
+ * @returns {import('./sheets.js').Sheet[] | null}
+ */
+function importZTrackerSheets(settings) {
+    const modules = getContext().extensionSettings.zTracker?.modules;
+    if (!Array.isArray(modules)) {
+        return null;
+    }
+    const sheets = modules
+        .filter(module => module && module.enabled !== false)
+        .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
+        .map(module => sheetFromZTracker(module, { pictures: usesTrackerModule({ id: module.id, name: String(module.name ?? module.id) }, settings.trackerModules) }))
+        .filter(Boolean);
+    return sheets.length ? sheets : null;
 }
 
 /**
@@ -441,9 +487,68 @@ function storePhoto(message, swipeId, marker, picture) {
  * @param {number} maxTokens
  * @returns {Promise<string>}
  */
-async function askPromptModel(systemPrompt, prompt, maxTokens) {
+function askPromptModel(systemPrompt, prompt, maxTokens, options = {}) {
+    // One request at a time: some services (Kyrune) refuse a second one while the first is being written
+    const run = modelQueue.then(() => askWhenFree(systemPrompt, prompt, maxTokens, options));
+    modelQueue = run.catch(() => {});
+    return run;
+}
+
+/** The prompt model's requests, one after another */
+let modelQueue = Promise.resolve();
+/** Waits before asking again when the model is still busy with another reply, in ms */
+const BUSY_WAITS = [5000, 10000, 20000];
+
+/**
+ * @param {number} ms
+ * @param {AbortSignal} [signal]
+ */
+function sleep(ms, signal) {
+    return new Promise((resolve) => {
+        const timer = setTimeout(resolve, ms);
+        signal?.addEventListener('abort', () => {
+            clearTimeout(timer);
+            resolve();
+        }, { once: true });
+    });
+}
+
+/**
+ * askPromptModel's request, asked again after a wait while the model is busy with another reply.
+ * @param {string} systemPrompt
+ * @param {string} prompt
+ * @param {number} maxTokens
+ * @param {{ profileId?: string, signal?: AbortSignal, onWait?: (stage: string) => void }} options
+ *   profileId: the connection profile, else the one chosen for prompts
+ * @returns {Promise<string>}
+ */
+async function askWhenFree(systemPrompt, prompt, maxTokens, { profileId = getSettings().promptProfile, signal, onWait = () => {} }) {
+    for (let attempt = 0; ; attempt++) {
+        if (signal?.aborted) {
+            throw new DOMException('Stopped', 'AbortError');
+        }
+        try {
+            return await sendToPromptModel(systemPrompt, prompt, maxTokens, profileId, signal);
+        } catch (error) {
+            if (signal?.aborted || !isBusyError(error) || attempt >= BUSY_WAITS.length) {
+                throw error;
+            }
+            onWait(`The model is busy; asking again in ${BUSY_WAITS[attempt] / 1000}s…`);
+            await sleep(BUSY_WAITS[attempt], signal);
+        }
+    }
+}
+
+/**
+ * @param {string} systemPrompt
+ * @param {string} prompt
+ * @param {number} maxTokens
+ * @param {string} profileId
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<string>}
+ */
+async function sendToPromptModel(systemPrompt, prompt, maxTokens, profileId, signal) {
     const context = getContext();
-    const profileId = getSettings().promptProfile;
     const service = context.ConnectionManagerRequestService;
     if (profileId && service) {
         const exists = (context.extensionSettings.connectionManager?.profiles ?? []).some(profile => profile.id === profileId);
@@ -451,7 +556,7 @@ async function askPromptModel(systemPrompt, prompt, maxTokens) {
             const messages = [{ role: 'system', content: systemPrompt }, { role: 'user', content: prompt }];
             // Chat completion profiles take the messages; text completion ones get them in their instruct format
             const request = service.constructPrompt(messages, profileId);
-            const result = await service.sendRequest(profileId, request, maxTokens);
+            const result = await service.sendRequest(profileId, request, maxTokens, { signal });
             return typeof result === 'string' ? result : String(result?.content ?? '');
         }
         warnOnce('missing-profile', 'The connection profile chosen for prompts isn\'t available, so the chat\'s connection was used.');
@@ -487,6 +592,9 @@ async function getLoreEntries(character) {
 function findSceneTracker(messageId) {
     const context = getContext();
     const settings = getSettings();
+    if (isSheetTrackerOn()) {
+        return findNotes(context.chat, messageId, getSheets().filter(sheet => sheet.pictures), getChatNotes());
+    }
     if (!settings.useTracker) {
         return null;
     }
@@ -586,7 +694,7 @@ function getPhotoMoment(marker, message, messageId) {
     // Notes that run after each reply describe a moment; a body sheet run once holds for the whole chat
     const settings = getSettings();
     const momentIds = new Set(getPictureModules().filter(module => module.auto).map(module => module.id));
-    if (settings.photoModule) {
+    if (settings.photoModule && !isSheetTrackerOn()) {
         momentIds.add(settings.photoModule);
     }
     const earlier = messageId > 0 ? findSceneTracker(messageId - 1) : null;
@@ -1414,6 +1522,145 @@ function renderTrackerModules() {
     box.show();
 }
 
+/** Shows the sheets' settings when they're on, zTracker's otherwise, and warns while both trackers are on. */
+function updateTrackerBlock() {
+    const on = isSheetTrackerOn();
+    $('#pp_tracker_block').toggle(on);
+    $('#pp_ztracker_block').toggle(!on);
+    $('#pp_tracker_warning')
+        .text(on && isTrackerOn() ? 'zTracker is still on: switch it off under Extensions, or both write notes after every reply.' : '')
+        .toggle(on && isTrackerOn());
+}
+
+/**
+ * Fills the sheet list and the fields of the chosen sheet; every change is saved as it's made.
+ * @param {string} [selectId] Sheet to show; else the one shown, or the first
+ */
+function renderSheetFields(selectId) {
+    const settings = getSettings();
+    const save = () => getContext().saveSettingsDebounced();
+    const select = $('#pp_sheet_select');
+    const current = selectId ?? String(select.val() ?? '');
+    select.empty();
+    for (const sheet of settings.sheets) {
+        select.append($('<option>').val(sheet.id).text(`${sheet.name} (${sheet.keep === 'chat' ? 'whole chat' : 'each reply'})`));
+    }
+    const sheet = getSheet(current) ?? settings.sheets[0];
+    const box = $('#pp_sheet_fields').empty();
+    $('#pp_sheet_delete').toggle(!!sheet);
+    if (!sheet) {
+        box.append($('<small class="pp_help">').text('No sheets yet: add one, or import zTracker\'s modules.'));
+        return;
+    }
+    select.val(sheet.id);
+
+    /**
+     * @param {string} label
+     * @param {JQuery} input
+     * @param {string} [help]
+     */
+    const field = (label, input, help) => {
+        const id = `pp_sheet_${Math.random().toString(36).slice(2, 8)}`;
+        input.attr('id', id);
+        box.append($(`<label for="${id}">`).append($('<small>').text(label)), input);
+        if (help) {
+            box.append($('<small class="pp_help">').text(help));
+        }
+        return input;
+    };
+    const text = (label, key, help) => field(label, $('<input type="text" class="text_pole">').val(sheet[key]), help)
+        .on('input', function () {
+            sheet[key] = String($(this).val() ?? '');
+            save();
+            if (key === 'name') {
+                select.find(`option[value="${CSS.escape(sheet.id)}"]`).text(`${sheet.name} (${sheet.keep === 'chat' ? 'whole chat' : 'each reply'})`);
+            }
+        });
+    const area = (label, key, rows, help) => field(label, $(`<textarea class="text_pole textarea_compact" rows="${rows}">`).val(sheet[key]), help)
+        .on('input', function () {
+            sheet[key] = String($(this).val() ?? '');
+            save();
+        });
+    const choice = (label, key, options) => {
+        const input = $('<select class="text_pole">');
+        for (const [value, name] of Object.entries(options)) {
+            input.append($('<option>').val(value).text(name));
+        }
+        return field(label, input.val(sheet[key])).on('change', function () {
+            sheet[key] = String($(this).val());
+            save();
+            renderSheetFields(sheet.id);
+        });
+    };
+    const check = (label, key) => {
+        const input = $('<input type="checkbox">').prop('checked', !!sheet[key]).on('input', function () {
+            sheet[key] = !!$(this).prop('checked');
+            save();
+        });
+        box.append($('<label class="checkbox_label">').append(input, $('<span>').text(label)));
+    };
+    const number = (label, key, min, max) => field(label, $(`<input type="number" class="text_pole" min="${min}" max="${max}" step="1">`).val(sheet[key]))
+        .on('input', function () {
+            const value = Number($(this).val());
+            if (Number.isFinite(value) && value >= min && value <= max) {
+                sheet[key] = Math.round(value);
+                save();
+            }
+        });
+
+    text('Name', 'name');
+    choice('Written', 'runs', { reply: 'After every reply from the character', ask: 'When I ask (👁 under a message)' });
+    choice('Kept', 'keep', { message: 'With each reply: how things are at that message', chat: 'For the whole chat, until written again' });
+    check('The chat model reads it', 'chatModel');
+    check('Pictures use it', 'pictures');
+    text('Header: what the chat model and other sheets see above it', 'header');
+    number('Messages it reads (the latest ones)', 'messages', 1, 100);
+    number('Longest answer (tokens; reasoning models need room to think)', 'maxTokens', 500, 64000);
+
+    const others = settings.sheets.filter(item => item !== sheet);
+    if (others.length) {
+        box.append($('<small>').text('Sheets it reads:'));
+        for (const other of others) {
+            const input = $('<input type="checkbox">').prop('checked', sheet.reads.includes(other.id)).on('input', function () {
+                sheet.reads = $(this).prop('checked') ? [...new Set([...sheet.reads, other.id])] : sheet.reads.filter(id => id !== other.id);
+                save();
+            });
+            box.append($('<label class="checkbox_label">').append(input, $('<span>').text(other.name)));
+        }
+    }
+
+    const loreText = sheet.lore.map(row => `${row.book}: ${row.uids.join(', ')}`).join('\n');
+    field('Lorebook entries it reads each time, one book a line: "Book name: 0, 3, 4" (entry uids)', $('<textarea class="text_pole textarea_compact" rows="2">').val(loreText))
+        .on('input', function () {
+            sheet.lore = String($(this).val() ?? '').split('\n').map((line) => {
+                const at = line.lastIndexOf(':');
+                const book = (at > 0 ? line.slice(0, at) : line).trim();
+                const uids = at > 0 ? line.slice(at + 1).split(/[\s,]+/).map(Number).filter(value => Number.isInteger(value)) : [];
+                return { book, uids };
+            }).filter(row => row.book);
+            save();
+        });
+    area('Dice and switches (macros like {{random::a::b}} and {{roll:1d20}} come out new each time)', 'dice', 3);
+    area('System prompt (empty: Phone Photos\' own)', 'systemPrompt', 4);
+    area('Instructions ({{schema}} and {{example_response}} are filled in)', 'instructions', 8);
+    const schemaError = $('<small class="pp_help pp_warning">').hide();
+    field('Schema (JSON): the fields the record has', $('<textarea class="text_pole textarea_compact" rows="8">').val(JSON.stringify(sheet.schema, null, 1)))
+        .on('input', function () {
+            try {
+                const schema = JSON.parse(String($(this).val() ?? ''));
+                if (!schema || typeof schema !== 'object' || Array.isArray(schema)) {
+                    throw new Error('it has to be a JSON object');
+                }
+                sheet.schema = schema;
+                schemaError.hide();
+                save();
+            } catch (error) {
+                schemaError.text(`Not saved: ${error.message}`).show();
+            }
+        });
+    box.append(schemaError, $('<small class="pp_help">').text(`Id: ${sheet.id}${sheet.importFrom ? `; zTracker's ${sheet.importFrom} notes count as its own until it writes them` : ''}`));
+}
+
 /**
  * Refreshes the model dropdowns: Kyrune's list, or Image Generation's, which is followed once it exists
  * (it reloads when its source or key changes).
@@ -1762,11 +2009,590 @@ function findLastMessageId() {
 }
 
 function onChatChanged() {
+    closeEyeMenu();
+    addFooters();
+    showSheetStatus();
     refreshModelLists();
     updateNudge();
     updateCharacterBlock().catch(error => console.error(LOG_PREFIX, error));
     // Outfits are kept per chat
     renderCards();
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Sheets: the built-in tracker (the parts that don't need SillyTavern are in sheets.js)
+
+const SHEET_PROMPT_KEY = 'phone_photos_sheets';
+const ROLE_USER = 1; // extension_prompt_roles.USER
+/** How long a reply waits for sheets still being written before it goes ahead with the ones it has, in ms */
+const SHEET_WAIT_MAX = 3 * 60 * 1000;
+/** Kinds of new messages that get the sheets written after every reply */
+const SHEET_REPLY_TYPES = new Set(['normal', 'swipe', 'regenerate', 'continue']);
+
+function isSheetTrackerOn() {
+    return !!getSettings().tracker.enabled;
+}
+
+/** @returns {import('./sheets.js').Sheet[]} */
+function getSheets() {
+    return getSettings().sheets;
+}
+
+/**
+ * @param {string} id
+ * @returns {import('./sheets.js').Sheet | null}
+ */
+function getSheet(id) {
+    return getSheets().find(sheet => sheet.id === id) ?? null;
+}
+
+/**
+ * The chat's sheets kept for the whole chat, by sheet id.
+ * @returns {Record<string, { value: Record<string, any>, messageId: number, created: number }>}
+ */
+function getChatNotes() {
+    const notes = getContext().chatMetadata?.[CHAT_NOTES_KEY];
+    return notes && typeof notes === 'object' ? notes : {};
+}
+
+/**
+ * A sheet's header as the chat model and other sheets see it.
+ * @param {{ id: string, name: string }} entry
+ */
+function sheetHeader(entry) {
+    return getSheet(entry.id)?.header ?? `${entry.name}:`;
+}
+
+/**
+ * Saves a sheet written for a message on it, and on the swipe it was written for.
+ * @param {any} message
+ * @param {number} swipeId
+ * @param {string} sheetId
+ * @param {Record<string, any>} value
+ */
+function storeNote(message, swipeId, sheetId, value) {
+    const entry = { value, swipe: swipeId, created: Date.now() };
+    const targets = [];
+    if ((Number(message.swipe_id) || 0) === swipeId) {
+        message.extra ??= {};
+        targets.push(message.extra);
+    }
+    const swipeInfo = message.swipe_info?.[swipeId];
+    if (swipeInfo && typeof swipeInfo === 'object') {
+        swipeInfo.extra ??= {};
+        if (!targets.includes(swipeInfo.extra)) {
+            targets.push(swipeInfo.extra);
+        }
+    }
+    for (const extra of targets) {
+        extra[NOTES_KEY] ??= {};
+        extra[NOTES_KEY][sheetId] = structuredClone(entry);
+    }
+}
+
+/**
+ * Saves a sheet: with its message and swipe, or for the whole chat.
+ * @param {import('./sheets.js').Sheet} sheet
+ * @param {number} messageId
+ * @param {number} swipeId
+ * @param {Record<string, any>} value
+ */
+async function saveSheetValue(sheet, messageId, swipeId, value) {
+    const context = getContext();
+    if (sheet.keep === 'chat') {
+        context.chatMetadata[CHAT_NOTES_KEY] ??= {};
+        context.chatMetadata[CHAT_NOTES_KEY][sheet.id] = { value, messageId, created: Date.now() };
+        await context.saveMetadata();
+        return;
+    }
+    storeNote(context.chat[messageId], swipeId, sheet.id, value);
+    await context.saveChat();
+}
+
+/**
+ * The lorebook entries a sheet reads each time (dice, switches) and its typed-in dice, with SillyTavern's
+ * macros filled in, so {{random}} and {{roll}} come out new every time.
+ * @param {import('./sheets.js').Sheet} sheet
+ * @returns {Promise<string>}
+ */
+async function readSheetLore(sheet) {
+    const context = getContext();
+    const parts = [];
+    for (const row of sheet.lore) {
+        try {
+            const book = await context.loadWorldInfo(row.book);
+            const entries = Object.values(book?.entries ?? {});
+            for (const uid of row.uids) {
+                const entry = entries.find(item => Number(item?.uid) === uid);
+                if (entry && !entry.disable && String(entry.content ?? '').trim()) {
+                    parts.push(context.substituteParams(String(entry.content)));
+                }
+            }
+        } catch (error) {
+            console.warn(LOG_PREFIX, `${sheet.name}: couldn't read the lorebook ${row.book}`, error);
+        }
+    }
+    if (sheet.dice.trim()) {
+        parts.push(context.substituteParams(sheet.dice));
+    }
+    return parts.join('\n\n');
+}
+
+/**
+ * The card text a sheet reads: description, personality and scenario.
+ * @param {any} character
+ * @returns {string}
+ */
+function getSheetCardText(character) {
+    const name = String(character?.name ?? '');
+    const text = [character?.description, character?.personality, character?.scenario].map(part => String(part ?? '').trim()).filter(Boolean).join('\n\n');
+    return clip(getContext().substituteParams(text.replace(/\{\{char\}\}|<char>/gi, name)), LIMITS.sheetCard);
+}
+
+/**
+ * A sheet being written: for which message, what it's doing, and how to stop it.
+ * @typedef {{ sheet: import('./sheets.js').Sheet, messageId: number, chatId: string, stage: string, started: number,
+ *   controller: AbortController, promise: Promise<SheetResult> }} SheetJob
+ * @typedef {{ ok: boolean, error?: string, cancelled?: boolean }} SheetResult
+ */
+
+/** Sheets being written, by `${chatId}|${messageId}|${sheetId}` */
+const sheetJobs = new Map();
+let sheetTimer = null;
+
+function sheetJobKey(chatId, messageId, sheetId) {
+    return `${chatId}|${messageId}|${sheetId}`;
+}
+
+/**
+ * @param {string} [chatId]
+ * @returns {SheetJob[]}
+ */
+function getChatSheetJobs(chatId = getContext().getCurrentChatId()) {
+    return [...sheetJobs.values()].filter(job => job.chatId === chatId);
+}
+
+/**
+ * Has the prompt model write a sheet for a message (a sheet kept for the whole chat: from the chat up to it).
+ * The same sheet asked again for the same message shares the run.
+ * @param {import('./sheets.js').Sheet} sheet
+ * @param {number} messageId
+ * @returns {Promise<SheetResult>}
+ */
+function runSheet(sheet, messageId) {
+    const chatId = getContext().getCurrentChatId();
+    const key = sheetJobKey(chatId, messageId, sheet.id);
+    const running = sheetJobs.get(key);
+    if (running) {
+        return running.promise;
+    }
+    /** @type {SheetJob} */
+    const job = { sheet, messageId, chatId, stage: 'Waiting for the model…', started: Date.now(), controller: new AbortController(), promise: null };
+    job.promise = writeSheet(job)
+        .catch((error) => {
+            if (job.controller.signal.aborted || error?.name === 'AbortError') {
+                return { ok: false, cancelled: true, error: 'stopped' };
+            }
+            console.error(LOG_PREFIX, `${sheet.name} wasn't written`, error);
+            return { ok: false, error: String(error?.message || error) };
+        })
+        .finally(() => {
+            sheetJobs.delete(key);
+            showSheetStatus();
+        });
+    sheetJobs.set(key, job);
+    sheetTimer ??= setInterval(() => {
+        if (!sheetJobs.size) {
+            clearInterval(sheetTimer);
+            sheetTimer = null;
+        }
+        showSheetStatus();
+    }, 1000);
+    showSheetStatus();
+    return job.promise;
+}
+
+/**
+ * @param {SheetJob} job
+ * @returns {Promise<SheetResult>}
+ */
+async function writeSheet(job) {
+    const { sheet, messageId, chatId, controller } = job;
+    const context = getContext();
+    const message = context.chat[messageId];
+    if (!message) {
+        return { ok: false, error: 'the message is gone' };
+    }
+    const swipeId = Number(message.swipe_id) || 0;
+    const settings = getSettings();
+    const character = findCharacter(message.is_user ? undefined : message)?.character;
+    const chatNotes = getChatNotes();
+
+    const others = sheet.reads.map(getSheet).filter(Boolean);
+    const readNotes = (findNotes(context.chat, messageId, others, chatNotes, { lookback: Infinity })?.values ?? [])
+        .map(entry => ({ header: sheetHeader(entry), value: entry.value }));
+    // What it said before: the chat's copy, or the latest one before this message
+    const previous = (sheet.keep === 'chat'
+        ? findNotes(context.chat, messageId, [sheet], chatNotes)
+        : findNotes(context.chat, messageId - 1, [sheet], chatNotes, { lookback: Infinity }))?.values[0]?.value ?? null;
+    const transcript = [];
+    for (let i = Math.max(0, messageId - sheet.messages + 1); i <= messageId; i++) {
+        const entry = context.chat[i];
+        if (entry && !entry.is_system) {
+            transcript.push({ id: i, name: String(entry.name ?? ''), text: clip(entry.mes, LIMITS.sheetMessage) });
+        }
+    }
+    const request = {
+        sheet,
+        messageId,
+        characterName: character?.name ?? message.name ?? context.name2,
+        userName: context.name1,
+        card: character ? getSheetCardText(character) : '',
+        persona: clip(context.substituteParams(String(context.powerUserSettings?.persona_description ?? '')), LIMITS.persona * 2),
+        lore: await readSheetLore(sheet),
+        readNotes,
+        previous,
+        transcript,
+    };
+
+    let error = '';
+    for (const retry of [false, true]) {
+        job.stage = retry ? `${sheet.name}: asking again for the record…` : `Writing ${sheet.name}…`;
+        const { systemPrompt, prompt } = buildSheetRequest({ ...request, retry });
+        const reply = await askPromptModel(systemPrompt, prompt, sheet.maxTokens, {
+            profileId: settings.tracker.profile || settings.promptProfile,
+            signal: controller.signal,
+            onWait: (stage) => {
+                job.stage = stage;
+            },
+        });
+        if (controller.signal.aborted) {
+            return { ok: false, cancelled: true, error: 'stopped' };
+        }
+        const parsed = parseSheetReply(reply, { schema: sheet.schema, previous });
+        if ('value' in parsed) {
+            const now = getContext();
+            if (now.getCurrentChatId() !== chatId) {
+                return { ok: false, cancelled: true, error: 'the chat changed' };
+            }
+            if (now.chat[messageId] !== message || (sheet.keep === 'message' && (Number(message.swipe_id) || 0) !== swipeId)) {
+                return { ok: false, cancelled: true, error: 'the message changed' };
+            }
+            if (parsed.filled.length) {
+                console.info(LOG_PREFIX, `${sheet.name}: carried over ${parsed.filled.join(', ')} from the last record`);
+            }
+            await saveSheetValue(sheet, messageId, swipeId, parsed.value);
+            return { ok: true };
+        }
+        error = parsed.error;
+        console.warn(LOG_PREFIX, `${sheet.name}: ${error}. The reply began:`, clip(String(reply ?? ''), 400));
+    }
+    return { ok: false, error };
+}
+
+/**
+ * Writes the sheets that follow every reply, one after another so each can read the ones before it. A sheet
+ * that fails leaves the last one standing, and says so.
+ * @param {number} messageId
+ */
+async function runReplySheets(messageId) {
+    const chatId = getContext().getCurrentChatId();
+    for (const sheet of getSheets().filter(item => item.runs === 'reply')) {
+        const result = await runSheet(sheet, messageId);
+        if (getContext().getCurrentChatId() !== chatId) {
+            return;
+        }
+        if (!result.ok && !result.cancelled) {
+            toastr.warning(`${sheet.name} wasn't written for message #${messageId}: ${result.error}. The last one still counts; redo it from the 👁 under the message.`, TOAST_TITLE, { timeOut: 15000 });
+        }
+    }
+}
+
+/**
+ * Makes sure a character message has its sheets before a picture's prompt is written from them: waits for
+ * those being written, and writes those it lacks. Without them the picture would follow another moment, so
+ * if that fails none is made.
+ * @param {number} messageId
+ * @param {string} chatId
+ * @param {{ onStage?: (stage: string) => void }} [options]
+ * @returns {Promise<string | null>} null when pictures can go ahead; '' when the chat changed; otherwise why not
+ */
+async function checkSheets(messageId, chatId, { onStage = () => {} } = {}) {
+    const message = getContext().chat[messageId];
+    // Sheets are written after the character's replies, not after yours
+    if (!message || message.is_user) {
+        return null;
+    }
+    for (const sheet of getSheets().filter(item => item.pictures && item.runs === 'reply')) {
+        const running = sheetJobs.has(sheetJobKey(chatId, messageId, sheet.id));
+        if (!running && (sheet.keep === 'chat' || getOwnNote(message, sheet))) {
+            continue;
+        }
+        onStage(running ? `Waiting for ${sheet.name}…` : `Writing ${sheet.name}…`);
+        const result = await runSheet(sheet, messageId);
+        if (getContext().getCurrentChatId() !== chatId) {
+            return '';
+        }
+        if (!result.ok) {
+            return result.cancelled ? '' : `${sheet.name} couldn't be written for this message (${result.error}), so no picture was made. Redo it from the 👁 under the message, then try again.`;
+        }
+    }
+    return null;
+}
+
+/**
+ * Before each reply: waits for sheets still being written, then gives the chat model the latest ones.
+ * SillyTavern calls it (manifest generate_interceptor) before it puts the prompt together.
+ * @param {any[]} _chat
+ * @param {number} _contextSize
+ * @param {Function} _abort
+ * @param {string} type
+ */
+async function onBeforeReply(_chat, _contextSize, _abort, type) {
+    try {
+        if (!getSettings().enabled || !isSheetTrackerOn()) {
+            getContext().setExtensionPrompt(SHEET_PROMPT_KEY, '', PROMPT_IN_CHAT, 0);
+            return;
+        }
+        if (type === 'quiet') {
+            return;
+        }
+        const running = getChatSheetJobs();
+        if (running.length) {
+            toastr.info('Waiting for the sheets being written, so the reply can read them…', TOAST_TITLE, { timeOut: 5000 });
+            const timeout = new AbortController();
+            await Promise.race([Promise.allSettled(running.map(job => job.promise)), sleep(SHEET_WAIT_MAX, timeout.signal)]);
+            timeout.abort();
+        }
+        updateSheetPrompt(type);
+    } catch (error) {
+        console.error(LOG_PREFIX, 'Sheets for the reply', error);
+    }
+}
+globalThis.phonePhotosBeforeReply = onBeforeReply;
+
+/**
+ * Puts the latest sheets into the chat model's prompt, after the message they belong to.
+ * @param {string} [type] The generation type: a swipe replaces the last message, so its sheets don't count
+ */
+function updateSheetPrompt(type) {
+    const context = getContext();
+    const settings = getSettings();
+    if (!isSheetTrackerOn() || !settings.tracker.inject) {
+        context.setExtensionPrompt(SHEET_PROMPT_KEY, '', PROMPT_IN_CHAT, 0);
+        return;
+    }
+    const last = context.chat.length - (type === 'swipe' ? 2 : 1);
+    const found = findNotes(context.chat, last, getSheets().filter(sheet => sheet.chatModel), getChatNotes(), { lookback: Infinity });
+    const text = found ? buildSheetInjection(found.values.map(entry => ({ header: sheetHeader(entry), value: entry.value }))) : '';
+    context.setExtensionPrompt(SHEET_PROMPT_KEY, text, PROMPT_IN_CHAT, Math.max(0, Number(settings.tracker.depth) || 0), false, ROLE_USER);
+}
+
+/** Shows what's being written under each message, with a stop button, and lets the eye pulse meanwhile. */
+function showSheetStatus() {
+    const chatId = getContext().getCurrentChatId();
+    document.querySelectorAll('#chat .mes[mesid]').forEach((element) => {
+        const footer = element.querySelector('.pp-footer');
+        if (!footer) {
+            return;
+        }
+        const messageId = Number(element.getAttribute('mesid'));
+        const jobs = getChatSheetJobs(chatId).filter(job => job.messageId === messageId);
+        const status = footer.querySelector('.pp-sheet-status');
+        footer.querySelector('.pp-eye')?.classList.toggle('fa-beat-fade', jobs.length > 0);
+        if (!status) {
+            return;
+        }
+        status.innerHTML = jobs.length
+            ? jobs.map(job => `${escapeHtml(job.stage)} ${Math.floor((Date.now() - job.started) / 1000)}s`).join(' · ')
+                + ' <span class="pp-sheet-stop fa-solid fa-xmark" title="Stop writing"></span>'
+            : '';
+    });
+}
+
+/** @param {number} messageId */
+function stopSheets(messageId) {
+    getChatSheetJobs().filter(job => job.messageId === messageId).forEach(job => job.controller.abort());
+}
+
+/**
+ * Shows a sheet as it stands at a message, with buttons to write it again or edit it.
+ * @param {string} sheetId
+ * @param {number} messageId
+ */
+async function openSheetViewer(sheetId, messageId) {
+    const sheet = getSheet(sheetId);
+    const context = getContext();
+    const message = context.chat[messageId];
+    if (!sheet || !message) {
+        return;
+    }
+    const chatNotes = getChatNotes();
+    const found = findNotes(context.chat, messageId, [sheet], chatNotes, { lookback: Infinity })?.values[0] ?? null;
+    const ownHere = sheet.keep === 'message' && !!getOwnNote(message, { id: sheet.id, importFrom: '' });
+    let where;
+    if (!found) {
+        where = sheet.keep === 'chat' ? 'Not written yet for this chat.' : 'No message up to here has one yet.';
+    } else if (sheet.keep === 'chat') {
+        where = chatNotes[sheet.id]
+            ? `Kept for the whole chat (written at message #${found.messageId}) until you write it again.`
+            : `Carried over from zTracker (message #${found.messageId}); kept for the whole chat until you write it again.`;
+    } else if (found.messageId === messageId) {
+        where = ownHere ? 'Written for this message.' : 'Carried over from zTracker for this message.';
+    } else {
+        where = `This message has none of its own, so the one from message #${found.messageId} still counts.`;
+    }
+    const container = document.createElement('div');
+    container.className = 'pp-notes';
+    container.innerHTML = `<h3>${escapeHtml(sheet.name)}</h3><small class="pp-notes-where">${escapeHtml(where)}</small>${found ? renderNotesHtml(found.value) : ''}`;
+    const write = sheet.keep === 'chat'
+        ? (found ? 'Update from the chat' : 'Write it')
+        : (found?.messageId === messageId ? 'Write again' : 'Write for this message');
+    const buttons = [write, ...(found ? ['Edit'] : [])];
+    const result = await context.callGenericPopup(container, context.POPUP_TYPE.TEXT, '', {
+        wide: true, large: true, allowVerticalScrolling: true, okButton: 'Close', customButtons: buttons,
+    });
+    if (result === 2) {
+        const outcome = await runSheet(sheet, messageId);
+        if (outcome.ok) {
+            toastr.success(`${sheet.name} written.`, TOAST_TITLE);
+            await openSheetViewer(sheetId, messageId);
+        } else if (!outcome.cancelled) {
+            toastr.error(`${sheet.name} wasn't written: ${outcome.error}. What it said before still counts.`, TOAST_TITLE);
+        }
+    } else if (result === 3 && found) {
+        await editSheet(sheet, messageId, found.value);
+    }
+}
+
+/**
+ * Lets the user change a sheet's record by hand, as JSON. Saved as this message's own (or the chat's).
+ * @param {import('./sheets.js').Sheet} sheet
+ * @param {number} messageId
+ * @param {Record<string, any>} value
+ */
+async function editSheet(sheet, messageId, value) {
+    const context = getContext();
+    const chatId = context.getCurrentChatId();
+    const text = await context.callGenericPopup(`Edit ${escapeHtml(sheet.name)} (JSON)`, context.POPUP_TYPE.INPUT, JSON.stringify(value, null, 2), {
+        wide: true, large: true, rows: 24, okButton: 'Save',
+    });
+    if (typeof text !== 'string' || getContext().getCurrentChatId() !== chatId) {
+        return;
+    }
+    let edited;
+    try {
+        edited = JSON.parse(text);
+    } catch (error) {
+        toastr.error(`That isn't valid JSON, so nothing was saved: ${error.message}`, TOAST_TITLE);
+        return;
+    }
+    if (!edited || typeof edited !== 'object' || Array.isArray(edited)) {
+        toastr.error('A sheet is a JSON object ({ … }), so nothing was saved.', TOAST_TITLE);
+        return;
+    }
+    const message = getContext().chat[messageId];
+    await saveSheetValue(sheet, messageId, Number(message?.swipe_id) || 0, edited);
+    toastr.success(`${sheet.name} saved.`, TOAST_TITLE);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// The 👁 under each message: POV, sending a photo, and the sheets
+
+const EYE_TITLE = 'Phone Photos: POV, send a photo, sheets';
+
+function createFooter() {
+    const footer = document.createElement('div');
+    footer.className = 'pp-footer';
+    footer.innerHTML = `<div class="pp-eye fa-solid fa-eye" title="${EYE_TITLE}" tabindex="0"></div><span class="pp-sheet-status"></span>`;
+    return footer;
+}
+
+/** Puts the 👁 under every message: in SillyTavern's message template, and under those already shown. */
+function addFooters() {
+    const template = document.querySelector('#message_template .mes_block');
+    if (template && !template.querySelector('.pp-footer')) {
+        template.append(createFooter());
+    }
+    document.querySelectorAll('#chat .mes .mes_block').forEach((block) => {
+        if (!block.querySelector('.pp-footer')) {
+            block.append(createFooter());
+        }
+    });
+}
+
+function closeEyeMenu() {
+    document.querySelectorAll('.pp-menu').forEach(menu => menu.remove());
+    document.removeEventListener('pointerdown', onPointerOutsideMenu, true);
+    document.removeEventListener('keydown', onMenuKey, true);
+}
+
+/** @param {PointerEvent} event */
+function onPointerOutsideMenu(event) {
+    if (!event.target?.closest?.('.pp-menu')) {
+        closeEyeMenu();
+    }
+}
+
+/** @param {KeyboardEvent} event */
+function onMenuKey(event) {
+    if (event.key === 'Escape') {
+        closeEyeMenu();
+    }
+}
+
+/**
+ * Opens the 👁 menu for a message.
+ * @param {HTMLElement} eye
+ */
+function openEyeMenu(eye) {
+    closeEyeMenu();
+    const context = getContext();
+    const messageId = Number(eye.closest('.mes')?.getAttribute('mesid'));
+    const message = context.chat[messageId];
+    if (!message || !getSettings().enabled) {
+        return;
+    }
+    const chatId = context.getCurrentChatId();
+    /** @type {{ icon: string, text: string, title?: string, action: () => unknown }[]} */
+    const items = [
+        { icon: 'fa-eye', text: 'POV: what you see', title: 'See what you see at this message, through your own eyes (uses the prompt model and a picture credit)', action: () => makePov(messageId) },
+    ];
+    if (!message.is_user) {
+        items.push({ icon: 'fa-camera', text: 'Send a photo from here', title: 'The character sends a photo from this moment (uses the prompt model and a picture credit)', action: () => sendPhotoForMessage(messageId) });
+    }
+    if (isSheetTrackerOn()) {
+        for (const sheet of getSheets()) {
+            const writing = sheetJobs.has(sheetJobKey(chatId, messageId, sheet.id));
+            items.push({
+                icon: sheet.keep === 'chat' ? 'fa-book' : 'fa-clipboard-list',
+                text: `${sheet.name}${writing ? ' (being written…)' : ''}`,
+                title: sheet.keep === 'chat' ? 'Kept for the whole chat: see, update or edit it' : 'As it stands at this message: see, write again or edit it',
+                action: () => openSheetViewer(sheet.id, messageId),
+            });
+        }
+    }
+    const menu = document.createElement('div');
+    menu.className = 'pp-menu';
+    for (const item of items) {
+        const row = document.createElement('div');
+        row.className = 'pp-menu-item';
+        row.title = item.title ?? '';
+        row.innerHTML = `<i class="fa-solid ${item.icon} fa-fw"></i><span>${escapeHtml(item.text)}</span>`;
+        row.addEventListener('click', () => {
+            closeEyeMenu();
+            Promise.resolve().then(item.action).catch(error => console.error(LOG_PREFIX, error));
+        });
+        menu.append(row);
+    }
+    document.body.append(menu);
+    const rect = eye.getBoundingClientRect();
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - menu.offsetWidth - 8));
+    const below = rect.bottom + 4 + menu.offsetHeight <= window.innerHeight - 8;
+    menu.style.left = `${left}px`;
+    menu.style.top = `${below ? rect.bottom + 4 : Math.max(8, rect.top - menu.offsetHeight - 4)}px`;
+    document.addEventListener('pointerdown', onPointerOutsideMenu, true);
+    document.addEventListener('keydown', onMenuKey, true);
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1797,6 +2623,11 @@ function isTrackerOn() {
  */
 function getPictureModules() {
     const settings = getSettings();
+    if (isSheetTrackerOn()) {
+        // A sheet kept with each reply describes a moment; one kept for the whole chat holds throughout
+        return getSheets().filter(sheet => sheet.pictures)
+            .map(sheet => ({ id: sheet.id, name: sheet.name, auto: sheet.keep === 'message', direction: 'responses', skipFirst: 0 }));
+    }
     if (!settings.useTracker || !isTrackerOn()) {
         return [];
     }
@@ -1927,6 +2758,9 @@ async function runTrackerModule(module, messageId, chatId, onStage) {
  * @returns {Promise<string | null>} null when pictures can go ahead; '' when the chat changed; otherwise why not
  */
 async function checkTracker(messageId, chatId, options = {}) {
+    if (isSheetTrackerOn()) {
+        return checkSheets(messageId, chatId, options);
+    }
     const waited = await waitForTracker(messageId, chatId, options);
     if (waited === 'gone') {
         return '';
@@ -2073,6 +2907,14 @@ function onMessageReceived(messageId, type) {
         return;
     }
     const id = Number(messageId);
+    // The sheets that follow every reply start now; pictures and the next reply wait for them
+    const message = getContext().chat[id];
+    if (isSheetTrackerOn() && SHEET_REPLY_TYPES.has(type) && message && !message.is_user && !message.is_system) {
+        if (isTrackerOn()) {
+            warnOnce('both-trackers', 'zTracker is still on, so it and Phone Photos both write notes after each reply. Switch zTracker off under Extensions, or turn off Keep sheets in Phone Photos.');
+        }
+        runReplySheets(id).catch(error => console.error(LOG_PREFIX, error));
+    }
     // Let SillyTavern finish rendering the message first
     setTimeout(async () => {
         try {
@@ -2269,18 +3111,50 @@ function renderSettings() {
                 </label>
                 <label for="pp_prompt_profile"><small>Prompt model: the connection that writes prompts and photo descriptions</small></label>
                 <select id="pp_prompt_profile" class="text_pole"></select>
-                <label class="checkbox_label" for="pp_use_tracker">
-                    <input type="checkbox" id="pp_use_tracker" ${settings.useTracker ? 'checked' : ''}>
-                    <span>Use zTracker's notes</span>
-                </label>
-                <div id="pp_tracker_modules" class="pp_tracker_modules"></div>
+                <div id="pp_ztracker_block">
+                    <label class="checkbox_label" for="pp_use_tracker">
+                        <input type="checkbox" id="pp_use_tracker" ${settings.useTracker ? 'checked' : ''}>
+                        <span>Use zTracker's notes</span>
+                    </label>
+                    <div id="pp_tracker_modules" class="pp_tracker_modules"></div>
+                </div>
                 <small class="pp_help">
-                    How people look comes from the character's card, the lorebook entries for anyone named or present, your persona, and a zTracker body sheet if you use one.
-                    Clothes, place, time, pose and expressions come from the photo's description, zTracker's latest notes and the last ${LIMITS.recentMessages} messages.
-                    While zTracker is writing notes for a message, its pictures wait for them; if they don't come, no picture is made.
+                    How people look comes from the character's card, the lorebook entries for anyone named or present, your persona, and a body sheet if you keep one.
+                    Clothes, place, time, pose and expressions come from the photo's description, the latest sheets (or zTracker's notes) and the last ${LIMITS.recentMessages} messages.
+                    While a message's sheets are being written, its pictures wait for them; if they don't come, no picture is made.
                     A photo shows only what happened up to it in its message.
                     Put anything that must stay the same in every picture (hair, eyes, build, chest, tattoos) in the card's description or the person's lorebook entry.
                 </small>
+
+                <h4>Sheets</h4>
+                <label class="checkbox_label" for="pp_tracker_enabled">
+                    <input type="checkbox" id="pp_tracker_enabled" ${settings.tracker.enabled ? 'checked' : ''}>
+                    <span>Keep sheets: the model keeps notes on the scene and the people, which the chat model and pictures read (in place of zTracker)</span>
+                </label>
+                <div id="pp_tracker_block">
+                    <small id="pp_tracker_warning" class="pp_help pp_warning"></small>
+                    <label for="pp_tracker_profile"><small>Model that writes the sheets</small></label>
+                    <select id="pp_tracker_profile" class="text_pole"></select>
+                    <label class="checkbox_label" for="pp_tracker_inject">
+                        <input type="checkbox" id="pp_tracker_inject" ${settings.tracker.inject ? 'checked' : ''}>
+                        <span>The chat model reads the latest sheets, after the message they're for</span>
+                    </label>
+                    <label for="pp_sheet_select"><small>Sheet</small></label>
+                    <div class="pp_key_row">
+                        <select id="pp_sheet_select" class="text_pole"></select>
+                        <div id="pp_sheet_add" class="menu_button fa-solid fa-plus" title="Add a sheet"></div>
+                        <div id="pp_sheet_delete" class="menu_button fa-solid fa-trash-can" title="Delete this sheet (what it wrote stays in your chats)"></div>
+                    </div>
+                    <div id="pp_sheet_fields" class="pp_sheet_fields"></div>
+                    <div class="pp_buttons">
+                        <div id="pp_sheet_import" class="menu_button" title="Make sheets from zTracker's switched-on modules; a sheet made from the same module before is replaced">Import zTracker's modules</div>
+                    </div>
+                    <small class="pp_help">
+                        A sheet written after every reply is kept with that reply (and its swipe), and the next reply waits for it.
+                        A sheet kept for the whole chat, like a body sheet, is written when you ask, from the 👁 under a message, and stays until you write it again.
+                        If writing one fails, the last one still counts. zTracker's notes in your chats count until a sheet writes its own.
+                    </small>
+                </div>
 
                 <h4>Characters</h4>
                 <small class="pp_help">
@@ -2449,6 +3323,65 @@ function renderSettings() {
         // Connection Manager is turned off: only the chat's connection is available
         $('#pp_prompt_profile').empty().append($('<option>').val('').text('Same as the chat (turn on Connection Manager for more)')).prop('disabled', true);
     }
+    try {
+        getContext().ConnectionManagerRequestService.handleDropdown('#pp_tracker_profile', settings.tracker.profile, (profile) => {
+            settings.tracker.profile = profile?.id ?? '';
+            save();
+        });
+        $('#pp_tracker_profile option[value=""]').text('Same as the prompt model').removeAttr('data-i18n');
+    } catch (error) {
+        $('#pp_tracker_profile').empty().append($('<option>').val('').text('Same as the prompt model')).prop('disabled', true);
+    }
+    $('#pp_tracker_enabled').on('input', function () {
+        settings.tracker.enabled = !!$(this).prop('checked');
+        save();
+        updateTrackerBlock();
+        updateSheetPrompt();
+    });
+    $('#pp_tracker_inject').on('input', function () {
+        settings.tracker.inject = !!$(this).prop('checked');
+        save();
+        updateSheetPrompt();
+    });
+    $('#pp_sheet_select').on('change', () => renderSheetFields());
+    $('#pp_sheet_add').on('click', () => {
+        const sheet = normalizeSheet({ ...structuredClone(STARTER_SHEET), id: `sheet-${Date.now().toString(36)}`, name: 'New sheet', header: 'New sheet:' });
+        settings.sheets.push(sheet);
+        save();
+        renderSheetFields(sheet.id);
+    });
+    $('#pp_sheet_delete').on('click', async () => {
+        const sheet = getSheet(String($('#pp_sheet_select').val() ?? ''));
+        if (!sheet) {
+            return;
+        }
+        const sure = await getContext().callGenericPopup(`Delete the sheet "${escapeHtml(sheet.name)}"? What it wrote stays in your chats.`, getContext().POPUP_TYPE.CONFIRM);
+        if (sure) {
+            settings.sheets = settings.sheets.filter(item => item !== sheet);
+            save();
+            renderSheetFields();
+        }
+    });
+    $('#pp_sheet_import').on('click', () => {
+        const imported = importZTrackerSheets(settings);
+        if (!imported) {
+            toastr.warning('zTracker has no switched-on modules to import.', TOAST_TITLE);
+            return;
+        }
+        for (const sheet of imported) {
+            const at = settings.sheets.findIndex(item => item.id === sheet.id);
+            if (at >= 0) {
+                settings.sheets[at] = sheet;
+            } else {
+                settings.sheets.push(sheet);
+            }
+        }
+        save();
+        renderSheetFields(imported[0].id);
+        toastr.success(`Imported ${imported.map(sheet => sheet.name).join(', ')}.`, TOAST_TITLE);
+    });
+    updateTrackerBlock();
+    renderSheetFields();
 
     $('#pp_auto_orientation').on('input', function () {
         settings.autoOrientation = !!$(this).prop('checked');
@@ -2569,20 +3502,6 @@ function registerCommand() {
     }));
 }
 
-function addMessageButton() {
-    const buttons = document.querySelector('#message_template .mes_buttons .extraMesButtons');
-    if (!buttons || buttons.querySelector('.pp_send_photo')) {
-        return;
-    }
-    const button = document.createElement('div');
-    button.className = 'mes_button pp_send_photo fa-solid fa-camera';
-    button.title = 'Send a photo from this moment (uses the prompt model and a picture credit)';
-    const pov = document.createElement('div');
-    pov.className = 'mes_button pp_pov fa-solid fa-eye';
-    pov.title = 'POV: see what you see at this message, through your own eyes (uses the prompt model and a picture credit)';
-    buttons.prepend(button, pov);
-}
-
 /** The wand menu item: what you see at the last message */
 function addWandButton() {
     const menu = document.getElementById('extensionsMenu');
@@ -2605,20 +3524,6 @@ function addWandButton() {
     $(menu).append(item);
 }
 
-function onSendPhotoClick(event) {
-    const messageId = Number(event.currentTarget.closest('.mes')?.getAttribute('mesid'));
-    if (Number.isInteger(messageId)) {
-        sendPhotoForMessage(messageId).catch(error => console.error(LOG_PREFIX, error));
-    }
-}
-
-function onPovClick(event) {
-    const messageId = Number(event.currentTarget.closest('.mes')?.getAttribute('mesid'));
-    if (Number.isInteger(messageId)) {
-        makePov(messageId).catch(error => console.error(LOG_PREFIX, error));
-    }
-}
-
 jQuery(() => {
     const context = getContext();
     getSettings();
@@ -2633,13 +3538,34 @@ jQuery(() => {
     $(document).on('click', '#chat .custom-pp-generate, #chat .custom-pp-regen', onPictureButtonClick);
     $(document).on('click', '#chat .custom-pp-img', onPictureClick);
     $(document).on('click', '#chat .custom-pp-edit', (event) => onEditPromptClick(event).catch(error => console.error(LOG_PREFIX, error)));
-    addMessageButton();
+    addFooters();
     addWandButton();
-    $(document).on('click', '#chat .pp_send_photo', onSendPhotoClick);
-    $(document).on('click', '#chat .pp_pov', onPovClick);
+    $(document).on('click', '#chat .pp-eye', function (event) {
+        event.stopPropagation();
+        openEyeMenu(this);
+    });
+    $(document).on('keydown', '#chat .pp-eye', function (event) {
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            openEyeMenu(this);
+        }
+    });
+    $(document).on('click', '#chat .pp-sheet-stop', function () {
+        stopSheets(Number(this.closest('.mes')?.getAttribute('mesid')));
+    });
+    // New messages come from the template with the 👁; show what's being written on them
+    for (const eventName of ['CHARACTER_MESSAGE_RENDERED', 'USER_MESSAGE_RENDERED', 'MESSAGE_SWIPED', 'MORE_MESSAGES_LOADED']) {
+        if (context.eventTypes[eventName]) {
+            context.eventSource.on(context.eventTypes[eventName], () => {
+                addFooters();
+                showSheetStatus();
+            });
+        }
+    }
     $('.phone-photos-settings .inline-drawer-toggle').on('click', refreshModelLists);
     // zTracker's modules may have changed since the panel was built
     $('.phone-photos-settings .inline-drawer-toggle').on('click', renderTrackerModules);
+    $('.phone-photos-settings .inline-drawer-toggle').on('click', updateTrackerBlock);
     // Cards may have loaded, been renamed or deleted since the panel was built
     $('.phone-photos-settings .inline-drawer-toggle').on('click', renderCards);
     onChatChanged();

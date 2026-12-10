@@ -266,3 +266,114 @@
 .mes_text .custom-pp-pov {
     margin-top: 0.8em;
 }
+
+/* The 👁 under each message, and what's being written for it */
+.mes_block .pp-footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 1.4em;
+    margin-top: 2px;
+    font-size: 0.9em;
+}
+
+.mes_block .pp-footer .pp-eye {
+    cursor: pointer;
+    padding: 2px 6px;
+    opacity: 0.45;
+    transition: opacity 0.15s;
+}
+
+.mes_block .pp-footer .pp-eye:hover,
+.mes_block .pp-footer .pp-eye:focus-visible,
+.mes_block .pp-footer .pp-eye.fa-beat-fade {
+    opacity: 1;
+}
+
+.mes_block .pp-footer .pp-sheet-status {
+    font-size: 0.85em;
+    opacity: 0.8;
+}
+
+.mes_block .pp-footer .pp-sheet-stop {
+    cursor: pointer;
+    margin-left: 4px;
+}
+
+.pp-menu {
+    position: fixed;
+    z-index: 10000;
+    min-width: 220px;
+    max-width: calc(100vw - 16px);
+    padding: 4px;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 10px;
+    background-color: var(--SmartThemeBlurTintColor);
+    backdrop-filter: blur(var(--SmartThemeBlurStrength));
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+.pp-menu .pp-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.pp-menu .pp-menu-item:hover {
+    background-color: var(--white30a);
+}
+
+/* A sheet, read in its popup */
+.pp-notes {
+    text-align: left;
+}
+
+.pp-notes .pp-notes-where {
+    display: block;
+    margin-bottom: 8px;
+    opacity: 0.8;
+}
+
+.pp-notes .pp-notes-part summary {
+    cursor: pointer;
+    font-weight: bold;
+    margin: 6px 0;
+}
+
+.pp-notes .pp-notes-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.92em;
+}
+
+.pp-notes .pp-notes-table td {
+    vertical-align: top;
+    padding: 3px 6px;
+    border-bottom: 1px solid var(--SmartThemeBorderColor);
+}
+
+.pp-notes .pp-notes-key {
+    width: 1%;
+    white-space: nowrap;
+    opacity: 0.75;
+}
+
+.pp-notes .pp-notes-item {
+    margin: 4px 0 8px;
+    padding-left: 6px;
+    border-left: 2px solid var(--SmartThemeBorderColor);
+}
+
+.phone-photos-settings .pp_warning {
+    color: var(--warning, #e8a33d);
+}
+
+.phone-photos-settings .pp_sheet_fields {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 6px 0;
+}

@@ -5,8 +5,9 @@
     "optional": [],
     "js": "index.js",
     "css": "style.css",
+    "generate_interceptor": "phonePhotosBeforeReply",
     "author": "DarkkN00b",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "homePage": "https://github.com/DarkkN00b/SPH",
     "auto_update": true
 }
