@@ -151,6 +151,8 @@ Cum on her face or breasts is splashes where it landed, even as it happens: `eja
 
 - **Kyrune:** built in. Paste your Kyrune key (`kyr_…`, with the `images` permission); the model list loads from your account. Requests go from your browser straight to `kyrune.red`, and the key is saved in your SillyTavern settings and sent nowhere else.
 
+**How Kyrune draws (Kyrune).** Under **Model** are **Steps**, **CFG**, **Sampler** and **Scheduler** for the model chosen there, saved per model, as each model's page recommends them (MiaoMiao Harem 1.6, for example: 28–50 steps, CFG 3.5–5, euler, sgm_uniform). Empty fields keep Kyrune's defaults: 20 steps, CFG 5, the simple scheduler. Kyrune's generation call takes these as `steps`, `cfg_scale`, `sampler` and `scheduler`, though its documentation lists only steps; a model with its own entry gets it in every picture, a character's own model too.
+
 **LoRAs (Kyrune).** Under the key, **LoRAs** lists Kyrune's LoRAs for the architecture of the model you chose (Anima, Illustrious, Pony…): yours first, then by category. Add one with **+**, and for each one set:
 - **Strength:** Kyrune's suggested strength to start with.
 - **Use when the prompt has:** tags that bring it in, such as `standing sex, against wall`. Leave it empty for every picture.

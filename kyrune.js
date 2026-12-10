@@ -93,13 +93,14 @@ export async function listKyruneLoras(key, signal) {
  * @param {{
  *   key: string, prompt: string, negative?: string, model?: string, width?: number, height?: number,
  *   loras?: { id: string, strength: number }[],
+ *   sampling?: { steps?: number, cfg_scale?: number, sampler?: string, scheduler?: string },
  *   onStatus?: (status: 'queued' | 'processing') => void, signal?: AbortSignal,
  * }} request
  * @returns {Promise<({ image: string, format: string } | { url: string }) & { lorasIgnored?: number }>} The
  *   picture in base64, or, if it couldn't be downloaded, its address; lorasIgnored: how many LoRAs Kyrune
  *   skipped because they don't fit the model
  */
-export async function generateKyruneImage({ key, prompt, negative = '', model = '', width, height, loras = [], onStatus = () => {}, signal }) {
+export async function generateKyruneImage({ key, prompt, negative = '', model = '', width, height, loras = [], sampling = {}, onStatus = () => {}, signal }) {
     const auth = { Authorization: `Bearer ${key}` };
     // No Idempotency-Key: Kyrune doesn't allow that header from browsers, and the request is never retried
     const created = await fetch(`${IMAGES_URL}/generations`, {
@@ -112,6 +113,8 @@ export async function generateKyruneImage({ key, prompt, negative = '', model = 
             width: Number.isFinite(width) ? Math.round(width) : undefined,
             height: Number.isFinite(height) ? Math.round(height) : undefined,
             loras: loras.length ? loras : undefined,
+            // Steps, CFG, sampler and scheduler as the model's page recommends: Kyrune takes them, though its docs list only steps
+            ...sampling,
         }),
         signal,
     });

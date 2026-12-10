@@ -63,6 +63,8 @@ import {
     addDepthOfField,
     withoutCumRope,
     chooseLoras,
+    kyruneSampling,
+    KYRUNE_SAMPLING_DEFAULTS,
     KYRUNE_MAX_LORAS,
     loraStrength,
     getTrackerNames,
@@ -190,6 +192,8 @@ const DEFAULT_SETTINGS = Object.freeze({
      * architecture, every picture or only when the prompt has one of its tags, with its trigger words
      */
     loras: Object.freeze([]),
+    /** How Kyrune draws with each model (steps, cfg, sampler, scheduler), by model id ('' for Kyrune's default model); empty fields keep Kyrune's defaults */
+    samplingByModel: Object.freeze({}),
     /**
      * The built-in tracker (sheets, kept in `sheets`): enabled: write and use sheets; profile: the connection that
      * writes them, '' for the prompt model's; inject: the chat model reads them, `depth` messages from the end
@@ -1740,6 +1744,7 @@ async function makeWithKyrune({ prompt, negative, model, width, height, loras = 
         width,
         height,
         loras,
+        sampling: kyruneSampling(settings.samplingByModel[model || '']),
         onStatus: status => onStage(status === 'queued' ? 'Waiting in Kyrune\'s queue…' : 'Drawing the picture…'),
     });
     if (result.lorasIgnored) {
@@ -4389,6 +4394,7 @@ async function onEditPromptClick(event) {
 function updateSourceBlock() {
     const isKyrune = getSettings().source === 'kyrune';
     $('#pp_kyrune_block').toggle(isKyrune);
+    $('#pp_sampling_block').toggle(isKyrune);
     $('#pp_imagegen_help').toggle(!isKyrune);
 }
 
@@ -4450,6 +4456,17 @@ function renderSettings() {
                 </div>
                 <label for="pp_model"><small>Model</small></label>
                 <select id="pp_model" class="text_pole"></select>
+                <div id="pp_sampling_block">
+                    <small class="pp_help">How Kyrune draws with the model above, as its page recommends; saved per model. Empty: Kyrune's default (${KYRUNE_SAMPLING_DEFAULTS.steps} steps, CFG ${KYRUNE_SAMPLING_DEFAULTS.cfg}, scheduler ${KYRUNE_SAMPLING_DEFAULTS.scheduler}).</small>
+                    <div class="pp_sampling_fields">
+                        <label class="pp_lora_field"><small>Steps</small><input type="number" id="pp_steps" class="text_pole pp_sampling" data-field="steps" min="1" max="100" step="1" placeholder="${KYRUNE_SAMPLING_DEFAULTS.steps}"></label>
+                        <label class="pp_lora_field"><small>CFG</small><input type="number" id="pp_cfg" class="text_pole pp_sampling" data-field="cfg" min="0.5" max="30" step="0.1" placeholder="${KYRUNE_SAMPLING_DEFAULTS.cfg}"></label>
+                        <label class="pp_lora_field"><small>Sampler</small><input type="text" id="pp_sampler" class="text_pole pp_sampling" data-field="sampler" list="pp_sampler_list" placeholder="Kyrune's"></label>
+                        <label class="pp_lora_field"><small>Scheduler</small><input type="text" id="pp_scheduler" class="text_pole pp_sampling" data-field="scheduler" list="pp_scheduler_list" placeholder="${KYRUNE_SAMPLING_DEFAULTS.scheduler}"></label>
+                    </div>
+                    <datalist id="pp_sampler_list">${['euler', 'euler_ancestral', 'er_sde', 'res_multistep', 'dpmpp_2m', 'dpmpp_2m_sde', 'dpmpp_sde', 'uni_pc', 'ddim'].map(name => `<option value="${name}"></option>`).join('')}</datalist>
+                    <datalist id="pp_scheduler_list">${['simple', 'sgm_uniform', 'beta', 'normal', 'karras', 'exponential', 'linear_quadratic'].map(name => `<option value="${name}"></option>`).join('')}</datalist>
+                </div>
                 <label for="pp_style"><small>Model type: how prompts are written. Set it to match the model.</small></label>
                 <select id="pp_style" class="text_pole">${styleOptions}</select>
                 <label class="checkbox_label" for="pp_style_quality">
@@ -4646,7 +4663,26 @@ function renderSettings() {
         settings.model = String($(this).val() ?? '');
         save();
         renderLoraBlock();
+        fillSamplingFields();
     });
+    // Steps, CFG, sampler and scheduler for the model chosen above; a model with them all empty keeps no entry
+    const fillSamplingFields = () => {
+        const entry = settings.samplingByModel[settings.model || ''] ?? {};
+        $('.pp_sampling').each(function () {
+            $(this).val(String(entry[$(this).data('field')] ?? ''));
+        });
+    };
+    $('.pp_sampling').on('input', function () {
+        const id = settings.model || '';
+        const entry = { ...(settings.samplingByModel[id] ?? {}), [$(this).data('field')]: String($(this).val() ?? '').trim() };
+        if (Object.values(entry).every(value => value === '')) {
+            delete settings.samplingByModel[id];
+        } else {
+            settings.samplingByModel[id] = entry;
+        }
+        save();
+    });
+    fillSamplingFields();
     $('#pp_lora_add').on('click', () => {
         const lora = (kyruneLoras ?? []).find(item => item.id === String($('#pp_lora_pick').val() ?? ''));
         if (!lora || settings.loras.some(item => item.id === lora.id)) {

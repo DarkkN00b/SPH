@@ -180,6 +180,12 @@
     min-width: 0;
 }
 
+.phone-photos-settings .pp_sampling_fields {
+    display: grid;
+    grid-template-columns: 1fr 1fr 2fr 2fr;
+    gap: 0 0.5em;
+}
+
 .phone-photos-settings #pp_lora_block {
     margin-top: 0.5em;
 }

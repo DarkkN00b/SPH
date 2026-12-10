@@ -2827,6 +2827,41 @@ export const KYRUNE_ORIGIN = 'https://kyrune.red';
 /** How many LoRAs Kyrune takes in one picture, when its list hasn't said */
 export const KYRUNE_MAX_LORAS = 7;
 
+/** What Kyrune uses when a picture doesn't say (measured: the same seed gave the same picture with and without these) */
+export const KYRUNE_SAMPLING_DEFAULTS = Object.freeze({ steps: 20, cfg: 5, sampler: '', scheduler: 'simple' });
+
+/**
+ * @typedef {{ steps?: number | string, cfg?: number | string, sampler?: string, scheduler?: string }} SamplingChoice
+ *   How Kyrune draws with one model, as its page recommends; an empty field leaves Kyrune's default
+ */
+
+/**
+ * The sampling fields Kyrune's generation call takes (steps, cfg_scale, sampler, scheduler; undocumented but
+ * honoured), from what's saved for a model: only those filled in, steps 1 to 100, CFG 0.5 to 30, names as typed.
+ * @param {SamplingChoice | null | undefined} choice
+ * @returns {{ steps?: number, cfg_scale?: number, sampler?: string, scheduler?: string }}
+ */
+export function kyruneSampling(choice) {
+    const out = {};
+    const number = (value) => (String(value ?? '').trim() === '' ? NaN : Number(value));
+    const steps = number(choice?.steps);
+    if (Number.isFinite(steps) && steps > 0) {
+        out.steps = Math.min(100, Math.max(1, Math.round(steps)));
+    }
+    const cfg = number(choice?.cfg);
+    if (Number.isFinite(cfg) && cfg > 0) {
+        out.cfg_scale = Math.min(30, Math.max(0.5, Math.round(cfg * 10) / 10));
+    }
+    const name = (value) => String(value ?? '').trim().toLowerCase().replace(/[^a-z0-9_+.-]/g, '');
+    if (name(choice?.sampler)) {
+        out.sampler = name(choice?.sampler);
+    }
+    if (name(choice?.scheduler)) {
+        out.scheduler = name(choice?.scheduler);
+    }
+    return out;
+}
+
 /**
  * @typedef {{ id: string, name?: string, architecture?: string, category?: string, strength?: number, when?: string, add?: string }} LoraChoice
  *   A LoRA added in the settings: id: Kyrune's; architecture: the models it fits (anima, illustrious…);
