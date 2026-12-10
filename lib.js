@@ -1386,7 +1386,8 @@ export function getMarkGuards(prompt) {
     const guards = /\bhand ?prints?\b/i.test(text) ? [] : ['handprint'];
     // Cum as much as there'd be: anime models flood it, and pour a stream out of her that reads as squirting
     const cum = /\b(?:cum|cumdrip|facial|after vaginal)\b|(?<!female )\bejaculation\b/i.test(text);
-    if (cum && !/\b(?:excess(?:ive)? cum|bukkake|cum bath|cum pool)\b/i.test(text)) {
+    // (only cum inside her and running out: on her face or breasts, without it there was hardly any left to see)
+    if (/\b(?:cum in pussy|cum in ass|cumdrip|after vaginal|after anal)\b/i.test(text) && !/\b(?:excess(?:ive)? cum|bukkake|cum bath|cum pool)\b/i.test(text)) {
         guards.push('excessive cum');
     }
     // ...and splashed where it landed, not one rope from his tip to her lips
