@@ -180,7 +180,7 @@ An unknown sampler or scheduler name falls back to Kyrune's default without a wo
 
 A picture gets every added LoRA that fits its model's architecture and whose tags its prompt has, up to Kyrune's limit (7). When more are called for, the ones you added yourself stay first, then the built-in ones below in the order shown (those that changed pictures the most); the rest are left out with their trigger words. The LoRAs are saved with the picture, and the prompt as sent, trigger words included. If Kyrune says a LoRA doesn't fit the model, a message says so once. LoRAs you upload on kyrune.red (from Civitai, say) show up under **Yours**. A scene-specific LoRA works best with **Use when the prompt has** set to that scene's tags, so other pictures aren't touched.
 
-Some LoRAs have their use built in, found by their name on Kyrune. Once you've uploaded one to kyrune.red, it's put in the list by itself, ready to use; you can change its fields like any other. Take it out with **×** and it stays out. Each was tested on Kyrune:
+Some LoRAs have their use built in, found by their name on Kyrune. Once you've uploaded one to kyrune.red, it's put in the list by itself, ready to use; you can change its fields like any other. Take it out with **×** and it stays out. When an update changes a built-in strength, one still at the old one moves to the new (Sagging Breasts from 0.8 to 0.5); a strength you set yourself stays. Each was tested on Kyrune:
 
 | LoRA (Civitai, its Anima version) | Used when the prompt has | Adds | Strength |
 |---|---|---|---|

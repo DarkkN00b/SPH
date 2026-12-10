@@ -3225,7 +3225,7 @@ export const LORA_PRESETS = [
     // front of her or two pairs. At 0.5 they spread as well as at 0.8 and grew less
     { label: 'Sagging Breasts', match: /^sagging[\s_-]*breasts/i, architecture: 'anima',
         when: 'female pov, prone bone, lying on stomach, on stomach = 0; lying on back, on back, lying on side, on side, lying, missionary, mating press, breasts apart',
-        add: 'sagging breasts, breasts apart', strength: 0.5 },
+        add: 'sagging breasts, breasts apart', strength: 0.5, was: [0.8] },
     // A slider, perky (below 0) to sagging (civitai.com/models/2533936, its Anima version): breasts with weight,
     // wherever they show; its trigger is breasts. At 1 it hardly showed on MiaoMiao; 2 is the most. Without it,
     // leaning over him her breasts went round as balloons (one seed of two)
@@ -3328,6 +3328,27 @@ export function presetLoras(available, added, removed = []) {
         }
     }
     return found;
+}
+
+/**
+ * Built-in LoRAs whose strength is still a default the preset has since changed (Sagging Breasts was added at 0.8,
+ * then lowered to 0.5) get the new one; a strength someone set themselves stays.
+ * @param {any[]} added The LoRAs in the list
+ * @returns {{ loras: any[], updated: string[] }} updated: the names of those changed
+ */
+export function updatePresetLoras(added) {
+    const updated = [];
+    const loras = (Array.isArray(added) ? added : []).map((lora) => {
+        const label = findLoraPreset(lora?.name, lora?.architecture)?.label;
+        const preset = LORA_PRESETS.find(item => item.label === label);
+        const old = Number(lora?.strength);
+        if (!preset?.was?.includes(old) || old === preset.strength) {
+            return lora;
+        }
+        updated.push(lora.name);
+        return { ...lora, strength: preset.strength };
+    });
+    return { loras, updated };
 }
 
 /** Words that ask for a photo or 2.5D look, in a prompt, the style tags or a model's name ("RealSkin", "3D") */

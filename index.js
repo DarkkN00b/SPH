@@ -71,6 +71,7 @@ import {
     chooseLoras,
     findLoraPreset,
     presetLoras,
+    updatePresetLoras,
     relinkLoras,
     kyruneSampling,
     findSamplingPreset,
@@ -1687,8 +1688,14 @@ function addPresetLoras() {
         settings.loras = linked;
         console.debug(LOG_PREFIX, 'LoRAs linked to this key\'s', relinked);
     }
+    // A built-in LoRA still at a default since changed gets the new one
+    const { loras: current, updated } = updatePresetLoras(settings.loras);
+    if (updated.length) {
+        settings.loras = current;
+        console.debug(LOG_PREFIX, 'LoRAs moved to their built-in strength', updated);
+    }
     const found = presetLoras(kyruneLoras, settings.loras, settings.lorasRemoved);
-    if (!found.length && !relinked.length) {
+    if (!found.length && !relinked.length && !updated.length) {
         return;
     }
     settings.loras.push(...found);
