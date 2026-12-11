@@ -74,6 +74,7 @@ import {
     fixLegLock,
     settleFaces,
     addSkinContrast,
+    calmShyFace,
     fixHerRide,
     handsAtWork,
     withoutViewerFace,
@@ -1664,6 +1665,10 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         body = addSkinContrast(body);
         // A phone photo, not a manga panel: no motion or emphasis lines (an orgasm keeps its trembling); and a close
         // shot's soft background, as a phone camera gives it
+        // A shy or nervous face stays shy: wide eyes with a grin or a laugh made it look crazed
+        const shy = calmShyFace(body);
+        body = shy.prompt;
+        avoid.push(...shy.negative);
         const plain = withoutComicEffects(fixFlaccid(withoutCumRope(body)));
         // Big breasts with weight, not balloons, unless someone's shape says otherwise
         const weighed = addBreastWeight(plain.prompt);

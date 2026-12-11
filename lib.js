@@ -1781,6 +1781,25 @@ export function getMarkGuards(prompt) {
     return guards;
 }
 
+/** A shy or nervous face */
+const SHY_FACE = /^(?:nervous smile|shy smile|nervous|shy|embarrassed|flustered|bashful|nervous laughter)$/i;
+/** What turned a nervous face into a crazed one: wide eyes with a grin or a laugh */
+const CRAZED_WITH_SHY = /^(?:wide eyes|laughing|laugh|grin|wide grin|evil grin|:d|teeth|smile with teeth|open-mouth smile)$/i;
+
+/**
+ * A shy or nervous face without what made it look crazed: the writer gave wide eyes, nervous smile, laughing for a
+ * nervous first time, and the model drew a wide-eyed toothy grin on both seeds.
+ * @param {string} prompt
+ * @returns {{ prompt: string, negative: string[] }}
+ */
+export function calmShyFace(prompt) {
+    const tags = splitTags(prompt);
+    if (!tags.some(tag => SHY_FACE.test(tag))) {
+        return { prompt: String(prompt ?? ''), negative: [] };
+    }
+    return { prompt: dropTags(tags, tag => CRAZED_WITH_SHY.test(tag)).join(', '), negative: ['crazy smile', 'crazy eyes'] };
+}
+
 /** A breast shape the prompt gives (hanging breasts is one too: it has weight) */
 const BREAST_SHAPE = /^(?:sagging|perky|pointy|hanging) breasts$/i;
 
@@ -2934,11 +2953,12 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
             + 'and eye contact only for two in the picture looking at each other), and their body showing it too. The feeling they have, never a stock one: '
             + 'loving it is half-closed eyes, rolling eyes, open mouth, moaning, panting, heavy blush, tongue out, drooling, with an arched back, toes curling, gripping the sheets, '
             + 'legs wrapped around him or pulling him closer; playful is a smirk, wink, tongue out, grin or raised eyebrow; happy is a smile, laughing or :d; '
-            + 'shy or nervous is blush, embarrassed, nervous smile, looking away, biting lip, wide eyes, a hand over her mouth or face, hands held close, knees together; '
+            + 'shy or nervous is blush, embarrassed, a small shy smile, glancing away or shyly up, biting lip, a hand near her mouth or face, hands held close, knees together, '
+            + 'never wide eyes with a grin or a laugh, which looks crazed; '
             + 'bored or unimpressed is expressionless, bored, half-closed eyes, closed mouth, looking to the side, her chin on her hand or lying limp; '
             + 'annoyed or upset is annoyed, frown, pout, furrowed brow, glaring, puffed cheeks, crossed arms, and tears or looking down when hurt. '
             + 'A nervous first time isn\'t pleasure, a bored one isn\'t moaning and someone annoyed isn\'t smiling; a strong feeling is pushed further '
-            + '(pleasure to rolling eyes and an open mouth, a smile to a laugh). Their body is caught mid-movement, not standing stiffly '
+            + '(pleasure to rolling eyes and an open mouth, a happy smile to a laugh). Their body is caught mid-movement, not standing stiffly '
             + '(leaning in, leaning forward, arching back, head tilt, hand in hair, looking over shoulder, hip cocked, hair flip, reaching towards viewer, one knee up), '
             + 'and the camera with them: a slight angle where it fits (from slightly above or below, an arm or leg reaching towards the camera, foreshortening), '
             + 'movement in the body itself (hair blowing, hair flip, bouncing breasts), never centred, square to the camera and still. '
