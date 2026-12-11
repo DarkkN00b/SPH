@@ -75,6 +75,7 @@ import {
     settleFaces,
     addSkinContrast,
     calmShyFace,
+    bareForAct,
     fixHerRide,
     handsAtWork,
     withoutViewerFace,
@@ -1665,6 +1666,12 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         body = addSkinContrast(body);
         // A phone photo, not a manga panel: no motion or emphasis lines (an orgasm keeps its trembling); and a close
         // shot's soft background, as a phone camera gives it
+        // What the act needs bare is out of the way: panties aside, pajama bottoms down
+        body = bareForAct(body);
+        // Feet draw with extra toes (the footjob LoRA's page asks for a fix for extra digits)
+        if (/(?:^|,\s*)footjob(?:,|$)/i.test(body)) {
+            avoid.push('extra toes', 'bad feet');
+        }
         // A shy or nervous face stays shy: wide eyes with a grin or a laugh made it look crazed
         const shy = calmShyFace(body);
         body = shy.prompt;
@@ -2043,6 +2050,8 @@ async function requestPicture(marker, message, options = {}) {
                 architecture: getModelArchitecture(model), max: kyruneMaxLoras || KYRUNE_MAX_LORAS,
                 // One the key doesn't have (another account's) is left out, not sent
                 available: kyruneLoras && kyruneLorasKey === settings.kyruneKey.trim() ? kyruneLoras.map(lora => lora.id) : null,
+                // A phone set down takes the room in (Fixed View)
+                context: propped ? ['phone set down'] : [],
             }));
             if (loras.length) {
                 console.debug(LOG_PREFIX, 'LoRAs', loras);
