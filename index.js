@@ -37,6 +37,18 @@ import {
     formatTracker,
     addPlace,
     fillFromLooks,
+    findClothingNote,
+    describeInSentence,
+    fixTimeOfDay,
+    withoutInventedMarks,
+    withoutLooseClothes,
+    fixArmSupport,
+    fixBodysuit,
+    fixPovScene,
+    takeSentenceLine,
+    endWithSentence,
+    getPhotoHour,
+    dropTakenOff,
     fixCamera,
     fixLookTags,
     fixSelfiePhone,
@@ -57,7 +69,9 @@ import {
     getViewerGuards,
     addPovAngle,
     fixPovBody,
+    fixPovEyes,
     fixLegLock,
+    settleFaces,
     addSkinContrast,
     handsAtWork,
     withoutViewerFace,
@@ -72,6 +86,7 @@ import {
     findLoraPreset,
     presetLoras,
     updatePresetLoras,
+    dropRetiredLoras,
     relinkLoras,
     kyruneSampling,
     findSamplingPreset,
@@ -206,6 +221,8 @@ const DEFAULT_SETTINGS = Object.freeze({
     loras: Object.freeze([]),
     /** Ids of LoRAs with a built-in use (lib.js LORA_PRESETS) taken out of `loras`: they aren't put back */
     lorasRemoved: Object.freeze([]),
+    /** Whether the built-in LoRAs no longer added by themselves were taken out of `loras` once (lib.js dropRetiredLoras) */
+    retiredLorasOut: false,
     /** How Kyrune draws with each model (steps, cfg, sampler, scheduler), by model id ('' for Kyrune's default model); empty fields keep Kyrune's defaults */
     samplingByModel: Object.freeze({}),
     /**
@@ -836,20 +853,38 @@ async function writePrompt(marker, message, style, bases = [], place = '') {
         recent: scene.recent, sentWith: scene.sentWith, doing: String(marker.doing ?? ''), style, bases, place,
     });
     try {
+        /** @param {string} text */
+        const readReply = (text) => {
+            const why = takeIntentLine(text);
+            const held = takeCameraLine(why.text);
+            const where = takePlaceLine(held.text);
+            const rated = takeRatingLine(where.text);
+            const worn = takeOutfitLines(rated.text, bases.map(base => base.name));
+            const closing = takeSentenceLine(worn.text);
+            return { why, held, where, rated, worn, closing, prompt: parseWriterReply(closing.text, style) };
+        };
         let reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.prompt);
-        // A reply with none of the lines asked for and no prompt in it is the service's note (out of room thinking): once more
-        if (!hasWriterLines(reply) && !parseWriterReply(reply, style)) {
-            console.warn(LOG_PREFIX, 'The prompt model\'s reply had none of the lines asked for; asking again:', reply);
-            reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.prompt);
+        let parts = readReply(reply);
+        // No prompt in it: the service's note (out of room thinking), or a reply cut off after its first lines. Once more
+        if (!parts.prompt) {
+            console.warn(LOG_PREFIX, 'The prompt model\'s reply had no prompt in it; asking again:', reply);
+            const again = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.prompt);
+            const next = readReply(again);
+            if (next.prompt || !hasWriterLines(reply)) {
+                reply = again;
+                parts = next;
+            }
         }
-        const why = takeIntentLine(reply);
-        const held = takeCameraLine(why.text);
-        const where = takePlaceLine(held.text);
-        const rated = takeRatingLine(where.text);
-        const { text, outfits, others } = takeOutfitLines(rated.text, bases.map(base => base.name));
-        const prompt = parseWriterReply(text, style);
+        const { why, held, where, rated, closing } = parts;
+        const { outfits, others } = parts.worn;
+        let prompt = parts.prompt;
+        if (prompt && STYLE_PRESETS[style]?.format === 'hybrid') {
+            prompt = endWithSentence(prompt, closing.sentence, marker);
+        }
         if (!prompt) {
             console.warn(LOG_PREFIX, 'The prompt model wrote no usable prompt, using the description instead:', reply);
+            // Its other lines still count: the outfit, place and camera it did write go with the description
+            prompt = hasWriterLines(reply) ? describeInSentence(marker) : '';
         }
         /** @type {Record<string, string>} */
         const cleanOutfits = {};
@@ -952,13 +987,23 @@ function personaSubject(name) {
 }
 
 /**
+ * The tags a card carries for its side characters: people, or cast in cards made for an earlier version.
+ * @param {any} character
+ * @returns {unknown}
+ */
+function carriedPeople(character) {
+    const carried = character?.data?.extensions?.[MODULE];
+    return carried?.people ?? carried?.cast;
+}
+
+/**
  * A side character of a card: from their lorebook entry, with the tags the card carries for them.
  * @param {any} character The card
  * @param {{ name: string, text: string }} person
  * @returns {BaseSubject}
  */
 function castSubject(character, person) {
-    const cast = readCarriedCast(character.data?.extensions?.[MODULE]?.people);
+    const cast = readCarriedCast(carriedPeople(character));
     const looks = Object.entries(cast).find(([name]) => name.toLowerCase() === person.name.toLowerCase())?.[1];
     // {{char}} in a card's lorebook means that card's character
     const text = person.text ? clip(getContext().substituteParams(person.text.replace(/\{\{char\}\}|<char>/gi, character.name)), LIMITS.lore).trim() : '';
@@ -993,7 +1038,7 @@ async function findSubject(key, entry) {
             return null;
         }
         const name = String(entry.name ?? key.slice(key.lastIndexOf(':') + 1));
-        const cast = Object.keys(readCarriedCast(owner.data?.extensions?.[MODULE]?.people));
+        const cast = Object.keys(readCarriedCast(carriedPeople(owner)));
         const [person] = findNamedPeople(await getLoreEntries(owner), { description: name, cast, max: 1 });
         return castSubject(owner, person ?? { name, text: '' });
     }
@@ -1125,7 +1170,7 @@ function describeKnownLooks() {
     for (const character of cards) {
         const style = getCardStyle(character.avatar);
         add(character.name, character.avatar, character.data?.extensions?.[MODULE]?.base, style);
-        const carried = readCarriedCast(character.data?.extensions?.[MODULE]?.people);
+        const carried = readCarriedCast(carriedPeople(character));
         const cast = new Map(Object.keys(carried).map(name => [name.toLowerCase(), name]));
         for (const [key, entry] of Object.entries(settings.basePrompts)) {
             if (subjectKind(key) === 'cast' && entry?.owner === character.avatar && entry.name) {
@@ -1165,7 +1210,7 @@ function writeBasePrompt(subject, style) {
             if (!subject.text.trim()) {
                 return '';
             }
-            const request = buildBasePromptRequest({ name: subject.name, text: subject.text, style });
+            const request = buildBasePromptRequest({ name: subject.name, text: subject.text, style, fill: subject.kind === 'cast' });
             const reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.base);
             written = parseBasePromptReply(reply, style);
             if (written === null) {
@@ -1272,7 +1317,7 @@ async function getPictureBases(marker, message, style, onStage) {
     if (sender?.avatar) {
         const cards = [sender, ...getChatCharacters()].map(character => character.name);
         const added = Object.entries(settings.basePrompts).filter(([key]) => !subjectKind(key)).map(([, entry]) => String(entry?.name ?? ''));
-        const castNames = Object.keys(readCarriedCast(sender.data?.extensions?.[MODULE]?.people));
+        const castNames = Object.keys(readCarriedCast(carriedPeople(sender)));
         const found = findNamedPeople(await getLoreEntries(sender), { description: marker.description, cast: castNames, exclude: [...cards, ...added, context.name1].filter(Boolean) });
         cast = found.filter(person => !namedOnlyAsOwner(marker.description, getNameVariants(person.name))).map(person => castSubject(sender, person));
     }
@@ -1480,12 +1525,27 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         camera = body ? reply.camera ?? '' : '';
         place = body && tagModel ? reply.place ?? '' : '';
         writerFraming = body ? reply.framing ?? {} : {};
-        // Without a new outfit line, what they wore last carries over; so it does for someone not in it, or only their hand
+        // Without a new outfit line, what they wore last carries over; so it does for someone not in it, or only their hand.
+        // What the scene notes say came off is off, whatever the line kept
+        const moment = getPhotoMoment(marker.kind === 'pov' ? null : marker, message, chat.indexOf(message));
+        const notes = moment.when === 'after' ? [] : moment.tracker?.values ?? [];
+        // A photo sent at 21:34 shows the night outside
+        if (place && marker.kind !== 'screenshot') {
+            place = fixTimeOfDay(withoutLooseClothes(place), getPhotoHour(moment.before, notes), marker.description);
+            body = /(?:^|, )night(?:,|$)/i.test(place) ? fixTimeOfDay(body, 0, marker.description) : body;
+        }
+        const said = [marker.description, moment.when === 'before' ? moment.before : ''].join('. ');
         for (const base of bases) {
-            wearing[base.avatar] = body ? (reply.outfits[base.name] || base.outfit) : '';
+            const outfit = reply.outfits[base.name] || base.outfit;
+            const worn = tagModel && outfit ? dropTakenOff(outfit, findClothingNote(notes, getNameVariants(base.name)), said) : outfit;
+            wearing[base.avatar] = body ? (tagModel ? fixBodysuit(worn, `${said}. ${base.outfit ?? ''}`) : worn) : '';
             if (body && typeof reply.framing?.[base.name] === 'string') {
                 framing[base.avatar] = reply.framing[base.name];
             }
+        }
+        if (body && tagModel) {
+            body = fixArmSupport(fixBodysuit(body, [said, ...Object.values(wearing)].join('. ')), said);
+            body = withoutInventedMarks(body, `${said} ${marker.kind === 'pov' ? message?.mes ?? '' : moment.before} ${JSON.stringify(notes.map(entry => entry.value))}`);
         }
     }
     // Who holds the camera: the phone is in no one's hand in an arm's-length selfie; through someone's own eyes,
@@ -1524,6 +1584,19 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         own: cameraMode === 'pov' && !!holder && holder.avatar === character?.avatar,
     };
     const written = !!body;
+    // A face that shows anyway brings its hair: everyone's when the phone is set down, or a smirk on someone alone
+    const inIt = bases.filter(base => framing[base.avatar] !== 'out' && framing[base.avatar] !== 'hand');
+    let alone = false;
+    if (written && tagModel && cameraMode !== 'pov' && marker.kind !== 'pov') {
+        const faces = settleFaces(body, { propped: cameraMode === 'propped', people: inIt.length });
+        body = faces.prompt;
+        alone = faces.alone;
+        if (faces.shown) {
+            for (const base of inIt) {
+                framing[base.avatar] = '';
+            }
+        }
+    }
     // Saved with the picture: the new outfits, or the last ones unchanged when the writer had nothing to say
     /** @type {Record<string, string>} */
     const outfits = {};
@@ -1552,7 +1625,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         body = withoutCameraTalk(fixLookTags(body));
         // An arm's-length selfie is taken with the phone, so none shows in it and it's no one's eyes; someone
         // else's photo of them isn't a selfie, or the phone ends up in their hand
-        const fixed = fixCamera(body, cameraMode, holderLooks);
+        const fixed = fixCamera(body, cameraMode, { ...holderLooks, alone });
         body = fixed.prompt;
         avoid.push(...fixed.negative);
         // Through a man's own eyes (yours, or the one holding the camera), with no other man in view: no beard tags
@@ -1560,10 +1633,13 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         const others = bases.filter(base => base !== holder && framing[base.avatar] !== 'out').map(base => guessGender(base.prompt));
         const viewer = marker.kind === 'pov' ? guessGender('', personaSubject()?.text ?? '') : cameraMode === 'pov' && holder ? guessGender(holder.prompt) : '';
         if (marker.kind === 'pov') {
+            body = fixPovEyes(body, { onlyOne: others.length === 1 });
             avoid.push(...getViewerGuards(viewer, others));
         }
         if (viewer === 'male' && !others.includes('male')) {
-            body = withoutViewerFace(body);
+            const seen = fixPovScene(withoutViewerFace(body), { doing: String(marker.doing ?? ''), description: marker.description });
+            body = seen.prompt;
+            avoid.push(...seen.negative);
         }
         // A first-person view: its own hands only when they do something, her arms reaching to the viewer rather
         // than around a neck that isn't in it, and its angle (from above at someone kneeling or lying), or it turns
@@ -1694,8 +1770,18 @@ function addPresetLoras() {
         settings.loras = current;
         console.debug(LOG_PREFIX, 'LoRAs moved to their built-in strength', updated);
     }
+    // Those no longer added by themselves go, once: one put back by hand afterwards stays
+    const first = !settings.retiredLorasOut;
+    if (first) {
+        const { loras: kept, dropped } = dropRetiredLoras(settings.loras);
+        settings.loras = kept;
+        settings.retiredLorasOut = true;
+        if (dropped.length) {
+            console.debug(LOG_PREFIX, 'LoRAs no longer used, taken out', dropped);
+        }
+    }
     const found = presetLoras(kyruneLoras, settings.loras, settings.lorasRemoved);
-    if (!found.length && !relinked.length && !updated.length) {
+    if (!found.length && !relinked.length && !updated.length && !first) {
         return;
     }
     settings.loras.push(...found);
