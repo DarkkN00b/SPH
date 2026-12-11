@@ -8,7 +8,18 @@ export const KINDS = ['photo', 'selfie', 'screenshot', 'frame'];
  * In rendered HTML the description may contain tags such as <q> or <em>, which [^\]] still allows.
  * Use only through matchAll/replace, which handle the global flag's lastIndex.
  */
-const MARKER = /\[\s*(?:📷|📸|🎬|🎥|📹)️?\s*(photo|selfie|screenshot|frame)\s*:\s*([^\]]+?)\s*\]/giu;
+const STRICT_MARKER = String.raw`\[\s*(?:📷|📸|🎬|🎥|📹)️?\s*(photo|selfie|screenshot|frame)\s*:\s*([^\]]+?)\s*\]`;
+/**
+ * A frame written like a text's time stamp, its description after it to the end of the line, as chat models
+ * mix the two: **[🎬 Frame 11:55]** Filmed from the doorway… (groups 3 and 4). In rendered HTML the line ends at
+ * a <br> or the paragraph's end, and inline tags (<em>) may sit in the description.
+ */
+const LOOSE_FRAME = String.raw`\*{0,2}\[\s*(?:🎬|🎥|📹)️?\s*(frame)(?:\s+\d{1,2}[:.]\d{2})?\s*\]\*{0,2}\s*([^\n\[]+?)\s*(?=\n|$)`;
+const LOOSE_FRAME_HTML = String.raw`(?:<(?:strong|b)>)?\[\s*(?:🎬|🎥|📹)️?\s*(frame)(?:\s+\d{1,2}[:.]\d{2})?\s*\](?:<\/(?:strong|b)>)?\s*((?:[^\n\[<]|<(?!\/?(?:br|p|div)\b)[^>]*>)+?)\s*(?=<\/?(?:br|p|div)\b|\n|$)`;
+const MARKER = new RegExp(`${STRICT_MARKER}|${LOOSE_FRAME}`, 'giu');
+const MARKER_HTML = new RegExp(`${STRICT_MARKER}|${LOOSE_FRAME_HTML}`, 'giu');
+/** A marker match's kind and description, whichever form it took */
+const markerParts = (/** @type {RegExpMatchArray | string[]} */ match) => ({ kind: String(match[1] ?? match[3]).toLowerCase(), text: String(match[2] ?? match[4] ?? '') });
 
 const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: ' ' };
 
@@ -72,8 +83,8 @@ export function makeKey(kind, description) {
  */
 export function parseMarkers(text) {
     return [...String(text ?? '').matchAll(MARKER)].map((match, index) => {
-        const kind = match[1].toLowerCase();
-        const description = match[2].trim();
+        const { kind, text: found } = markerParts(match);
+        const description = found.trim();
         return { index, kind, description, key: makeKey(kind, description) };
     });
 }
@@ -92,7 +103,8 @@ const TIME_STAMP = /\*{0,2}\[[^\]\n]{0,40}\d{1,2}:\d{2}[^\]\n]{0,10}\]\*{0,2}/g;
 export function splitAtMarker(text, markerKey) {
     const source = String(text ?? '');
     for (const match of source.matchAll(MARKER)) {
-        if (makeKey(match[1].toLowerCase(), match[2].trim()) !== markerKey) {
+        const parts = markerParts(match);
+        if (makeKey(parts.kind, parts.text.trim()) !== markerKey) {
             continue;
         }
         const end = match.index + match[0].length;
@@ -135,8 +147,9 @@ export function textSentWith(after, max) {
  */
 export function replaceMarkersInHtml(html, render) {
     let index = 0;
-    return String(html).replace(MARKER, (original, kindText, descriptionHtml) => {
-        const kind = kindText.toLowerCase();
+    return String(html).replace(MARKER_HTML, (original, kindText, descriptionHtml, looseKind, looseHtml) => {
+        const kind = String(kindText ?? looseKind).toLowerCase();
+        descriptionHtml = descriptionHtml ?? looseHtml;
         const description = decodeEntities(descriptionHtml.replace(/<[^>]*>/g, '')).trim();
         return render({ index: index++, kind, description, key: makeKey(kind, description) }, original);
     });
@@ -3485,7 +3498,7 @@ export function buildNudge(frequency, { characterName, userName, recentPhoto }) 
             : `${characterName} hasn't sent ${userName} a photo in a while. If ${characterName} is texting and something is worth showing (an outfit, a place, a moment), ${characterName} can send one.`;
     return `[Photos: ${when} A photo ${characterName} sends is written as [📷 Selfie: description] when ${characterName} takes it of themself (in a mirror too), `
         + 'or [📷 Photo: description] otherwise, right where it\'s sent, describing only what can be seen: clothes, place, pose, expression, framing. '
-        + `A still from a video ${characterName} recorded with the camera set down (a tripod, an action camera, the phone propped up) is [🎬 Frame: description], showing the whole scene. `
+        + `A still from a video ${characterName} recorded with the camera set down (a tripod, an action camera, the phone propped up) is [🎬 Frame: description] (the word Frame, a colon, the description, all inside the brackets, never a time), showing the whole scene. `
         + 'Never only tell of sending a photo: write its marker.]';
 }
 
