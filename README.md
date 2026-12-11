@@ -94,6 +94,8 @@ A side character's entry often leaves out their hair or build, so every picture 
 
 `base` is for the card's character; `people` for side characters, by name (a string of tags, or `{ "tags", "undressed" }`; plain `Name: tags` lines work too). The tags go to every tag model type; for a natural-language model type, add `"natural": "one or two sentences"`, or the prompt model writes one. Looks that only show undressed are moved to Undressed, and hair words tag models don't know are fixed, as with a written base prompt. **Write again** goes back to the card's tags.
 
+A card can also name its own LoRAs, such as one that draws its character: `"loras": [{ "name": "Tsubame 2", "strength": 0.8, "when": "terasumc tsubame" }]` (or `"id"` instead of `"name"`). Each is found among your Kyrune key's LoRAs by name or id and left out when the key doesn't have it; **Use when** and **Add** work as in the LoRA list, so a tag only her picture tags carry (here the LoRA's trigger, first in her `base`) keeps it to pictures with her in them. It's used in that card's chats, as well as your own list.
+
 ## The Looks sheet: everyone's looks, per chat
 
 A base prompt is written from the card, so it only knows what the card says: a card that gives no chest size makes the model guess one in every picture, and someone made up in the roleplay (her date, a coworker, a neighbour) has no base prompt at all. The **Looks** sheet keeps how everyone in a chat looks, as tags. It's a helper: pictures take from it only what a base prompt leaves out, and someone with no base prompt takes their whole look from it. A base prompt is never overridden: it's how they look.

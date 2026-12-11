@@ -3891,6 +3891,32 @@ export function loraStrength(value) {
 }
 
 /**
+ * A card's own LoRAs, such as the one that draws its character: data.extensions.phone_photos.loras, each
+ * { name or id, strength, when, add } with "when" and "add" as in the LoRA list (a tag only its character's picture
+ * tags carry, such as a LoRA's trigger, keeps it to pictures with her in them). Each is looked up in the key's
+ * LoRAs by id or name; one the key doesn't have is left out.
+ * @param {any} card
+ * @param {{ id: string, name?: string, architecture?: string }[]} [known] the key's LoRAs
+ * @returns {LoraChoice[]}
+ */
+export function cardLoras(card, known = []) {
+    const own = card?.data?.extensions?.phone_photos?.loras;
+    if (!Array.isArray(own)) {
+        return [];
+    }
+    const name = (/** @type {any} */ value) => String(value ?? '').trim().toLowerCase();
+    return own.flatMap((item) => {
+        const found = (Array.isArray(known) ? known : []).find(lora => (item?.id && lora.id === item.id) || (item?.name && name(lora.name) === name(item.name)));
+        if (!found) {
+            return [];
+        }
+        const strength = Number(item?.strength);
+        return [{ id: found.id, name: found.name ?? String(item?.name ?? found.id), architecture: found.architecture ?? '',
+            when: String(item?.when ?? ''), add: String(item?.add ?? ''), strength: Number.isFinite(strength) && strength > 0 ? strength : 0.8 }];
+    });
+}
+
+/**
  * The LoRAs a picture gets: each added one that fits the model and whose tags the prompt has (every picture,
  * when it has none), in the order added; past `max`, your own and the presets that matter most stay (loraRank).
  * And the prompt with their trigger words, before the closing sentence. A standing-sex LoRA comes in only when

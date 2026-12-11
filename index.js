@@ -78,6 +78,7 @@ import {
     bareForAct,
     fixReverseCowgirl,
     fixOverEdgeView,
+    cardLoras,
     fixHerRide,
     handsAtWork,
     withoutViewerFace,
@@ -2065,8 +2066,10 @@ async function requestPicture(marker, message, options = {}) {
         const sd = context.extensionSettings.sd;
         const { width, height } = size ?? { width: Number(sd?.width) || settings.size.short, height: Number(sd?.height) || settings.size.long };
         // The LoRAs for this model and what the prompt shows, with their trigger words
-        if (settings.loras.length) {
-            ({ prompt: sent, loras } = chooseLoras(prompt, settings.loras, {
+        // The card's own LoRAs too, such as the one that draws its character
+        const own = cardLoras(character, kyruneLorasKey === settings.kyruneKey.trim() ? kyruneLoras ?? [] : []);
+        if (settings.loras.length || own.length) {
+            ({ prompt: sent, loras } = chooseLoras(prompt, [...settings.loras.filter(lora => !own.some(item => item.id === lora.id)), ...own], {
                 architecture: getModelArchitecture(model), max: kyruneMaxLoras || KYRUNE_MAX_LORAS,
                 // One the key doesn't have (another account's) is left out, not sent
                 available: kyruneLoras && kyruneLorasKey === settings.kyruneKey.trim() ? kyruneLoras.map(lora => lora.id) : null,
