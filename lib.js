@@ -3975,10 +3975,12 @@ export const LORA_PRESETS = [
         wasWhen: ['hanging breasts, all fours, doggystyle, bent over, top-down bottom-up'] },
     // Situational, each only for its own moment; tested on two seeds with and without (2026-12-11, MiaoMiao Harem 1.6).
     // A phone set down takes the room in (civitai.com/models/2923342, V3, made for MiaoMiao 1.6): from where it stands, at
-    // furniture height, the act whole; in a side view of prone bone he lay on her instead of hovering above her. "phone set
-    // down" isn't a prompt tag: it's what the extension knows of a propped camera
+    // furniture height, the act whole; in a side view of prone bone he lay on her instead of hovering above her. On ten
+    // set-down scenes 0.5 kept the act big and readable with the room; 0.8 pulled back and centred, but only it gave a
+    // phone lying flat on the floor its low angle. "phone set down" and "phone on floor" aren't prompt tags: they're what
+    // the extension knows of the camera
     { label: 'Fixed View', match: /fixed[\s_-]*(?:perspective|view)|\bfpv\b/i, architecture: 'anima',
-        when: 'phone set down', add: 'fixed perspective view; from side = side perspective view', strength: 0.8 },
+        when: 'phone on floor = 0.8; phone set down', add: 'fixed perspective view; from side = side perspective view', strength: 0.5 },
     // Pulling out right after he came inside her (civitai.com/models/467896, AnimaV5): a string of cum from her to his tip;
     // without it cum only dripped out of her (2 seeds of 2). Its triggers as its page gives them: ctrail_a, pulling out
     // penis, cum string for all, then vtp_a from her pussy, atp_a from her ass, mtp_a from her mouth; 0.8 to 1

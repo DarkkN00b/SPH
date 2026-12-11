@@ -173,6 +173,9 @@ const DEFAULT_SETTINGS = Object.freeze({
     showCaptions: true,
     /** Pick portrait or landscape per picture; off uses Image Generation's width and height */
     autoOrientation: true,
+    /** Kyrune makes the picture again at twice the size for sharper detail (2 credits): 'off', 'propped' (a phone set
+     * down, where people are small in a whole-room shot) or 'all' */
+    upscale: 'propped',
     /** Sides of the picture in pixels; portrait is short × long, landscape long × short */
     size: Object.freeze({ long: 1216, short: 832 }),
     /** Where pictures are made: 'kyrune', or 'imagegen' for Image Generation's current source */
@@ -1932,14 +1935,19 @@ async function saveToGallery(image, format, characterName) {
     return (await response.json()).path;
 }
 
+/** A phone lying flat (on the floor, the bed), not standing up: Fixed View takes it from low down */
+const PHONE_LYING = /\b(?:lying|laid|lies|flat|face up)\b[^.]{0,40}\b(?:floor|ground|bed|mattress|carpet|rug)\b/i;
+
 /**
  * Makes one picture with Kyrune and saves it to the gallery.
  */
-async function makeWithKyrune({ prompt, negative, model, width, height, loras = [], characterName, onStage }) {
+async function makeWithKyrune({ prompt, negative, model, width, height, loras = [], characterName, onStage, upscale = false }) {
     const settings = getSettings();
     // The model's own settings: what's typed for it over its built-in preset (by its name, as ids are each owner's own)
     await loadKyruneModels().catch(() => null);
-    const sampling = kyruneSampling(getModelSampling(model));
+    // Upscaled, Kyrune draws it again at twice the size from the same picture: drawn bigger, the model made another
+    // and worse one
+    const sampling = { ...kyruneSampling(getModelSampling(model)), ...(upscale ? { upscale: true } : {}) };
     onStage('Sending to Kyrune…');
     const result = await generateKyruneImage({
         key: settings.kyruneKey.trim(),
@@ -2050,14 +2058,15 @@ async function requestPicture(marker, message, options = {}) {
                 architecture: getModelArchitecture(model), max: kyruneMaxLoras || KYRUNE_MAX_LORAS,
                 // One the key doesn't have (another account's) is left out, not sent
                 available: kyruneLoras && kyruneLorasKey === settings.kyruneKey.trim() ? kyruneLoras.map(lora => lora.id) : null,
-                // A phone set down takes the room in (Fixed View)
-                context: propped ? ['phone set down'] : [],
+                // A phone set down takes the room in (Fixed View); lying flat on the floor or the bed, from low down
+                context: propped ? ['phone set down', ...(PHONE_LYING.test(String(marker.description ?? '')) ? ['phone on floor'] : [])] : [],
             }));
             if (loras.length) {
                 console.debug(LOG_PREFIX, 'LoRAs', loras);
             }
         }
-        url = await makeWithKyrune({ prompt: sent, negative, model, width, height, loras, characterName, onStage });
+        url = await makeWithKyrune({ prompt: sent, negative, model, width, height, loras, characterName, onStage,
+            upscale: settings.upscale === 'all' || (settings.upscale === 'propped' && !!propped) });
     } else {
         onStage('Drawing the picture…');
         url = await makeWithImageGeneration({ command, prompt, negative, model, size });
@@ -4805,6 +4814,12 @@ function renderSettings() {
                 <h4>Layout</h4>
                 <label for="pp_max"><small>Most pictures made automatically per message</small></label>
                 <input type="number" id="pp_max" class="text_pole" min="0" max="20" step="1" value="${Number(settings.maxPerMessage)}">
+                <label for="pp_upscale"><small>Upscale with Kyrune (twice the size, sharper detail, 2 credits a picture)</small></label>
+                <select id="pp_upscale" class="text_pole">
+                    <option value="off" ${settings.upscale === 'off' ? 'selected' : ''}>Off</option>
+                    <option value="propped" ${settings.upscale === 'propped' ? 'selected' : ''}>Photos from a phone set down (people small in the room)</option>
+                    <option value="all" ${settings.upscale === 'all' ? 'selected' : ''}>Every picture</option>
+                </select>
                 <label class="checkbox_label" for="pp_auto_orientation">
                     <input type="checkbox" id="pp_auto_orientation" ${settings.autoOrientation ? 'checked' : ''}>
                     <span>Pick portrait or landscape for each picture</span>
@@ -5083,6 +5098,10 @@ function renderSettings() {
     updateTrackerBlock();
     renderSheetFields();
 
+    $('#pp_upscale').on('change', function () {
+        settings.upscale = ['off', 'propped', 'all'].includes(String($(this).val())) ? String($(this).val()) : 'propped';
+        save();
+    });
     $('#pp_auto_orientation').on('input', function () {
         settings.autoOrientation = !!$(this).prop('checked');
         $('.phone-photos-settings .pp_size').toggle(settings.autoOrientation);
