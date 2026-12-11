@@ -4015,10 +4015,11 @@ export const LORA_PRESETS = [
     // A slider, perky (below 0) to sagging (civitai.com/models/2533936, its Anima version): breasts with weight,
     // wherever they show; its trigger is breasts. At 1 it hardly showed on MiaoMiao; 2 is the most. Without it,
     // leaning over him her breasts went round as balloons (one seed of two). It draws small ones large, so with
-    // them it stays out, as Sagging Breasts does. Only bare breasts get it (the user's choice, 2026-12-11): dressed, the
+    // them it stays out, as Sagging Breasts does. At 1 instead of 2 nothing came back round on three scenes (on her back,
+    // riding, on all fours) and medium breasts stayed nearer medium; the user chose 1 (2026-12-11). Only bare breasts get it (the user's choice, 2026-12-11): dressed, the
     // sagging breasts tag gives large ones their weight. Face down it made them hang instead of squashing against the bed
     { label: 'Breast Gravity', match: /breasts?[\s_-]*gravity|gravity[\s_-]*slider|perky[\s_-]*sagging/i, architecture: 'anima',
-        when: 'flat chest, small breasts, prone bone, lying on stomach, on stomach = 0; nipples, areolae, topless, bare breasts, breasts out, exposed breasts, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude', add: 'breasts', strength: 2,
+        when: 'flat chest, small breasts, prone bone, lying on stomach, on stomach = 0; nipples, areolae, topless, bare breasts, breasts out, exposed breasts, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude', add: 'breasts', strength: 1, was: [2],
         wasWhen: ['breasts, nipples, cleavage, topless, nude, completely nude, large breasts, huge breasts, gigantic breasts',
             'flat chest, small breasts = 0; nipples, areolae, topless, bare breasts, breasts out, exposed breasts, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude',
             'flat chest, small breasts = 0; breasts, nipples, cleavage, topless, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude, large breasts, huge breasts, gigantic breasts'] },
