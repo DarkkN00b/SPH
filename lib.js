@@ -3796,7 +3796,7 @@ const SQUISHY_PARTS = [
 export const LORA_PRESETS = [
     // Her own view down her body (civitai.com/models/427349, its Anima version): its trigger is the whole phrase,
     // at the strength of the author's examples. Without it, her view of riding him had a second woman on him
-    { label: 'Female POV', match: /^female[\s_-]*pov\b/i, architecture: 'anima', when: 'female pov', add: 'female pov looking down her breasts', strength: 0.7 },
+    { label: 'Female POV', match: /^fem(?:ale)?[\s_-]*pov/i, architecture: 'anima', when: 'female pov', add: 'female pov looking down her breasts', strength: 0.7 },
     // Fingers sinking into what they grab (civitai.com/models/894348, vAnima): each part has its own triggers. At 0.8
     // the hair drifted greenish; 0.6 squeezed as well
     { label: 'Squishy', match: /squish/i, architecture: 'anima',
