@@ -2576,6 +2576,36 @@ export function fixReverseCowgirl(prompt) {
     return [...kept, ...(start < 0 ? [] : all.slice(start))].join(', ');
 }
 
+/** Her head over the edge of the bed, in the writer's tags */
+const OVER_EDGE = /^(?:upside-down|upside down|upside-down head|head off edge of bed|head over edge of bed|head off bed|hanging head)$/i;
+/** What makes a first-person view from above, gone in the side view */
+const VIEW_FROM_ABOVE = /^(?:(?:male )?pov(?: hands| crotch)?|first-person view|from above|looking at viewer|looking up at viewer)$/i;
+
+/**
+ * Her head over the edge of the bed for his cock, through his own eyes: no model draws her upside-down face from
+ * above (his cock went into her forehead or between her eyes, her mouth empty: 0 of 18 on MiaoMiao and three other
+ * Anima checkpoints, the Over the Edge LoRA's own recipe included). From the side it works with that LoRA (2 of 2),
+ * so the picture is drawn from the side, landscape, his face out of it.
+ * @param {string} prompt
+ * @returns {{ prompt: string, side: boolean }}
+ */
+export function fixOverEdgeView(prompt) {
+    const text = String(prompt ?? '');
+    const all = splitTags(text);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const his = tags.some(tag => /^(?:male )?pov$/i.test(tag)) && !tags.some(tag => /^female pov$/i.test(tag));
+    if (!his || !tags.some(tag => OVER_EDGE.test(tag)) || !tags.some(tag => /^(?:fellatio|irrumatio|deepthroat)$/i.test(tag))) {
+        return { prompt: text, side: false };
+    }
+    const kept = tags.filter(tag => !VIEW_FROM_ABOVE.test(tag));
+    kept.push(...['from side', 'faceless male'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    const sentence = (start < 0 ? [] : all.slice(start)).join(', ')
+        .replace(/\b(?:seen )?(?:from above )?through (?:his|the man's|your) (?:own )?eyes(?: from above)?\b/i, 'Seen from the side')
+        .replace(/\bseen from above\b/i, 'Seen from the side');
+    return { prompt: [...kept, ...(sentence ? [sentence] : [])].join(', '), side: true };
+}
+
 /** Her legs around his waist in the writer's words: Danbooru's leg lock */
 const LEGS_AROUND = /^(?:her )?legs? (?:wrapped |locked )?around (?:his |the man's |another's |partner's )?(?:waist|hips|back)$/i;
 /** What holds him up off her: with it he kneeled upright and her legs went up in the air */

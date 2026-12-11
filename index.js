@@ -77,6 +77,7 @@ import {
     calmShyFace,
     bareForAct,
     fixReverseCowgirl,
+    fixOverEdgeView,
     fixHerRide,
     handsAtWork,
     withoutViewerFace,
@@ -1598,6 +1599,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     // A face that shows anyway brings its hair: everyone's when the phone is set down, or a smirk on someone alone
     const inIt = bases.filter(base => framing[base.avatar] !== 'out' && framing[base.avatar] !== 'hand');
     let alone = false;
+    let sideView = false;
     if (written && tagModel && cameraMode !== 'pov' && marker.kind !== 'pov') {
         const faces = settleFaces(body, { propped: cameraMode === 'propped', people: inIt.length });
         body = faces.prompt;
@@ -1665,6 +1667,11 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         }
         // Reverse cowgirl seen from in front of her: his tags and straddling turn her round
         body = fixReverseCowgirl(body);
+        // Her head over the edge of the bed for his cock, through his own eyes: no model draws that face from above, so
+        // it's drawn from the side, landscape, where the Over the Edge LoRA works
+        const overEdge = fixOverEdgeView(body);
+        body = overEdge.prompt;
+        sideView = overEdge.side;
         // Her legs around his waist as she lies on her back: he lies on her, or they go up in the air
         body = fixLegLock(body);
         // A tan man next to a pale woman: interracial, and the sentence says whose skin is darker, or his tan fades
@@ -1698,7 +1705,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         body = [...bases.map(base => base.prompt), body].join(' ');
     }
     // A phone set down somewhere takes the room in: the picture lies on its side
-    return { ...finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating), outfits, avoid, intent, place), ...(cameraMode === 'propped' ? { propped: true } : {}) };
+    return { ...finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating), outfits, avoid, intent, place), ...(cameraMode === 'propped' ? { propped: true } : {}), ...(sideView ? { sideView: true } : {}) };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -2036,8 +2043,8 @@ async function requestPicture(marker, message, options = {}) {
     const character = findCharacter(message)?.character;
     // A POV on one of your messages goes to the character's gallery too
     const characterName = message.is_user ? character?.name || context.name2 : message.name || context.name2;
-    const { prompt, negative: written, style, outfits, intent, place, propped } = await preparePicture(marker, message, { ...options, onStage });
-    const orientation = settings.autoOrientation ? (propped ? 'landscape' : chooseOrientation(marker)) : '';
+    const { prompt, negative: written, style, outfits, intent, place, propped, sideView } = await preparePicture(marker, message, { ...options, onStage });
+    const orientation = settings.autoOrientation ? (propped || sideView ? 'landscape' : chooseOrientation(marker)) : '';
     const size = orientation ? getDimensions(orientation, settings.size) : null;
     const model = await pickModel(character);
     if (useKyrune) {
