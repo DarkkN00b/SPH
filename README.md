@@ -200,7 +200,7 @@ Some LoRAs have their use built in, found by their name on Kyrune. Once you've u
 | [Female POV](https://civitai.com/models/427349) (a name starting "Female POV" or "FemPOV") | `female pov` (her own view) | `female pov looking down her breasts` | 0.7 |
 | [Squishy breast, ass, and thighs](https://civitai.com/models/894348) (a name with "squish") | a grab of her breast, ass or thigh (`grabbing another's breast`, `hands on another's ass`, `hand on another's thigh`…) | that part's triggers only (`fingers_sinking_in_breast`…) | 0.6 (at 0.8 the hair drifted greenish) |
 | [Sagging Breasts](https://civitai.com/models/139131) (a name starting "Sagging Breasts") | lying on her back or side (`lying on back`, `missionary`, `mating press`…), never in her own view or face down, nor with a small or flat chest | `sagging breasts, breasts apart` | 0.5 |
-| [Breasts gravity slider](https://civitai.com/models/2533936) (named Breast Gravity) | bare or large breasts (`breasts`, `nipples`, `1girl` + `nude`, `large breasts`…), never small or flat ones | `breasts` | 2 (1 hardly showed) |
+| [Breasts gravity slider](https://civitai.com/models/2533936) (named Breast Gravity) | bare breasts (`nipples`, `topless`, `bare breasts`, `1girl` + `nude`…), never small or flat ones; dressed, large breasts get only the `sagging breasts` tag | `breasts` | 2 (1 hardly showed) |
 | [Hanging Breasts](https://civitai.com/models/2558725) | `hanging breasts`, `all fours`, `doggystyle`, `bent over` | `hanging breasts` | 0.8 |
 | [Foreshortening](https://civitai.com/models/2837463) | something held out or reaching towards the camera (`reaching towards viewer`, `outstretched arm`…) and arm's-length selfies; never in her own view or with someone lying down | `foreshortening` | 0.8 |
 

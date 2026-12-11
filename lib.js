@@ -3816,10 +3816,12 @@ export const LORA_PRESETS = [
     // A slider, perky (below 0) to sagging (civitai.com/models/2533936, its Anima version): breasts with weight,
     // wherever they show; its trigger is breasts. At 1 it hardly showed on MiaoMiao; 2 is the most. Without it,
     // leaning over him her breasts went round as balloons (one seed of two). It draws small ones large, so with
-    // them it stays out, as Sagging Breasts does
+    // them it stays out, as Sagging Breasts does. Only bare breasts get it (the user's choice, 2026-12-11): dressed, the
+    // sagging breasts tag gives large ones their weight
     { label: 'Breast Gravity', match: /breasts?[\s_-]*gravity|gravity[\s_-]*slider|perky[\s_-]*sagging/i, architecture: 'anima',
-        when: 'flat chest, small breasts = 0; breasts, nipples, cleavage, topless, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude, large breasts, huge breasts, gigantic breasts', add: 'breasts', strength: 2,
-        wasWhen: ['breasts, nipples, cleavage, topless, nude, completely nude, large breasts, huge breasts, gigantic breasts'] },
+        when: 'flat chest, small breasts = 0; nipples, areolae, topless, bare breasts, breasts out, exposed breasts, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude', add: 'breasts', strength: 2,
+        wasWhen: ['breasts, nipples, cleavage, topless, nude, completely nude, large breasts, huge breasts, gigantic breasts',
+            'flat chest, small breasts = 0; breasts, nipples, cleavage, topless, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude, large breasts, huge breasts, gigantic breasts'] },
     // Breasts hanging with their weight on all fours or bent over (civitai.com/models/2558725, anima-v4.1); little
     // style drift (trained by block weight). Without it, leaning over him they went round (one seed of two)
     { label: 'Hanging Breasts', match: /hanging[\s_-]*breasts/i, architecture: 'anima',
