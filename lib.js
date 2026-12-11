@@ -4193,6 +4193,14 @@ export const LORA_PRESETS = [
         when: ['pulling out', 'pulling out penis'].flatMap(out => ['cum in pussy', 'cumdrip', 'cum string', 'cum in ass', 'cum in mouth'].map(cum => `${out} + ${cum}`)).join(', '),
         add: 'ctrail_a, pulling out penis, penis, cum string; cum in pussy, cumdrip = vtp_a, after sex; cum in ass = atp_a, after anal; cum in mouth = mtp_a, after oral',
         strength: 0.9 },
+    // Her wetness (civitai.com/models/540855, v1.0 anima): the tag alone barely showed; with it her pussy glistened and
+    // flushed (two scenes, two seeds, 2026-12-12). About 1, as its page recommends. Not "Pussy Juice Extraction", another upload
+    { label: 'Pussy Juice', match: /^p(?:ussy)?[\s_-]*juice(?![\s_-]*extraction)/i, architecture: 'anima',
+        when: 'pussy juice, wet pussy, pussy juice trail, pussy juice drip', add: 'pussy juice', strength: 1 },
+    // Sweat (civitai.com/models/1335716, v8.0 Anima): a real sheen over her whole body in sex, which the tags alone
+    // barely gave (the same test); its trigger is @sweat. Not a sweater
+    { label: 'Sweat', match: /\bsweat(?!er)|steamy|musky/i, architecture: 'anima',
+        when: 'very sweaty = 1; sweat, sweaty, glistening skin', add: '@sweat, sweaty', strength: 0.8 },
     // The used condom still on his cock as he pulls out (civitai.com/models/2238596): without it condoms lay around the bed
     { label: 'Used Condom', match: /used[\s_-]*condom/i, architecture: 'anima',
         when: 'used condom on penis, condom on penis + used condom', add: 'used condom on penis', strength: 0.8 },
