@@ -292,6 +292,25 @@ function isSentence(tag) {
 }
 
 /**
+ * Where a prompt's closing sentence starts, or -1: at its first long piece, or at the name it opens with. Split at its
+ * commas, "Jade, a pink-haired woman, lies on her back…" starts with two short pieces, and the place's tags went in
+ * between them and the rest.
+ * @param {string[]} tags
+ * @returns {number}
+ */
+function sentenceStart(tags) {
+    const first = tags.findIndex(isSentence);
+    if (first > 0 && !/^\p{Lu}/u.test(tags[first])) {
+        for (let i = first - 1; i >= Math.max(0, first - 3); i--) {
+            if (/^\p{Lu}[\p{Ll}'’-]+$/u.test(tags[i])) {
+                return i;
+            }
+        }
+    }
+    return first;
+}
+
+/**
  * Tags without those a test picks out, leaving a closing sentence be: a tag joined to the sentence by a full
  * stop ("holding phone. A woman waves") goes alone, and the sentence stays.
  * @param {string[]} tags
@@ -635,7 +654,7 @@ export function fixTimeOfDay(tags, hour, description = '') {
     }
     const kept = all.filter(tag => !NOT_NIGHT.test(tag));
     if (!kept.some(tag => /^(?:late )?night(?: sky)?$/i.test(tag))) {
-        const sentence = kept.findIndex(isSentence);
+        const sentence = sentenceStart(kept);
         kept.splice(sentence < 0 ? kept.length : sentence, 0, 'night');
     }
     return kept.join(', ');
@@ -651,7 +670,7 @@ export function addPlace(prompt, place) {
     const tags = splitTags(prompt);
     const seen = new Set(tags.map(tag => tag.toLowerCase()));
     const missing = splitTags(place).filter(tag => !seen.has(tag.toLowerCase()));
-    const sentence = tags.findIndex(isSentence);
+    const sentence = sentenceStart(tags);
     tags.splice(sentence < 0 ? tags.length : sentence, 0, ...missing);
     return tags.join(', ');
 }
@@ -807,7 +826,9 @@ export function fixPovEyes(prompt, { onlyOne }) {
 }
 
 /** An arm raised to hold the phone up: in an arm's-length selfie that arm goes out of the frame, towards the viewer */
-const PHONE_ARM_TAG = /^(?:one )?(?:arm (?:up|raised|extended|stretched(?: up| out)?)|(?:raised|stretched|extended) arm)$/i;
+const PHONE_ARM_TAG = /^(?:one )?(?:arm (?:up|raised|extended|stretched(?: up| out)?)|(?:raised|stretched|extended) arm)$|^(?:spread|outstretched) arms$/i;
+/** A selfie's sentence that says where the arm with the phone is, or that both hands are busy */
+const FREE_ARM = /\barm['’]?s[- ]length\b|\barm\b[^,.]*\b(?:out of (?:the )?frame|outstretched|stretched|extended|reach\w*)|\boutstretched arm\b|\bboth (?:her |his )?(?:hands|arms)\b/i;
 /** "looking up at her phone" in a sentence */
 const EYES_ON_PHONE = /\b((?:look|smil|grin|smirk|gaz|star|glanc|pout|wink)\w*(?:\s+(?:up|down|back|straight|over|right|directly))?)\s+(?:in)?(?:to|at|toward|towards)\s+(?:(?:the|her|his|their|a)\s+)?(?:held\s+)?(?:cell\s?|smart)?phone(?:'s)?(?:\s+(?:screen|camera|lens))?\b/gi;
 /** ...and "looking up into it", once the phone is gone */
@@ -874,13 +895,18 @@ export function fixCamera(prompt, mode, { female = false, hands = false, own = f
     /** Puts tags in, before the closing sentence if there's one */
     const ensure = (kept, wanted) => {
         const missing = wanted.filter(tag => !kept.some(own => own.toLowerCase() === tag));
-        const sentence = kept.findIndex(isSentence);
+        const sentence = sentenceStart(kept);
         kept.splice(sentence < 0 ? kept.length : sentence, 0, ...missing);
         return kept;
     };
     if (mode === 'selfie') {
         // An arm doesn't reach far enough to take all of them: thighs up at most
         const kept = [...new Set(dropTags(withoutPhoneInSentence(tags, true), tag => shortPhone(tag) || POV_TAG.test(tag) || PHONE_ARM_TAG.test(tag)).map(tag => (/^(?:full body|wide shot|very wide shot)$/i.test(tag) ? 'cowboy shot' : tag)))];
+        // With a glass in one hand, no arm of hers was left for the phone: the sentence says where the other one is
+        const start = sentenceStart(kept);
+        if (alone && start >= 0 && kept.slice(0, start).some(tag => /^holding (?!phone\b)/i.test(tag)) && !FREE_ARM.test(kept.slice(start).join(', '))) {
+            kept.push(`${String(kept.pop()).replace(/[.!\s]+$/, '')}, the other arm out of frame at arm's length.`);
+        }
         return { prompt: (kept.some(tag => /\bselfie\b/i.test(tag)) ? kept : ensure(kept, ['selfie'])).join(', '), negative: ['holding phone', 'cellphone', 'smartphone'] };
     }
     if (mode === 'pov') {
@@ -1221,6 +1247,23 @@ const GARMENTS = [
     /\bhoodie\b/i, /\b(?:tank top|crop top|top|camisole)\b/i, /\b(?:jacket|blazer|coat)\b/i, /\bbodysuit\b/i, /\b(?:robe|bathrobe)\b/i, /\btowel\b/i, /\b(?:heels|pumps|stilettos)\b/i,
     /\bboots\b/i, /\b(?:shoes|sneakers|trainers|sandals|clogs)\b/i, /\b(?:stockings|thighhighs|tights|pantyhose|fishnets)\b/i, /\b(?:socks|kneehighs)\b/i, /\bscrubs\b/i,
 ];
+/** Clothes in the plural: "wears jeans", not "a jeans" */
+const PLURAL_CLOTHES = /s$/i;
+/**
+ * Clothes in words, for a sentence: one tag for each piece, the first (which has its colour).
+ * @param {string[]} tags
+ * @returns {string} "a blue shirt and black jeans"; empty without clothes
+ */
+function wearsWords(tags) {
+    const seen = new Set();
+    const pieces = tags.filter((tag) => {
+        const piece = GARMENTS.findIndex(garment => garment.test(tag));
+        return piece >= 0 && !seen.has(piece) && Boolean(seen.add(piece));
+    }).map(tag => (PLURAL_CLOTHES.test(tag) && !/\b(?:dress|sundress|minidress)$/i.test(tag) ? tag : `${/^[aeiou]/i.test(tag) ? 'an' : 'a'} ${tag}`));
+    return pieces.length > 1 ? `${pieces.slice(0, -1).join(', ')} and ${pieces.at(-1)}` : pieces[0] ?? '';
+}
+/** A bare body, in view when someone looks down at themselves */
+const WORN_IN_VIEW = /^(?:(?:completely )?nude|naked|topless|bottomless)$/i;
 /** Clothes that lie somewhere ("green dress on floor") or that no one wears */
 const LAID_DOWN = /\b(?:on|over|under|in|beside|off|unworn|discarded|hanging|pile|heap|rack|hanger)\b/i;
 
@@ -1483,7 +1526,7 @@ export function fillFromLooks(base, undressed, looks, style) {
     const added = [chest, shape].filter(Boolean);
     if (added.length) {
         // Before a closing sentence, if the base prompt has one
-        const sentence = tags.findIndex(isSentence);
+        const sentence = sentenceStart(tags);
         tags.splice(sentence < 0 ? tags.length : sentence, 0, ...added);
     }
     return { base: added.length ? tags.join(', ') : base, undressed: bare };
@@ -1592,6 +1635,11 @@ export function fixLookTags(prompt) {
         text = text.replace(pattern, tag);
     }
     const seen = new Set();
+    // Two women, one on the other: she stays on top (without a tag for it they lay side by side)
+    const counts = text.split(',').filter(part => COUNT_TAG.test(part.trim())).join(' ');
+    if (/\b(?:[2-9]|\d\d)\+?girls\b/i.test(counts) && !/boy/i.test(counts)) {
+        text = text.split(',').map(part => (/^(?:on top|on top of her|lying on top)$/i.test(part.trim()) ? ' girl on top, lying on person' : part)).join(',');
+    }
     const parts = dropTags(text.split(',').map(part => part.trim()), part => ABSENT_LOOK.test(part) || ABSENT_SHOWING.test(part) || PLACEHOLDER_TAG.test(part) || ON_TOP_ALONE.test(part))
         .map(part => ACT_FIXES.get(part.toLowerCase()) ?? part);
     return parts.filter((part) => {
@@ -1745,7 +1793,7 @@ export function fixFlaccid(prompt) {
     if (!done || tags.some(flaccid)) {
         return String(prompt ?? '');
     }
-    const sentence = tags.findIndex(isSentence);
+    const sentence = sentenceStart(tags);
     tags.splice(sentence < 0 ? tags.length : sentence, 0, 'flaccid');
     return tags.join(', ');
 }
@@ -1800,7 +1848,7 @@ export function addDepthOfField(prompt, { propped = false } = {}) {
     if (propped || !tags.some(tag => CLOSE_SHOT.test(tag)) || tags.some(tag => WIDE_SHOT.test(tag) || /^(?:depth of field|blurry background)$/i.test(tag))) {
         return String(prompt ?? '');
     }
-    const at = tags.findIndex(isSentence);
+    const at = sentenceStart(tags);
     tags.splice(at < 0 ? tags.length : at, 0, 'depth of field');
     return tags.join(', ');
 }
@@ -1827,7 +1875,7 @@ export function addPovAngle(prompt) {
     if (tags.some(tag => SEEN_LEVEL.test(tag))) {
         tags = dropTags(tags, tag => /^(?:from above|from below|high angle|low angle)$/i.test(tag));
         if (!tags.some(tag => POV_ANGLE.test(tag) || /^straight-on$/i.test(tag))) {
-            const at = tags.findIndex(isSentence);
+            const at = sentenceStart(tags);
             tags.splice(at < 0 ? tags.length : at, 0, 'straight-on');
         }
         return tags.join(', ');
@@ -1839,7 +1887,7 @@ export function addPovAngle(prompt) {
     if (!angle) {
         return String(prompt ?? '');
     }
-    const sentence = tags.findIndex(isSentence);
+    const sentence = sentenceStart(tags);
     tags.splice(sentence < 0 ? tags.length : sentence, 0, angle);
     return tags.join(', ');
 }
@@ -1879,7 +1927,7 @@ export function getPeopleGuards(prompt) {
         add('1boy');
     }
     for (const [own, other] of [['male', 'female'], ['female', 'male']]) {
-        if ((has(`dark-skinned ${own}`) || new RegExp(`(?:tanned|dark-skinned) ${own} hand`).test(text)) && !has(`dark-skinned ${other}`) && count(other === 'female' ? 'girl' : 'boy') > 0) {
+        if ((has(`dark-skinned ${own}`) || has(`tanned ${own}`) || new RegExp(`(?:tanned|dark-skinned) ${own} hand`).test(text)) && !has(`dark-skinned ${other}`) && !has(`tanned ${other}`) && count(other === 'female' ? 'girl' : 'boy') > 0) {
             add(`dark-skinned ${other}`);
             if (other === 'female') {
                 add('tanlines');
@@ -2196,6 +2244,14 @@ export function settleFaces(prompt, { propped = false, people = 1 }) {
 const FACELESS_MAN = /^faceless male$/i;
 /** Tan or dark skin: a tag model puts it on everyone in the picture unless it says whose */
 const TAN_SKIN = /^(?:(?:(?:warm|light|deep|golden|olive|sun-?kissed|bronzed?)\s+)?(?:tanned|tan|dark|brown)\s+skin|tan|tanned|dark-skinned(?: male| female)?)$/i;
+/**
+ * Tan or dark: a tan man tagged dark-skinned came out far too dark next to a pale woman.
+ * @param {string} tag A tag TAN_SKIN picks out
+ * @returns {'tanned' | 'dark-skinned'}
+ */
+function skinShade(tag) {
+    return /\b(?:dark|brown|dark-skinned)\b/i.test(tag) && !/\btan(?:ned)?\b/i.test(tag) ? 'dark-skinned' : 'tanned';
+}
 /** Face looks of a man: the writer's own are dropped when no man's face is in the picture */
 const MALE_FACE = /^(?:(?:short |full |thick |dark |light )?beard|stubble|mustache|moustache|goatee|sideburns|facial hair)$/i;
 /** A man's body hair: a tag model puts it on the woman too, unless it says it's his */
@@ -2300,7 +2356,9 @@ export function fixPovBody(prompt, { hands, onlyMan = false }) {
     // Lying on her back facing him, she looks at him: looking up or her head back is towards the headboard, and the
     // model turns her face upside down
     const lyingBack = hisView && tags.some(tag => /^(?:on back|lying on back|missionary|mating press)$/i.test(tag));
-    const kept = dropTags(tags, tag => (!hands && /^pov hands$/i.test(tag)) || (onlyMan && hisView && FACELESS_MAN.test(tag))
+    // Her own view lying on her back, him on his stomach between her legs: both tags turned her over
+    const herBack = !hisView && tags.some(tag => /^(?:on back|lying on back)$/i.test(tag));
+    const kept = dropTags(tags, tag => (!hands && /^pov hands$/i.test(tag)) || (herBack && /^(?:lying )?on stomach$/i.test(tag)) || (onlyMan && hisView && FACELESS_MAN.test(tag))
         || (lyingBack && /^(?:looking up|head back|head tilt|upside-down)$/i.test(tag)))
         .map(tag => (hisView && /^(?:arms around (?:another's )?neck|arm around (?:another's )?neck)$/i.test(tag) ? 'reaching towards viewer' : tag))
         // His own body comes in at the bottom, nearest his eyes: "his hips at the top of the frame" turned her upside down
@@ -2320,6 +2378,9 @@ const BEFORE_HIM = /^(?:kneeling|on knees|squatting|between legs)$/i;
 /** Her kneeling on what he sits on */
 const KNEELS_UP_THERE = /\bkneel\w*\s+(?:\w+\s+){0,3}?on\s+(?:the |our |his |her |my )?(?:couch|sofa|bed|chair|mattress)\b/i;
 
+/** His cock in her mouth, in a closing sentence */
+const IN_HER_MOUTH = /\b(?:his|the man's|a man's|the viewer's|the)\s+(?:(?:hard|thick|big|long|erect)\s+)*(?:cock|penis|dick)(?:\s+(?:is|deep|halfway|half))?\s+in(?:side)?\s+her\s+mouth\b|\bher (?:mouth|lips)\s+(?:(?:is|are|wrapped|closed|stretched|sealed)\s+)*around\s+(?:his|the man's|a man's|the viewer's|the)\s+(?:(?:hard|thick|big|long|erect)\s+)*(?:cock|penis|dick)\b/i;
+
 /**
  * What a man sees through his own eyes, and only that. Going down on her, the act's tags drew his own head between
  * her legs in nine pictures of nine; without them, seen from between her thighs, in none of three. The couch he sits
@@ -2331,7 +2392,7 @@ const KNEELS_UP_THERE = /\bkneel\w*\s+(?:\w+\s+){0,3}?on\s+(?:the |our |his |her
  */
 export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
     const all = splitTags(prompt);
-    const start = all.findIndex(isSentence);
+    const start = sentenceStart(all);
     let tags = start < 0 ? all : all.slice(0, start);
     let sentence = start < 0 ? [] : all.slice(start);
     if (!tags.some(tag => /^pov$/i.test(tag)) || tags.some(tag => /^female pov$/i.test(tag))) {
@@ -2352,6 +2413,14 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
 
     if (has(/^(?:fellatio|handjob|deepthroat)$/i)) {
         tags = tags.map(tag => (/^hand on penis$/i.test(tag) ? 'holding penis' : /^hand in another's hair$/i.test(tag) ? 'hand on another\'s head' : tag));
+    }
+
+    // In her mouth, its tip isn't seen: with the plain words it only rested on her lips. Holding penis drew a second one
+    // then; her hand around it in the sentence is enough
+    if (has(/^(?:fellatio|deepthroat)$/i) && sentence.some(piece => IN_HER_MOUTH.test(piece))) {
+        sentence = sentence.map(piece => piece.replace(IN_HER_MOUTH, 'half of his cock inside her mouth, her lips stretched around the shaft'));
+        const deep = has(/^deepthroat$/i);
+        tags = tags.filter(tag => !/^holding penis$/i.test(tag)).flatMap(tag => (/^fellatio$/i.test(tag) && !deep ? [tag, 'deepthroat'] : [tag]));
     }
 
     const seat = about.match(HIS_SEAT)?.[1] ?? '';
@@ -2384,7 +2453,7 @@ const HELD_UP = /^(?:leaning forward|hands on bed|arm support|arms support|strai
 export function fixLegLock(prompt) {
     const all = splitTags(prompt);
     // The tags, not the closing sentence's pieces ("…, legs around his waist, …" stays in it)
-    const start = all.findIndex(isSentence);
+    const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const sentence = start < 0 ? [] : all.slice(start);
     const lock = tags.some(tag => /^leg lock$/i.test(tag) || LEGS_AROUND.test(tag));
@@ -2403,33 +2472,89 @@ export function fixLegLock(prompt) {
 }
 
 /**
- * A man and a woman in it, only one of them with tan or dark skin (dark-skinned male or female, as mergeBasePrompts
- * tags it): interracial, and the closing sentence saying whose skin is darker. Next to her pale skin the model drew
- * his tan hardly darker than hers, though alone it drew him brown. Neither alone did much (the weight
- * "(dark-skinned male:1.4)", dark skin, a negative pale skin and his tags first did nothing); together he came out
- * tan-brown with her still pale. Through someone's own eyes it stays as written: the sentence never tells of them.
+ * A man and a woman in it, one or both with tan or dark skin (tanned or dark-skinned male or female, as
+ * mergeBasePrompts tags it): the closing sentence says whose skin is darker, or that it's the same. Next to her pale
+ * skin the model drew his tan hardly darker than hers, though alone it drew him brown; a dark man with a dark woman
+ * came out pale. The tags alone did little, weighted or not; with interracial and the sentence each kept their own
+ * skin. Through someone's own eyes it stays as written: the sentence never tells of them.
  * @param {string} prompt
  * @returns {string}
  */
 export function addSkinContrast(prompt) {
     const all = splitTags(prompt);
-    const start = all.findIndex(isSentence);
+    const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const sentence = start < 0 ? [] : all.slice(start);
-    const dark = ['male', 'female'].filter(gender => tags.some(tag => tag.toLowerCase() === `dark-skinned ${gender}`));
+    const shade = gender => ['dark-skinned', 'tanned'].find(skin => tags.some(tag => tag.toLowerCase() === `${skin} ${gender}`)) ?? '';
+    const [his, hers] = [shade('male'), shade('female')];
     const count = tags.filter(tag => COUNT_TAG.test(tag)).join(' ');
-    if (dark.length !== 1 || tags.some(tag => POV_TAG.test(tag)) || !/\b\d*girls?\b/i.test(count) || !/\b\d*boys?\b/i.test(count)) {
+    if (!(his || hers) || tags.some(tag => POV_TAG.test(tag)) || !/\b\d*girls?\b/i.test(count) || !/\b\d*boys?\b/i.test(count)) {
         return String(prompt ?? '');
     }
-    const kept = tags.some(tag => /^interracial$/i.test(tag)) ? tags : [...tags, 'interracial'];
-    if (sentence.length && !/\bmuch darker than\b/i.test(sentence.join(', '))) {
-        const [own, other] = dark[0] === 'male' ? ['his', 'her'] : ['her', 'his'];
-        const pale = tags.some(tag => /^(?:pale|fair|light|porcelain|white) skin$/i.test(tag));
-        const shade = /\btan(?:ned)?\b/i.test(sentence.join(', ')) ? 'a deep tanned brown' : 'dark brown';
-        const last = sentence.length - 1;
-        sentence[last] = `${sentence[last].replace(/[.!\s]+$/, '')}, ${own} skin ${shade}, much darker than ${pale ? `${other} pale skin` : `${other === 'her' ? 'hers' : 'his'}`}.`;
+    const same = his === hers;
+    const kept = same || tags.some(tag => /^interracial$/i.test(tag)) ? tags : [...tags, 'interracial'];
+    if (sentence.length && !/\bdarker than\b|\bthe same (?:dark brown|tanned)\b/i.test(sentence.join(', '))) {
+        const own = his === 'dark-skinned' || !hers ? 'his' : 'her';
+        const other = own === 'his' ? 'her' : 'his';
+        const light = tags.find(tag => /^(?:pale|fair|light|porcelain|white) skin$/i.test(tag))?.toLowerCase();
+        const than = his && hers ? `${other} tanned skin` : light ? `${other} ${light}` : other === 'her' ? 'hers' : 'his';
+        const skin = same ? (/\b1girl\b/i.test(count) && /\b1boy\b/i.test(count) ? `both of them with the same ${his === 'tanned' ? 'tanned light' : 'dark'} brown skin` : '')
+            : (his || hers) === 'tanned' && !(his && hers) ? `${own} skin tanned light brown, darker than ${than}`
+                : `${own} skin dark brown, much darker than ${than}`;
+        if (skin) {
+            sentence.push(`${String(sentence.pop()).replace(/[.!\s]+$/, '')}, ${skin}.`);
+        }
     }
     return [...kept, ...sentence].join(', ');
+}
+
+/** Her on top of him, as seen from outside */
+const RIDES_HIM = /^(?:cowgirl position|girl on top|straddling|upright straddle|riding|woman on top)$/i;
+/** What's hers or the act's in a picture of her riding him, which draws a second woman, or him on top of her */
+const NOT_HIM = /\b(?:breasts?|nipples?|areolae?|cleavage|pussy|vulva|vagina|clitoris|landing strip|pubic hair|navel|stomach|midriff|spread legs|knees apart|head out of frame|faceless female|penis|cock|foreskin|testicles|condom)\b|^(?:1girl|female pov|sex|vaginal|anal|hetero|explicit sex|arched back|leaning (?:forward|back)|sitting on person|on back)$/i;
+/** Hair colours, as a base prompt has them */
+const HAIR_COLOUR = /^(?:(?:light|dark|platinum|dirty|strawberry|ash)\s+)?(black|brown|blonde|blond|red|ginger|auburn|grey|gray|white|silver|pink|purple|blue|green|orange) hair$/i;
+
+/**
+ * Her own view down at him as she rides him: with the position's tags the model put him on top of her, on every seed
+ * of 18, and without the LoRA for her view it drew a second woman on him. Told only what she sees, him flat on his back,
+ * her hands on his chest and her breasts at the bottom edge, it drew it right on six of six.
+ * @param {string} prompt With female pov in it
+ * @returns {{ prompt: string, changed: boolean }}
+ */
+export function fixHerRide(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const words = start < 0 ? '' : all.slice(start).join(', ');
+    const has = (/** @type {RegExp} */ pattern) => tags.some(tag => pattern.test(tag));
+    if (!has(/^female pov$/i) || !has(RIDES_HIM) || !has(/^1boy$/i) || has(/^(?:[2-9]|\d\d)\+?(?:girls|boys)$/i) || has(/^(?:reverse cowgirl position|facesitting|from behind)$/i)) {
+        return { prompt: String(prompt ?? ''), changed: false };
+    }
+    const at = tags.findIndex(tag => /^1girl$/i.test(tag));
+    const his = at < 0 ? tags : tags.slice(0, at);
+    const hers = at < 0 ? [] : tags.slice(at);
+    const bed = /\b(?:bed|mattress|futon)\b/i.exec([...tags, words].join(', '))?.[0].toLowerCase() ?? '';
+    const seat = bed || /\b(?:lying|lies|on (?:his )?back)\b/i.test([...tags, words].join(', ')) ? '' : /\b(?:couch|sofa|armchair|chair|car seat|back ?seat|bench)\b/i.exec(tags.join(', '))?.[0].toLowerCase() ?? '';
+    const floor = bed || (/\b(?:couch|sofa|rug|floor|carpet|blanket|grass|sand)\b/i.exec(tags.join(', '))?.[0].toLowerCase() ?? '');
+    const colour = his.map(tag => HAIR_COLOUR.exec(tag)?.[1]).find(Boolean)?.toLowerCase();
+    const man = [his.some(tag => /^(?:completely )?(?:nude|naked)$/i.test(tag)) ? 'naked' : '', his.some(tag => /^curly hair$/i.test(tag)) ? 'curly-haired' : colour ? `${colour}-haired` : '', his.some(tag => /\bbeard\b/i.test(tag)) ? 'bearded' : '', 'man'].filter(Boolean).join(' ');
+    const skin = hers.map(tag => (TAN_SKIN.test(tag) || /\btanned female\b/i.test(tag) ? (skinShade(tag) === 'tanned' ? 'tanned' : 'dark brown') : /^(pale|fair) skin$/i.exec(tag)?.[1].toLowerCase())).find(Boolean);
+    const bare = hers.some(tag => /^(?:(?:completely )?nude|naked|topless|breasts|bare breasts)$|\b(?:nipples|areolae)\b/i.test(tag));
+    const size = /^(flat|small|medium|large|huge|gigantic)/i.exec(hers.find(tag => CHEST_TAG.test(tag)) ?? '')?.[1].toLowerCase() ?? '';
+    const below = !bare || size === 'flat' ? [`her ${bare ? 'bare ' : ''}thighs at the bottom edge.`]
+        : [`her own ${size ? `${size} ` : ''}bare breasts in the foreground at the bottom edge`, 'seen from above as she looks down past them at him', 'her bare thighs on either side of him.'];
+    const hairy = has(/\bchest hair\b|\bhairy (?:male )?chest\b/i) ? 'hairy ' : '';
+    const lies = seat ? `sits leaning back in the ${seat}, his head at the top of the picture`
+        : `lies flat on his back${floor ? ` on the ${floor}` : ''}, his head ${bed ? 'on the pillow ' : ''}at the top of the picture`;
+    const kept = dropTags(tags, tag => RIDES_HIM.test(tag) || NOT_HIM.test(tag) || tag.toLowerCase() === 'tanned female' || tag.toLowerCase() === 'dark-skinned female'
+        || (seat !== '' && /^lying\b/i.test(tag)) || /^female pov\b/i.test(tag) || CHEST_TAG.test(tag));
+    const seen = ['solo focus', ...(seat ? ['sitting'] : ['lying on back', ...(bed ? ['head on pillow'] : [])]), 'from above', 'looking up at viewer', 'pov hands', 'hands on another\'s chest'];
+    return {
+        prompt: [...kept, ...seen.filter(tag => !kept.some(own => own.toLowerCase() === tag)),
+            `Seen from above`, `a ${man} ${lies}`, `looking up at the viewer who sits on his hips`, `a woman's two slender ${skin ? `${skin} ` : ''}hands pressed on his ${hairy}chest`, ...below].join(', '),
+        changed: true,
+    };
 }
 
 /** "his hips … at the top of the frame", with nothing of hers in between */
@@ -2470,7 +2595,24 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
     // With a man and a woman in it, tan skin says whose it is, or the model tans them both
     const genders = new Set(given.map(base => guessGender(base.looks)).filter(Boolean));
     const mixed = genders.size > 1 || (/\b\d*girls?\b/i.test(tags.filter(tag => COUNT_TAG.test(tag)).join(' ')) && /\b\d*boys?\b/i.test(tags.filter(tag => COUNT_TAG.test(tag)).join(' ')));
+    // Seen through the eyes of one of them, tan like the other: tan skin is for both then
+    const sameTan = given.length > 1 && given.some(base => base.framing === 'pov')
+        && given.every(base => splitTags(base.looks).some(tag => TAN_SKIN.test(tag) && skinShade(tag) === 'tanned'));
     const framingOf = base => base.framing || (faceless && guessGender(base.looks) === 'male' ? 'body' : '');
+    // Through a woman's own eyes, with a man in view
+    const her = given.find(base => base.framing === 'pov' && guessGender(base.looks) === 'female');
+    const hersOnly = Boolean(her) && given.length === 2 && tags.some(tag => /^(?:looking down|from above)$/i.test(tag));
+    const hisClothes = hersOnly ? given.filter(base => base !== her && guessGender(base.looks) === 'male' && framingOf(base) !== 'hand').map(base => wearsWords(splitTags(base.outfit ?? '')))[0] : '';
+    // Strands of her hair at the edge took his colour
+    const hairOf = base => splitTags(base?.looks ?? '').map(tag => HAIR_COLOUR.exec(tag)?.[1]?.toLowerCase()).find(Boolean) ?? '';
+    const hisHair = hairOf(given.find(base => base !== her && guessGender(base.looks) === 'male' && framingOf(base) !== 'hand'));
+    /** Who wears what, and her hair, said after the closing sentence */
+    const saidWorn = !hersOnly ? '' : [
+        !hisClothes ? '' : splitTags(her?.outfit ?? '').some(tag => WORN_IN_VIEW.test(tag)) ? `She wears nothing, and the man wears ${hisClothes}.` : `The man wears ${hisClothes}.`,
+        hisHair && hairOf(her) && hairOf(her) !== hisHair ? `Her own hair is ${hairOf(her)}.` : '',
+    ].filter(Boolean).join(' ');
+    /** The writer's tags, with that after their closing sentence */
+    const said = !saidWorn ? tags : /\.\s*$/.test(tags.at(-1) ?? '') ? [...tags.slice(0, -1), `${tags.at(-1)} ${saidWorn}`] : [...tags, saidWorn];
     /** Each one's tags, in the order given */
     const blocks = given.map((base) => {
         const framing = framingOf(base);
@@ -2479,7 +2621,7 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
         }
         const gender = guessGender(base.looks);
         // With a man and a woman in it, his skin and body hair say they're his, and his small marks stay out
-        const ownSkin = tag => (mixed && gender && TAN_SKIN.test(tag) ? `dark-skinned ${gender}`
+        const ownSkin = tag => (mixed && gender && TAN_SKIN.test(tag) ? (sameTan ? (gender === 'male' ? '' : tag) : `${skinShade(tag)} ${gender}`)
             : mixed && gender === 'male' && MALE_BODY_HAIR.test(tag) ? 'hairy male chest' : tag);
         const keep = tag => !(mixed && gender === 'male' && SMALL_MARK.test(tag) && !undressedPart(tag));
         if (framing === 'pov') {
@@ -2490,15 +2632,21 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
             // (looking down at herself in sex, her chest is in view whether the writer tags it or not)
             const upper = tags.some(tag => CHEST_IN_VIEW.test(tag)) || (acts.length > 0 && tags.some(tag => /^(?:looking down|from above)$/i.test(tag)));
             const lower = tags.some(tag => LOWER_IN_VIEW.test(tag));
+            // Looking down at herself, a chest that isn't large is said even when the writer tags none of it: the
+            // model, and the LoRA for this view, give her a large one otherwise
+            const down = gender === 'female' && tags.some(tag => /^(?:looking down|from above)$/i.test(tag));
+            const chest = tag => CHEST_TAG.test(tag) && (upper || (down && /^(?:flat|small|medium)/i.test(tag)));
             return [
-                ...splitTags(base.looks).filter(tag => (HAND_LOOK.test(tag) || (upper && CHEST_TAG.test(tag))) && !undressedPart(tag)).map(ownSkin),
+                ...(gender === 'female' && given.length > 1 ? splitTags(base.outfit ?? '').filter(tag => WORN_IN_VIEW.test(tag)) : []),
+                ...splitTags(base.looks).filter(tag => (HAND_LOOK.test(tag) || chest(tag)) && !undressedPart(tag)).map(ownSkin),
                 ...showUndressedLooks(base.undressed ?? '', own, tags, allow).filter((tag) => {
                     const part = undressedPart(tag);
                     return part === 'upper' ? upper : part === 'lower' ? lower : upper || lower;
                 }),
             ];
         }
-        const outfit = splitTags(base.outfit ?? '').filter(tag => !(framing === 'body' && HAIRSTYLE.test(tag)));
+        // In her own view his clothes go into the sentence: as tags, his shirt was drawn on her
+        const outfit = splitTags(base.outfit ?? '').filter(tag => !(framing === 'body' && HAIRSTYLE.test(tag)) && !(hersOnly && gender === 'male' && (GARMENTS.some(garment => garment.test(tag)) || /^(?:open|unbuttoned|rolled-up|bare|long|short)[ -]/i.test(tag))));
         // How the hair is worn now, from the outfit line, replaces a hairstyle the base prompt still has
         const hairNow = outfit.some(tag => HAIRSTYLE.test(tag));
         // Someone with their own outfit line is as bare as it says, not as bare as everyone else
@@ -2508,7 +2656,7 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
             facesOut.add(guessGender(base.looks) === 'male' ? 'faceless male' : 'head out of frame');
         }
         return [
-            ...(framing === 'body' ? looks.filter(tag => COUNT_TAG.test(tag) || !FACE_LOOK.test(tag)) : looks).filter(keep).map(ownSkin),
+            ...(framing === 'body' ? looks.filter(tag => COUNT_TAG.test(tag) || !FACE_LOOK.test(tag)) : looks).filter(keep).map(ownSkin).filter(Boolean),
             ...showUndressedLooks(base.undressed ?? '', own, tags, allow),
             ...outfit,
         ];
@@ -2528,7 +2676,7 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
     const boys = tags.filter(tag => COUNT_TAG.test(tag)).reduce((sum, tag) => sum + [...tag.matchAll(/(\d+)\+?\s*boys?\b/gi)].reduce((n, match) => n + Number(match[1]), 0), 0);
     const noManFace = men.length > 0 && men.every(base => ['body', 'pov', 'hand'].includes(framingOf(base))) && boys <= men.length;
     const mirrorSelfie = tags.some(tag => /^mirror selfie$/i.test(tag));
-    const scene = tags.filter(tag => !COUNT_TAG.test(tag) && !(everyoneHasBase && settled.some(kind => kind.test(tag))))
+    const scene = said.filter(tag => !COUNT_TAG.test(tag) && !(everyoneHasBase && settled.some(kind => kind.test(tag))))
         .filter(tag => !(noManFace && (MALE_FACE.test(tag) || (!mirrorSelfie && MIRROR_TAG.test(tag)))))
         .map(tag => (noManFace ? withoutMaleFace(tag) : tag))
         .filter(tag => !(mixed && TAN_SKIN.test(tag) && !/\b(?:male|female)\b/i.test(tag)));
@@ -3569,7 +3717,7 @@ export function chooseLoras(prompt, loras, { architecture = '', max = KYRUNE_MAX
             }
         }
     }
-    const sentence = kept.findIndex(isSentence);
+    const sentence = sentenceStart(kept);
     kept.splice(sentence < 0 ? kept.length : sentence, 0, ...extra);
     return { prompt: extra.length ? kept.join(', ') : String(prompt ?? ''), loras: chosen.map(lora => ({ id: lora.id, strength: lora.strength })) };
 }
@@ -3643,7 +3791,7 @@ const SQUISHY_PARTS = [
  * calls for more than Kyrune takes: each was taken out of the full set in turn on 8 scenes with 2 seeds
  * (MiaoMiao Harem 1.6, 2026-12-10), and the ones that changed the most come first. Kyrune caps a strength at ±2.
  * Those `retired` aren't put in the list any more.
- * @type {{ label: string, match: RegExp, architecture: string, when: string, add: string, strength: number, was?: number[], retired?: boolean }[]}
+ * @type {{ label: string, match: RegExp, architecture: string, when: string, add: string, strength: number, was?: number[], wasWhen?: string[], retired?: boolean }[]}
  */
 export const LORA_PRESETS = [
     // Her own view down her body (civitai.com/models/427349, its Anima version): its trigger is the whole phrase,
@@ -3656,15 +3804,18 @@ export const LORA_PRESETS = [
     // Breasts sagging apart with their weight (civitai.com/models/139131, anima-v4.1, by Hanging Breasts' author).
     // The only one that spread them to the sides when she lies on her back, so it's used lying down. Elsewhere it
     // stretched them bigger (leaning over him they went round as balloons), and in her own view it drew a man in
-    // front of her or two pairs. At 0.5 they spread as well as at 0.8 and grew less
+    // front of her or two pairs (solo focus and pov hands: it's him lying there, under her). At 0.5 they spread as well as at 0.8 and grew less
     { label: 'Sagging Breasts', match: /^sagging[\s_-]*breasts/i, architecture: 'anima',
-        when: 'female pov, prone bone, lying on stomach, on stomach = 0; lying on back, on back, lying on side, on side, lying, missionary, mating press, breasts apart',
-        add: 'sagging breasts, breasts apart', strength: 0.5, was: [0.8] },
+        when: 'flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach = 0; lying on back, on back, lying on side, on side, lying, missionary, mating press, breasts apart',
+        add: 'sagging breasts, breasts apart', strength: 0.5, was: [0.8],
+        wasWhen: ['female pov, prone bone, lying on stomach, on stomach = 0; lying on back, on back, lying on side, on side, lying, missionary, mating press, breasts apart'] },
     // A slider, perky (below 0) to sagging (civitai.com/models/2533936, its Anima version): breasts with weight,
     // wherever they show; its trigger is breasts. At 1 it hardly showed on MiaoMiao; 2 is the most. Without it,
-    // leaning over him her breasts went round as balloons (one seed of two)
+    // leaning over him her breasts went round as balloons (one seed of two). It draws small ones large, so with
+    // them it stays out, as Sagging Breasts does
     { label: 'Breast Gravity', match: /breasts?[\s_-]*gravity|gravity[\s_-]*slider|perky[\s_-]*sagging/i, architecture: 'anima',
-        when: 'breasts, nipples, cleavage, topless, nude, completely nude, large breasts, huge breasts, gigantic breasts', add: 'breasts', strength: 2 },
+        when: 'flat chest, small breasts = 0; breasts, nipples, cleavage, topless, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude, large breasts, huge breasts, gigantic breasts', add: 'breasts', strength: 2,
+        wasWhen: ['breasts, nipples, cleavage, topless, nude, completely nude, large breasts, huge breasts, gigantic breasts'] },
     // Breasts hanging with their weight on all fours or bent over (civitai.com/models/2558725, anima-v4.1); little
     // style drift (trained by block weight). Without it, leaning over him they went round (one seed of two)
     { label: 'Hanging Breasts', match: /hanging[\s_-]*breasts/i, architecture: 'anima',
@@ -3798,7 +3949,8 @@ export function presetLoras(available, added, removed = []) {
 
 /**
  * Built-in LoRAs whose strength is still a default the preset has since changed (Sagging Breasts was added at 0.8,
- * then lowered to 0.5) get the new one; a strength someone set themselves stays.
+ * then lowered to 0.5) get the new one, and those whose "Use when" still is an earlier default get the new tags; what
+ * someone set themselves stays.
  * @param {any[]} added The LoRAs in the list
  * @returns {{ loras: any[], updated: string[] }} updated: the names of those changed
  */
@@ -3808,11 +3960,13 @@ export function updatePresetLoras(added) {
         const label = findLoraPreset(lora?.name, lora?.architecture)?.label;
         const preset = LORA_PRESETS.find(item => item.label === label);
         const old = Number(lora?.strength);
-        if (!preset?.was?.includes(old) || old === preset.strength) {
+        const stronger = preset?.was?.includes(old) && old !== preset.strength;
+        const when = preset?.wasWhen?.includes(String(lora?.when ?? '').trim());
+        if (!preset || !(stronger || when)) {
             return lora;
         }
         updated.push(lora.name);
-        return { ...lora, strength: preset.strength };
+        return { ...lora, ...(stronger ? { strength: preset.strength } : {}), ...(when ? { when: preset.when } : {}) };
     });
     return { loras, updated };
 }

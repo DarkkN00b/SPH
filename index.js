@@ -73,6 +73,7 @@ import {
     fixLegLock,
     settleFaces,
     addSkinContrast,
+    fixHerRide,
     handsAtWork,
     withoutViewerFace,
     withoutComicEffects,
@@ -1645,6 +1646,13 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         // than around a neck that isn't in it, and its angle (from above at someone kneeling or lying), or it turns
         // into a side view
         body = addPovAngle(fixPovBody(body, { hands: !idleHands, onlyMan: viewer === 'male' && !others.includes('male') }));
+        // Her own view down at him as she rides him: what she sees, or the model puts him on top of her. He may look at
+        // the viewer, whose eyes are hers
+        const ride = fixHerRide(body);
+        if (ride.changed) {
+            body = ride.prompt;
+            avoid.splice(0, avoid.length, ...avoid.filter(tag => tag !== 'looking at viewer'));
+        }
         // Her legs around his waist as she lies on her back: he lies on her, or they go up in the air
         body = fixLegLock(body);
         // A tan man next to a pale woman: interracial, and the sentence says whose skin is darker, or his tan fades
