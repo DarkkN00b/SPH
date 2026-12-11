@@ -3182,7 +3182,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
             + `A description that says her or him without naming anyone means ${photographer}, and so does one that says I, me or my (my view, from my pillow). `
             + 'A photo someone else takes is never a selfie: no selfie, mirror selfie or arm\'s length; it\'s their pov, from where they are (from behind, from above, from below). '
             + 'Screenshot: show only the picture inside it (such as a profile photo), with no phone, app screen or text. '
-            + 'Frame: a still from a video recorded by a camera that was set down (a tripod, an action camera, a phone leaning on something): '
+            + 'Frame: a far still from a video recorded by a camera set down across the room (a tripod, an action camera, a phone leaning on something): '
             + 'the whole scene from where it stands, everyone in it whole, no one holding a camera or a phone. '
             + `Whoever the description names, or calls her or him, is in a frame, ${photographer} too: never left out as the one who filmed it.`,
         'One picture is one shot. When the description tells of several (a second shot, another one, then one from lower), draw only the first: '
@@ -3498,7 +3498,7 @@ export function buildNudge(frequency, { characterName, userName, recentPhoto }) 
             : `${characterName} hasn't sent ${userName} a photo in a while. If ${characterName} is texting and something is worth showing (an outfit, a place, a moment), ${characterName} can send one.`;
     return `[Photos: ${when} A photo ${characterName} sends is written as [📷 Selfie: description] when ${characterName} takes it of themself (in a mirror too), `
         + 'or [📷 Photo: description] otherwise, right where it\'s sent, describing only what can be seen: clothes, place, pose, expression, framing. '
-        + `A still from a video ${characterName} recorded with the camera set down (a tripod, an action camera, the phone propped up) is [🎬 Frame: description] (the word Frame, a colon, the description, all inside the brackets, never a time), showing the whole scene. `
+        + `A still from a video ${characterName} recorded with the camera set down (a tripod, an action camera, the phone propped up) is [🎬 Frame: description] (the word Frame, a colon, the description, all inside the brackets, never a time) only when it's a far shot of the whole scene from a camera set down across the room; a close still from a video is a [📷 Photo: …]. `
         + 'Never only tell of sending a photo: write its marker.]';
 }
 
@@ -3737,14 +3737,27 @@ const PROPPED_HINTS = /\b(?:propped|prop(?:ped|ping)? (?:it|the phone|my phone)|
 const VIDEO_STILL = /\b(?:video frame|video still|still from (?:the|a|my|his|her) (?:video|clip|recording|footage)|frame from (?:the|a|my|his|her) (?:video|clip|recording|footage)|screenshot (?:of|from) (?:the|a|my|his|her) (?:video|clip|recording)|from the (?:action )?cam(?:era)? footage)\b/i;
 
 /**
- * A photo the character describes as a still from a video ("video frame — …") is a frame: the camera was set
- * down, and whoever sends it can be in it. Other markers stay as they are.
+ * A photo the character describes as a far still from a video ("video frame — the whole bed from the tripod") is a
+ * frame: the camera was set down far off, and whoever sends it can be in it. A close one stays a photo. Other markers stay as they are.
  * @template {{ kind: string, description: string }} T
  * @param {T} marker
  * @returns {T}
  */
 export function asFrame(marker) {
-    return marker?.kind === 'photo' && VIDEO_STILL.test(String(marker.description ?? '')) ? { ...marker, kind: 'frame' } : marker;
+    return marker?.kind === 'photo' && isVideoStill(marker) && !CLOSE_STILL.test(String(marker.description ?? '')) ? { ...marker, kind: 'frame' } : marker;
+}
+
+/** A close shot: a frame is a far one, so a close still from a video stays a photo */
+const CLOSE_STILL = /\b(?:close-?up|close crop|closer crop|tight crop|tight shot|cropped|close on|extreme close|macro|just (?:her|his) face|face only)\b/i;
+
+/**
+ * Whether a photo is described as a still from a video ("video frame — …"): whoever sends it can be in it,
+ * as it was filmed, not taken by them.
+ * @param {{ kind: string, description: string }} marker
+ * @returns {boolean}
+ */
+export function isVideoStill(marker) {
+    return (marker?.kind === 'photo' || marker?.kind === 'frame') && VIDEO_STILL.test(String(marker.description ?? ''));
 }
 
 /**

@@ -79,6 +79,7 @@ import {
     fixReverseCowgirl,
     fixOverEdgeView,
     asFrame,
+    isVideoStill,
     addSexHeat,
     markGuards,
     cardLoras,
@@ -1560,8 +1561,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             if (body && typeof reply.framing?.[base.name] === 'string') {
                 framing[base.avatar] = reply.framing[base.name];
             }
-            // A frame from a set-down camera: no one is out of it as the one filming, the sender least of all
-            if (marker.kind === 'frame' && framing[base.avatar] === 'out' && base.avatar === character?.avatar) {
+            // A frame, or any still from a video: no one is out of it as the one filming, the sender least of all
+            if ((marker.kind === 'frame' || isVideoStill(marker)) && framing[base.avatar] === 'out' && base.avatar === character?.avatar) {
                 framing[base.avatar] = '';
             }
         }
