@@ -1,13 +1,14 @@
 // Pure helpers for Phone Photos. No SillyTavern or DOM access here, so they can be tested in Node.
 
-export const KINDS = ['photo', 'selfie', 'screenshot'];
+export const KINDS = ['photo', 'selfie', 'screenshot', 'frame'];
 
 /**
- * A photo marker as characters write it: [📷 Photo: description], [📷 Selfie: …], [📷 Screenshot: …].
+ * A photo marker as characters write it: [📷 Photo: description], [📷 Selfie: …], [📷 Screenshot: …], or [🎬 Frame: …] for a still
+ * from a video a camera that was set down recorded (a tripod, an action camera, a phone leaning on something).
  * In rendered HTML the description may contain tags such as <q> or <em>, which [^\]] still allows.
  * Use only through matchAll/replace, which handle the global flag's lastIndex.
  */
-const MARKER = /\[\s*(?:📷|📸)️?\s*(photo|selfie|screenshot)\s*:\s*([^\]]+?)\s*\]/giu;
+const MARKER = /\[\s*(?:📷|📸|🎬|🎥|📹)️?\s*(photo|selfie|screenshot|frame)\s*:\s*([^\]]+?)\s*\]/giu;
 
 const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: ' ' };
 
@@ -744,6 +745,10 @@ const SELF_WORDS = /^(?:(?:her|him|them|my|your)sel(?:f|ves)|themself|self|me|i)
  *   it, else ''; self: whether the sender holds it
  */
 export function readCamera(camera, { kind, description = '', prompt = '', photographer = '', people = [] }) {
+    // A frame from a video: the camera was set down, and no one holds it
+    if (kind === 'frame') {
+        return { mode: 'propped', holder: '', self: false };
+    }
     if (kind !== 'photo' && kind !== 'selfie') {
         return { mode: '', holder: '', self: false };
     }
@@ -3123,7 +3128,10 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
             + '(their hands, their body below the face), unless the description says so (a mirror). '
             + `A description that says her or him without naming anyone means ${photographer}, and so does one that says I, me or my (my view, from my pillow). `
             + 'A photo someone else takes is never a selfie: no selfie, mirror selfie or arm\'s length; it\'s their pov, from where they are (from behind, from above, from below). '
-            + 'Screenshot: show only the picture inside it (such as a profile photo), with no phone, app screen or text.',
+            + 'Screenshot: show only the picture inside it (such as a profile photo), with no phone, app screen or text. '
+            + 'Frame: a still from a video recorded by a camera that was set down (a tripod, an action camera, a phone leaning on something): '
+            + 'the whole scene from where it stands, everyone in it whole, no one holding a camera or a phone. '
+            + `Whoever the description names, or calls her or him, is in a frame, ${photographer} too: never left out as the one who filmed it.`,
         'One picture is one shot. When the description tells of several (a second shot, another one, then one from lower), draw only the first: '
             + 'its angle, framing, pose and what it shows, with nothing from the others.',
         viewRules,
@@ -3161,7 +3169,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
     const placeSoFar = (rated && place ? `\nPlace so far: ${place}` : '') + (lastShot ? `\nPicture before: ${lastShot}` : '');
     sections.push(pov
         ? `The view:\nSeen by: ${photographer}, through their own eyes\n${doing ? `Doing: ${doing}\n` : ''}Seeing: ${marker.description}${placeSoFar}`
-        : `The photo:\nKind: ${kindLabel}\n${marker.kind === 'photo' ? 'Sent' : 'Taken'} by: ${photographer}\nDescription: ${marker.description}${placeSoFar}`);
+        : `The photo:\nKind: ${kindLabel}\n${marker.kind === 'photo' || marker.kind === 'frame' ? 'Sent' : 'Taken'} by: ${photographer}\nDescription: ${marker.description}${placeSoFar}`);
     const replyLines = [pov ? '' : 'Why: …', pov ? '' : 'Camera: …', rated ? 'Rating: …' : '', ...bases.map(base => `Outfit ${base.name}: …`), rated ? 'Place: …' : '', 'Prompt: …', format === 'hybrid' ? 'Sentence: …' : ''].filter(Boolean);
     return { systemPrompt, prompt: `${sections.join('\n\n')}\n\nReply with these lines:\n${replyLines.join('\n')}` };
 }
@@ -3437,6 +3445,7 @@ export function buildNudge(frequency, { characterName, userName, recentPhoto }) 
             : `${characterName} hasn't sent ${userName} a photo in a while. If ${characterName} is texting and something is worth showing (an outfit, a place, a moment), ${characterName} can send one.`;
     return `[Photos: ${when} A photo ${characterName} sends is written as [📷 Selfie: description] when ${characterName} takes it of themself (in a mirror too), `
         + 'or [📷 Photo: description] otherwise, right where it\'s sent, describing only what can be seen: clothes, place, pose, expression, framing. '
+        + `A still from a video ${characterName} recorded with the camera set down (a tripod, an action camera, the phone propped up) is [🎬 Frame: description], showing the whole scene. `
         + 'Never only tell of sending a photo: write its marker.]';
 }
 
@@ -3490,9 +3499,9 @@ const SENDER_STAMP = /\*\*\[([^\]\n]+?) (\d{1,2}):(\d{2})\]\*\*/g;
  * @returns {string}
  */
 function formatMarker(photo) {
-    const label = photo.kind === 'photo' ? 'Photo' : photo.kind === 'screenshot' ? 'Screenshot' : 'Selfie';
+    const label = photo.kind === 'photo' ? 'Photo' : photo.kind === 'screenshot' ? 'Screenshot' : photo.kind === 'frame' ? 'Frame' : 'Selfie';
     const description = String(photo.description).replace(/[[\]]/g, '').replace(/\s+/g, ' ').trim();
-    return `[📷 ${label}: ${description}]`;
+    return `[${photo.kind === 'frame' ? '🎬' : '📷'} ${label}: ${description}]`;
 }
 
 /**
@@ -3671,6 +3680,20 @@ const LANDSCAPE_HINTS = /\b(panorama|panoramic|landscape|skyline|scenery|horizon
 /** Words for a phone set down somewhere to take the picture by itself */
 const PROPPED_HINTS = /\b(?:propped|prop(?:ped|ping)? (?:it|the phone|my phone)|nightstand|night stand|bedside table|dresser|tripod|(?:self-)?timer|set (?:it|the phone|my phone) (?:up|down)|phone stand|leaning against the lamp|recording|filming)\b/i;
 
+/** A photo the character describes as a still from a video: a frame */
+const VIDEO_STILL = /\b(?:video frame|video still|still from (?:the|a|my|his|her) (?:video|clip|recording|footage)|frame from (?:the|a|my|his|her) (?:video|clip|recording|footage)|screenshot (?:of|from) (?:the|a|my|his|her) (?:video|clip|recording)|from the (?:action )?cam(?:era)? footage)\b/i;
+
+/**
+ * A photo the character describes as a still from a video ("video frame — …") is a frame: the camera was set
+ * down, and whoever sends it can be in it. Other markers stay as they are.
+ * @template {{ kind: string, description: string }} T
+ * @param {T} marker
+ * @returns {T}
+ */
+export function asFrame(marker) {
+    return marker?.kind === 'photo' && VIDEO_STILL.test(String(marker.description ?? '')) ? { ...marker, kind: 'frame' } : marker;
+}
+
 /**
  * Whether a picture should be portrait or landscape. Selfies and screenshots are taken with the phone
  * upright; photos are too, unless the description suggests a wide scene.
@@ -3678,6 +3701,10 @@ const PROPPED_HINTS = /\b(?:propped|prop(?:ped|ping)? (?:it|the phone|my phone)|
  * @returns {'portrait' | 'landscape'}
  */
 export function chooseOrientation(marker) {
+    // A frame from a video a set-down camera recorded takes the room in, like a phone set down
+    if (marker.kind === 'frame') {
+        return 'landscape';
+    }
     // A phone set down somewhere (on the nightstand, on a timer) takes the room in, lying on its side
     if ((marker.kind === 'photo' || marker.kind === 'selfie') && PROPPED_HINTS.test(marker.description) && !/\bmirror\b/i.test(marker.description)) {
         return 'landscape';

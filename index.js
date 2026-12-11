@@ -78,6 +78,7 @@ import {
     bareForAct,
     fixReverseCowgirl,
     fixOverEdgeView,
+    asFrame,
     cardLoras,
     fixHerRide,
     handsAtWork,
@@ -158,7 +159,7 @@ import {
 const MODULE = 'phone_photos';
 const LOG_PREFIX = '[Phone Photos]';
 const TOAST_TITLE = 'Phone Photos';
-const KIND_LABELS = { photo: 'Photo', selfie: 'Selfie', screenshot: 'Screenshot', pov: 'POV' };
+const KIND_LABELS = { photo: 'Photo', selfie: 'Selfie', screenshot: 'Screenshot', frame: 'Frame', pov: 'POV' };
 const SOURCES = { imagegen: 'Image Generation (its current source)', kyrune: 'Kyrune' };
 
 const DEFAULT_SETTINGS = Object.freeze({
@@ -170,8 +171,8 @@ const DEFAULT_SETTINGS = Object.freeze({
      * for it, have the prompt model write the marker into the message, where the photo is sent
      */
     catchPhotos: true,
-    autoKinds: Object.freeze({ photo: true, selfie: true, screenshot: false }),
-    tags: Object.freeze({ photo: '', selfie: 'selfie, looking at viewer', screenshot: '' }),
+    autoKinds: Object.freeze({ photo: true, selfie: true, screenshot: false, frame: true }),
+    tags: Object.freeze({ photo: '', selfie: 'selfie, looking at viewer', screenshot: '', frame: '' }),
     maxPerMessage: 3,
     showCaptions: true,
     /** Pick portrait or landscape per picture; off uses Image Generation's width and height */
@@ -1476,6 +1477,8 @@ async function getPictureBases(marker, message, style, onStage) {
  *   place: where it is, saved so the next picture there starts from it; propped: the phone was set down somewhere, so it's landscape
  */
 async function preparePicture(marker, message, { promptOverride = '', onStage = () => {} } = {}) {
+    // A photo described as a still from a video is a frame: the camera was set down, and the sender can be in it
+    marker = asFrame(marker);
     const settings = getSettings();
     const character = findCharacter(message)?.character;
     const style = chooseStyle(settings.characterStyles[character?.avatar ?? ''] || '', settings.promptStyle);
@@ -1554,6 +1557,10 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             wearing[base.avatar] = body ? (tagModel ? fixBodysuit(worn, `${said}. ${base.outfit ?? ''}`) : worn) : '';
             if (body && typeof reply.framing?.[base.name] === 'string') {
                 framing[base.avatar] = reply.framing[base.name];
+            }
+            // A frame from a set-down camera: no one is out of it as the one filming, the sender least of all
+            if (marker.kind === 'frame' && framing[base.avatar] === 'out' && base.avatar === character?.avatar) {
+                framing[base.avatar] = '';
             }
         }
         if (body && tagModel) {
@@ -2045,7 +2052,7 @@ async function requestPicture(marker, message, options = {}) {
     // A POV on one of your messages goes to the character's gallery too
     const characterName = message.is_user ? character?.name || context.name2 : message.name || context.name2;
     const { prompt, negative: written, style, outfits, intent, place, propped, sideView } = await preparePicture(marker, message, { ...options, onStage });
-    const orientation = settings.autoOrientation ? (propped || sideView ? 'landscape' : chooseOrientation(marker)) : '';
+    const orientation = settings.autoOrientation ? (propped || sideView ? 'landscape' : chooseOrientation(asFrame(marker))) : '';
     const size = orientation ? getDimensions(orientation, settings.size) : null;
     const model = await pickModel(character);
     if (useKyrune) {
