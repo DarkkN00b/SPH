@@ -1274,6 +1274,8 @@ const GARMENTS = [
     /\bhoodie\b/i, /\b(?:tank top|crop top|top|camisole)\b/i, /\b(?:jacket|blazer|coat)\b/i, /\bbodysuit\b/i, /\b(?:robe|bathrobe)\b/i, /\btowel\b/i, /\b(?:heels|pumps|stilettos)\b/i,
     /\bboots\b/i, /\b(?:shoes|sneakers|trainers|sandals|clogs)\b/i, /\b(?:stockings|thighhighs|tights|pantyhose|fishnets)\b/i, /\b(?:socks|kneehighs)\b/i, /\bscrubs\b/i,
 ];
+/** How someone looks, which a silhouette doesn't show */
+const LOOKISH = /\b(?:hair|eyes|skin|freckles|breasts|nipples|areolae|lips|lipstick|makeup|blush|tattoos?|piercings?|beard|stubble|muscular|abs|pubic)\b/i;
 /** Glasses, which someone has or hasn't, not sunglasses put on for the sun */
 const EYEWEAR = /^(?!.*\bsunglasses\b)(?:[\w-]+ )*(?:glasses|eyeglasses|spectacles|eyewear)$/i;
 /** Clothes in the plural: "wears jeans", not "a jeans" */
@@ -1795,9 +1797,9 @@ const OVER_UNDERWEAR = [
 const MOVED = /\b(?:aside|pull|pulled|down|torn|lift|lifted|around|off|removed|no)\b/i;
 
 /**
- * Clothes out of the way of the act: still listed in sex, facesitting or his mouth on her, her pajama bottoms stayed
- * on with her panties aside, and the model drew her panties on with her pussy bare below them. Panties go aside;
- * trousers, shorts and tights come down; what's torn, aside or down already stays.
+ * Her panties out of the way of the act: still listed in sex, facesitting or his mouth on her, they stayed on with her
+ * pussy drawn bare below them. They go aside; what's aside or off already stays. (Her trousers come off in
+ * mergeBasePrompts, on her own clothes: a bare "pants pull" pulled his down.)
  * @param {string} prompt
  * @returns {string}
  */
@@ -1812,18 +1814,28 @@ export function bareForAct(prompt) {
     if (own.some(tag => UNDERWEAR.test(tag) && !MOVED.test(tag)) && !own.some(tag => /^(?:panties aside|panty pull|clothing aside|no panties)$/i.test(tag) || (UNDERWEAR.test(tag) && MOVED.test(tag)))) {
         add.push('panties aside');
     }
-    for (const [wear, pulled] of OVER_UNDERWEAR) {
-        // (black pantyhose, torn pantyhose: already out of the way)
-        const word = new RegExp(wear.source.replace(/^\^\(\?:\[\\w-\]\+ \)\*/, '\\b').replace(/\$$/, '\\b'), 'i');
-        if (own.some(tag => wear.test(tag) && !MOVED.test(tag)) && !own.some(tag => word.test(tag) && MOVED.test(tag)) && !own.some(tag => tag.toLowerCase() === pulled)) {
-            add.push(pulled);
-        }
-    }
     if (!add.length) {
         return String(prompt ?? '');
     }
     tags.splice(start < 0 ? tags.length : start, 0, ...add);
     return tags.join(', ');
+}
+
+/**
+ * Her own clothes in an act that needs her bare between the legs: trousers, shorts and pajama bottoms off (left on,
+ * they were drawn on her with her panties aside), plain tights torn; what's down, torn or aside already stays.
+ * @param {string[]} outfit Her outfit tags
+ * @returns {string[]}
+ */
+function bareOutfit(outfit) {
+    const moved = (/** @type {RegExp} */ wear) => outfit.some(tag => new RegExp(wear.source.replace(/^\^\(\?:\[\\w-\]\+ \)\*/, '\\b').replace(/\$$/, '\\b'), 'i').test(tag) && MOVED.test(tag));
+    const [pants, shorts, tights] = OVER_UNDERWEAR.map(([wear]) => wear);
+    return outfit.flatMap((tag) => {
+        if ((pants.test(tag) && !MOVED.test(tag) && !moved(pants)) || (shorts.test(tag) && !MOVED.test(tag) && !moved(shorts))) {
+            return [];
+        }
+        return tights.test(tag) && !MOVED.test(tag) && !moved(tights) ? [tag, 'torn pantyhose'] : [tag];
+    });
 }
 
 /** A shy or nervous face */
@@ -2542,6 +2554,28 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
     return { prompt: [...new Set(tags), ...sentence].join(', '), negative };
 }
 
+/** Tags that are his in reverse cowgirl, or that turn her round to face him */
+const NOT_REVERSE = /^(?:on back|lying|lying on back|straddling|kneeling|from below)$/i;
+
+/**
+ * Reverse cowgirl seen from in front of her, outside her own view: the writer's tags for him (on back, lying) and
+ * straddling turned her round to face him, every time; without them, with sex from behind, she faced the camera with
+ * his head behind her on two seeds of two.
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function fixReverseCowgirl(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    if (!tags.some(tag => /^reverse cowgirl position$/i.test(tag)) || tags.some(tag => POV_TAG.test(tag))) {
+        return String(prompt ?? '');
+    }
+    const kept = tags.filter(tag => !NOT_REVERSE.test(tag));
+    kept.push(...['sex from behind', 'spread legs'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    return [...kept, ...(start < 0 ? [] : all.slice(start))].join(', ');
+}
+
 /** Her legs around his waist in the writer's words: Danbooru's leg lock */
 const LEGS_AROUND = /^(?:her )?legs? (?:wrapped |locked )?around (?:his |the man's |another's |partner's )?(?:waist|hips|back)$/i;
 /** What holds him up off her: with it he kneeled upright and her legs went up in the air */
@@ -2753,7 +2787,9 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
         // Glasses aren't clothes: an outfit line gave Marco glasses he doesn't have (another man in the card wears them)
         const eyewear = splitTags(base.looks).some(tag => EYEWEAR.test(tag));
         // In her own view his clothes go into the sentence: as tags, his shirt was drawn on her
-        const outfit = splitTags(base.outfit ?? '').filter(tag => !(EYEWEAR.test(tag) && !eyewear)).filter(tag => !(framing === 'body' && HAIRSTYLE.test(tag)) && !(hersOnly && gender === 'male' && (GARMENTS.some(garment => garment.test(tag)) || /^(?:open|unbuttoned|rolled-up|bare|long|short)[ -]/i.test(tag))));
+        // (in an act that needs her bare, her trousers are off)
+        const bare = gender === 'female' && tags.some(tag => BARE_ACT.test(tag));
+        const outfit = (bare ? bareOutfit : (/** @type {string[]} */ list) => list)(splitTags(base.outfit ?? '')).filter(tag => !(EYEWEAR.test(tag) && !eyewear)).filter(tag => !(framing === 'body' && HAIRSTYLE.test(tag)) && !(hersOnly && gender === 'male' && (GARMENTS.some(garment => garment.test(tag)) || /^(?:open|unbuttoned|rolled-up|bare|long|short)[ -]/i.test(tag))));
         // How the hair is worn now, from the outfit line, replaces a hairstyle the base prompt still has
         const hairNow = outfit.some(tag => HAIRSTYLE.test(tag));
         // Someone with their own outfit line is as bare as it says, not as bare as everyone else
@@ -2768,6 +2804,14 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
             ...outfit,
         ];
     });
+    // Silhouettes behind glass or a curtain: only their shapes and pose; with their looks in it, the model drew them
+    // whole and detailed through the glass
+    if (tags.some(tag => /^(?:silhouette|silhouettes|dark silhouette)$/i.test(tag))) {
+        const shapes = tags.filter(tag => !COUNT_TAG.test(tag) && !LOOKISH.test(tag) && !isSentence(tag));
+        const said = tags.filter(tag => isSentence(tag));
+        return ensureTags([...shapes, ...['backlighting', 'dark silhouette', 'shadow'].filter(tag => !shapes.some(own => own.toLowerCase() === tag)), ...said].join(', '),
+            peopleCount(given.map(base => guessGender(base.looks))));
+    }
     const faceTags = [...facesOut].filter(tag => !tags.some(own => own.toLowerCase() === tag));
     const baseTags = [...blocks.flat(), ...faceTags];
     if (!baseTags.length) {
@@ -2949,7 +2993,10 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + 'not ejaculation, which every model draws as that rope; ejaculation stays for him coming inside her or on her stomach. '
         + 'When the act needs her bare between the legs, what she still wears there is out of the way: panties aside, pants pull, shorts pull, skirt lift. '
         + 'His cock just pulled out of her after he came inside is pulling out, penis, cum in pussy, cum string; with the condom still on it, used condom on penis. '
-        + 'His hand up under her top on her breast is hand under clothes and breast grab; her sitting on his face is facesitting. '
+        + 'His hand up under her top on her breast is hand under clothes and breast grab; her sitting on his face is facesitting; her hand guiding his cock into her is guided penetration. '
+        + 'Reverse cowgirl seen from in front of her is reverse cowgirl position, sex from behind, spread legs, never straddling, on back or lying (those are his, and turn her round); '
+        + 'the sentence puts her front and face to the camera and his head behind her back. '
+        + 'Silhouettes behind frosted glass, a curtain or a screen: silhouette and their pose, nothing of how they look; the sentence says only their dark shapes show. '
         + 'Bodies in sex are wet, as much as she\'s aroused: read how aroused she is from the latest messages alongside how she feels, and tag it on her body. '
         + 'Barely: no flush, dry. Getting there: blush, parted lips, erect nipples, a little pussy juice. Very: heavy blush, sweat, panting, wet pussy, pussy juice, '
         + 'and his penis glistening wet with her (say so in the sentence too: his cock glistening with her wetness). At the peak: trembling, pussy juice dripping, pussy juice trail. '
@@ -3977,10 +4024,11 @@ export const LORA_PRESETS = [
     // A phone set down takes the room in (civitai.com/models/2923342, V3, made for MiaoMiao 1.6): from where it stands, at
     // furniture height, the act whole; in a side view of prone bone he lay on her instead of hovering above her. On ten
     // set-down scenes 0.5 kept the act big and readable with the room; 0.8 pulled back and centred, but only it gave a
-    // phone lying flat on the floor its low angle. "phone set down" and "phone on floor" aren't prompt tags: they're what
-    // the extension knows of the camera
+    // phone lying flat on the floor its low angle. Its strength is the distance: 0.3 close to them (the nightstand, the
+    // foot of the bed, the coffee table), 0.5 the room, 0.8 far; framing tags hardly moved it. "phone set down", "phone
+    // near" and "phone on floor" aren't prompt tags: they're what the extension knows of the camera
     { label: 'Fixed View', match: /fixed[\s_-]*(?:perspective|view)|\bfpv\b/i, architecture: 'anima',
-        when: 'phone on floor = 0.8; phone set down', add: 'fixed perspective view; from side = side perspective view', strength: 0.5 },
+        when: 'phone on floor = 0.8; phone near = 0.3; phone set down', add: 'fixed perspective view; from side = side perspective view', strength: 0.5 },
     // Pulling out right after he came inside her (civitai.com/models/467896, AnimaV5): a string of cum from her to his tip;
     // without it cum only dripped out of her (2 seeds of 2). Its triggers as its page gives them: ctrail_a, pulling out
     // penis, cum string for all, then vtp_a from her pussy, atp_a from her ass, mtp_a from her mouth; 0.8 to 1
@@ -4007,6 +4055,11 @@ export const LORA_PRESETS = [
     { label: 'Over the Edge', match: /over[\s_-]*(?:the[\s_-]*)?edge/i, architecture: 'anima',
         when: `pov = 0; ${['upside-down', 'upside down'].flatMap(down => ['fellatio', 'irrumatio', 'deepthroat'].map(act => `${down} + ${act}`)).join(', ')}`,
         add: 'upside-down head, head off edge of bed', strength: 0.7 },
+    // Her tongue on his balls (civitai.com/models/2440417): from the side 2 of 2; through his eyes she licked the tip 6 of 6,
+    // with or without it
+    { label: 'Ball Lick', match: /ball[\s_-]*lick/i, architecture: 'anima', when: 'pov = 0; licking testicles, testicle sucking', add: 'balllicking, penis on face', strength: 1 },
+    // Her hand guiding his cock into her (civitai.com/models/619646): 2 of 2, none without it
+    { label: 'Guided Pen', match: /guided[\s_-]*pen/i, architecture: 'anima', when: 'guided penetration', add: 'guided penetration, penis', strength: 0.8 },
     // What reaches towards the camera, near and big (civitai.com/models/2837463, v0.0.1): its trigger is foreshortening.
     // A glass held out to the viewer was set down on the bed without it (two seeds of two), though the writer tagged
     // reaching towards viewer and foreshortening; with it at 0.8 it was held out. Plain selfies and his view of sex hardly

@@ -76,6 +76,7 @@ import {
     addSkinContrast,
     calmShyFace,
     bareForAct,
+    fixReverseCowgirl,
     fixHerRide,
     handsAtWork,
     withoutViewerFace,
@@ -1662,6 +1663,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             body = ride.prompt;
             avoid.splice(0, avoid.length, ...avoid.filter(tag => tag !== 'looking at viewer'));
         }
+        // Reverse cowgirl seen from in front of her: his tags and straddling turn her round
+        body = fixReverseCowgirl(body);
         // Her legs around his waist as she lies on her back: he lies on her, or they go up in the air
         body = fixLegLock(body);
         // A tan man next to a pale woman: interracial, and the sentence says whose skin is darker, or his tan fades
@@ -1937,6 +1940,8 @@ async function saveToGallery(image, format, characterName) {
 
 /** A phone lying flat (on the floor, the bed), not standing up: Fixed View takes it from low down */
 const PHONE_LYING = /\b(?:lying|laid|lies|flat|face up)\b[^.]{0,40}\b(?:floor|ground|bed|mattress|carpet|rug)\b/i;
+/** A phone set down right by them: Fixed View takes them close, not the room */
+const PHONE_NEAR = /\b(?:night ?stand|bedside(?: table)?|foot of the bed|end of the bed|on the bed|coffee table|armrest|(?:beside|next to) (?:us|them|the bed|the couch|the sofa))\b/i;
 
 /**
  * Makes one picture with Kyrune and saves it to the gallery.
@@ -2059,7 +2064,7 @@ async function requestPicture(marker, message, options = {}) {
                 // One the key doesn't have (another account's) is left out, not sent
                 available: kyruneLoras && kyruneLorasKey === settings.kyruneKey.trim() ? kyruneLoras.map(lora => lora.id) : null,
                 // A phone set down takes the room in (Fixed View); lying flat on the floor or the bed, from low down
-                context: propped ? ['phone set down', ...(PHONE_LYING.test(String(marker.description ?? '')) ? ['phone on floor'] : [])] : [],
+                context: propped ? ['phone set down', ...(PHONE_LYING.test(String(marker.description ?? '')) ? ['phone on floor'] : PHONE_NEAR.test(String(marker.description ?? '')) ? ['phone near'] : [])] : [],
             }));
             if (loras.length) {
                 console.debug(LOG_PREFIX, 'LoRAs', loras);
