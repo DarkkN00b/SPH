@@ -1948,6 +1948,15 @@ export function withoutComicEffects(prompt) {
     return { prompt: kept.join(', '), negative: orgasm ? ['emphasis lines'] : ['emphasis lines', 'motion lines'] };
 }
 
+/**
+ * What a picture with love bites keeps out: "a trail of love bites down her chest" drew red trickles like blood.
+ * @param {string} prompt
+ * @returns {string[]} negative tags
+ */
+export function markGuards(prompt) {
+    return /\b(?:love ?bites?|hickeys?|bite marks?)\b/i.test(String(prompt ?? '')) ? ['blood', 'bleeding', 'blood drip', 'injury'] : [];
+}
+
 /** Sex in the picture, by the act: it gets sweat, wetness and movement */
 const HEAT_ACT = /^(?:sex|vaginal|anal|sex from behind|doggystyle|missionary|cowgirl position|reverse cowgirl position|girl on top|mating press|prone bone|standing sex|spooning|suspended congress|piledriver \(sex\)|leg lock|full nelson|amazon position|lotus position)$/i;
 /** She's on top or taken from behind, breasts free: they move */

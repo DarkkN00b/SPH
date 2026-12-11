@@ -80,6 +80,7 @@ import {
     fixOverEdgeView,
     asFrame,
     addSexHeat,
+    markGuards,
     cardLoras,
     fixHerRide,
     handsAtWork,
@@ -1692,6 +1693,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         body = bareForAct(body);
         // Sex that looks lived: sweat, her wetness, breathing hard, movement
         body = addSexHeat(body);
+        // Love bites, not wounds
+        avoid.push(...markGuards(body));
         // Feet draw with extra toes (the footjob LoRA's page asks for a fix for extra digits)
         if (/(?:^|,\s*)footjob(?:,|$)/i.test(body)) {
             avoid.push('extra toes', 'bad feet');
