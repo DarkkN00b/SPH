@@ -202,6 +202,7 @@ Some LoRAs have their use built in, found by their name on Kyrune. Once you've u
 | [Sagging Breasts](https://civitai.com/models/139131) (a name starting "Sagging Breasts") | lying on her back or side (`lying on back`, `missionary`, `mating press`…), never in her own view or face down, nor with a small or flat chest | `sagging breasts, breasts apart` | 0.5 |
 | [Breasts gravity slider](https://civitai.com/models/2533936) (named Breast Gravity) | bare or large breasts (`breasts`, `nipples`, `1girl` + `nude`, `large breasts`…), never small or flat ones | `breasts` | 2 (1 hardly showed) |
 | [Hanging Breasts](https://civitai.com/models/2558725) | `hanging breasts`, `all fours`, `doggystyle`, `bent over` | `hanging breasts` | 0.8 |
+| [Foreshortening](https://civitai.com/models/2837463) | something held out or reaching towards the camera (`reaching towards viewer`, `outstretched arm`…) and arm's-length selfies; never in her own view or with someone lying down | `foreshortening` | 0.8 |
 
 With Kyrune and an Anima model they're all always there, and each comes in only when the prompt model's tags call for it: a selfie with coffee gets none of them, doggy with his hands on her ass gets Hanging and Squishy's ass triggers.
 
@@ -211,17 +212,21 @@ How they did, each taken out of the full set in turn on 8 scenes, 2 seeds each (
 - **Squishy:** fingers sink in with it, rest on top without it.
 - **Sagging Breasts:** the only one that spread her breasts to the sides when she lies on her back (both seeds). Elsewhere it stretched them bigger: leaning over him they went round as balloons, and in her own view it drew a man in front of her or a second pair of breasts. So it's used lying down only, next to Breast Gravity rather than in its place, and at 0.5: they spread as well as at 0.8 and grew less.
 
+- **Foreshortening:** a man holding out a glass to the camera set it down on the bed without it, on both seeds, though the prompt said reaching towards viewer; with it he held it out. A selfie's arm reached towards the camera instead of out to the side. In her own view it made her breasts bigger, and in his view of her on her back it turned her round, so those are left out.
+- **Not built in:** the [BadAnatomy](https://civitai.com/models/2832931) negative LoRA. At -0.3 the pictures hardly changed; at -0.6 they changed but weren't better (a stranger in the background, a tangled leg).
+
 **No longer used.** Until 0.16.4 six more were added by themselves: [ass grab](https://civitai.com/models/2906062), [ass ripple](https://civitai.com/models/2625147), [nipple](https://civitai.com/models/2385403), and the [pubic hair](https://civitai.com/models/2521709), [breast size](https://civitai.com/models/2100839) and [ass size](https://civitai.com/models/2524206) sliders. Taken out one at a time of scenes from real chats with the same seeds, then all six at once, the pictures were as good or better without them. With Ass Ripple and Ass Grab her bottom came out huge and her face out of the frame, even when she was looking back at the camera, and no ripple ever showed. The others changed next to nothing, as the size and `shaved pussy` tags do it alone. They're taken out of your list once, unless you changed one's fields. Add one with **+** and it comes with the fields it had: the pubic hair slider is still worth it for a full bush (`hairy pussy`, strength 1).
 
 **Where they come from.** Each is on Civitai, in its Anima version. On another Kyrune account, upload these on kyrune.red under the same names. A LoRA's Kyrune id is made from its file (`user:` and the start of its SHA-256), so the same file gets the same id and the list goes on working. If you upload another version, it gets another id. When the list loads, each entry is then pointed at the key's LoRA with the same name or the same built-in use, and its own strength, tags and triggers are kept. A LoRA the key doesn't have is left out of pictures, never sent.
 
 | Name on Kyrune | Civitai version | File |
 |---|---|---|
-| Female POV | [Female POV, anima](https://civitai.com/models/427349?modelVersionId=2948925) | `FemPOVAnima.safetensors` |
-| Breast Gravity | [Breasts gravity slider (Perky ====> Sagging breasts), Anima](https://civitai.com/models/2533936?modelVersionId=2974276) | `Perky-saggingBreastsAnima.safetensors` |
-| squishy & breastass Aima | [Squishy breast,ass, and thighs(pony and Illustrious), vAnima](https://civitai.com/models/894348?modelVersionId=2946258) | `Squishy_breast_ass_and_thighs_vAnima.safetensors` |
-| Hanging Breasts - Anima | [Hanging Breasts, anima-v4.1](https://civitai.com/models/2558725?modelVersionId=3031869) | `hanging-anima-v4.1.safetensors` |
-| Sagging Breasts V2 - Anima | [Sagging Breasts, anima-v4.1](https://civitai.com/models/139131?modelVersionId=3052892) | `sagging-anima-v4.1.safetensors` |
+| FemPOVAnima | [Female POV, anima](https://civitai.com/models/427349?modelVersionId=2948925) | `FemPOVAnima.safetensors` |
+| Perky-Sagging-Breasts-Anima | [Breasts gravity slider (Perky ====> Sagging breasts), Anima](https://civitai.com/models/2533936?modelVersionId=2974276) | `Perky-saggingBreastsAnima.safetensors` |
+| Squishy-Ass-Breast-Anima | [Squishy breast,ass, and thighs(pony and Illustrious), vAnima](https://civitai.com/models/894348?modelVersionId=2946258) | `Squishy_breast_ass_and_thighs_vAnima.safetensors` |
+| Hanging-Breasts-Anima | [Hanging Breasts, anima-v4.1](https://civitai.com/models/2558725?modelVersionId=3031869) | `hanging-anima-v4.1.safetensors` |
+| Sagging-Breasts-Anima | [Sagging Breasts, anima-v4.1](https://civitai.com/models/139131?modelVersionId=3052892) | `sagging-anima-v4.1.safetensors` |
+| Foreshortening-Anima | [Concept > Foreshortening, v0.0.1](https://civitai.com/models/2837463?modelVersionId=3238070) | `foreshortening_v0.0.1_0500_cosine_0200.safetensors` |
 - **Image Generation:** uses its current source, settings and model list. With **Use the model type's quality tags** on, those replace Image Generation's common prompt prefix and negative prompt for these pictures only.
 
 ## Getting more photos

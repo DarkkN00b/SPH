@@ -3820,6 +3820,14 @@ export const LORA_PRESETS = [
     // style drift (trained by block weight). Without it, leaning over him they went round (one seed of two)
     { label: 'Hanging Breasts', match: /hanging[\s_-]*breasts/i, architecture: 'anima',
         when: 'hanging breasts, all fours, doggystyle, bent over, top-down bottom-up', add: 'hanging breasts', strength: 0.8 },
+    // What reaches towards the camera, near and big (civitai.com/models/2837463, v0.0.1): its trigger is foreshortening.
+    // A glass held out to the viewer was set down on the bed without it (two seeds of two), though the writer tagged
+    // reaching towards viewer and foreshortening; with it at 0.8 it was held out. A selfie's arm went towards the camera
+    // instead of out to the side. In her own view her breasts grew with it, and his view of her on her back turned her
+    // round, so those don't get it (2026-12-11, MiaoMiao Harem 1.6)
+    { label: 'Foreshortening', match: /foreshorten/i, architecture: 'anima',
+        when: 'female pov, on back, lying on back, missionary, lying = 0; selfie, reaching towards viewer, foreshortening, outstretched arm, outstretched hand, reaching out, hand towards viewer',
+        add: 'foreshortening', strength: 0.8 },
     // No longer added by themselves (2026-12-11, taken out one at a time of real chat scenes, then all six at once): the
     // pictures were as good or better without them. With Ripple and Ass Grab her bottom came out huge and her face out
     // of frame; the others changed next to nothing. Added by hand, they still come with their fields
