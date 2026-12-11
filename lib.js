@@ -602,6 +602,33 @@ export function findLatestPlace(chat, messageId, { excludeKey = '' } = {}) {
     return '';
 }
 
+/** How a picture is framed: its angle and distance, and whose eyes */
+const SHOT_TAG = /^(?:from (?:above|below|side|behind|the side|outside)|straight-on|three-quarter view|high angle|low angle|dutch angle|dynamic angle|close-up|portrait|upper body|cowboy shot|full body|wide shot|lower body|selfie|mirror selfie|pov|female pov)$/i;
+
+/**
+ * How the latest picture at or before a message was framed, from its prompt, so the next one can be framed
+ * another way: photos in a row came out alike.
+ * @param {{ extra?: any }[]} chat
+ * @param {number} messageId
+ * @param {{ excludeKey?: string }} [options] excludeKey: the picture being made again, in messageId
+ * @returns {string} '' when no picture before has a prompt
+ */
+export function findLatestShot(chat, messageId, { excludeKey = '' } = {}) {
+    for (let i = Math.min(Number(messageId), chat.length - 1); i >= 0; i--) {
+        const photos = chat[i]?.extra?.phone_photos;
+        if (!photos || typeof photos !== 'object') {
+            continue;
+        }
+        const latest = Object.entries(photos)
+            .filter(([key, photo]) => !(i === messageId && key === excludeKey) && typeof photo?.prompt === 'string' && photo.prompt.trim())
+            .sort(([, a], [, b]) => (b.created ?? 0) - (a.created ?? 0))[0];
+        if (latest) {
+            return [...new Set(splitTags(latest[1].prompt).filter(tag => SHOT_TAG.test(tag)).map(tag => tag.toLowerCase()))].join(', ');
+        }
+    }
+    return '';
+}
+
 /** A time of day in a picture's tags that isn't night */
 const NOT_NIGHT = /^(?:(?:late |early )?(?:evening|afternoon|morning|dusk|dawn|sunset|sunrise|twilight)(?: light| sky| sun)?|golden hour|day|daytime|daylight|sunlight|sunbeam|sunny|blue sky|noon)$/i;
 /** A description that says when it is: it wins over the clock */
@@ -1576,6 +1603,10 @@ const ACT_WORDS = {
     'cum in pussy': ['creampie', 'cream pie', 'cum inside', 'internal cumshot'],
     fellatio: ['blowjob', 'blow job', 'sucking cock', 'sucking dick'],
     paizuri: ['titjob', 'tit job', 'titfuck', 'tit fuck', 'boobjob', 'boob job'],
+    irrumatio: ['face fucking', 'face fuck', 'facefuck', 'facefucking', 'throat fucking', 'throatfuck', 'mouth fucking'],
+    anilingus: ['rimming', 'rimjob', 'rim job', 'ass licking', 'licking ass', 'licking anus'],
+    footjob: ['foot job', 'feetjob', 'feet job'],
+    'testicle sucking': ['ball sucking', 'balls sucking', 'sucking balls', 'ball licking', 'licking balls', 'balls licking'],
     doggystyle: ['doggy style', 'doggy-style', 'doggy'],
     cum: ['semen', 'sperm', 'jizz'],
     facial: ['cum facial', 'facial cumshot'],
@@ -2221,7 +2252,7 @@ const HAND_LOOK = /\b(?:skin|tan|tanned|dark-skinned|pale|hairy arms?|tattooed (
 /** Tags that leave a face out of the picture */
 const FACE_OUT = /^(?:head out of frame|face out of frame|faceless(?: male| female)?)$/i;
 /** Tags only a face in the picture has */
-const FACE_SHOWN = /^(?:looking (?:at viewer|up|back|away|to the side|at another)|(?:(?:light|slight|soft|small|wide|open|closed|seductive|tired|smug|evil|crooked|lopsided|faint|happy|half)[- ])*(?:smile|smirk|grin|frown|pout)|smug|(?:parted|biting|licking|glossy) lips?|lip biting|biting own lip|(?:open|closed) (?:mouth|eyes)|half-closed eyes|one eye closed|wink|tongue out|raised eyebrows?|ahegao|rolling eyes|naughty face|bedroom eyes|fucked silly|crying|tears)$/i;
+const FACE_SHOWN = /^(?:looking (?:at viewer|up|back|away|to the side|at another)|(?:(?:light|slight|soft|small|wide|open|closed|seductive|tired|smug|evil|crooked|lopsided|faint|happy|half)[- ])*(?:smile|smirk|grin|frown|pout)|smug|(?:parted|biting|licking|glossy) lips?|lip biting|biting own lip|(?:open|closed) (?:mouth|eyes)|half-closed eyes|one eye closed|wink|tongue out|raised eyebrows?|ahegao|rolling eyes|naughty face|bedroom eyes|fucked silly|crying|tears|expressionless|bored|annoyed|embarrassed|nervous smile|glaring|puffed cheeks)$/i;
 
 /**
  * Settles whether a face the writer left out of a picture ("torso only, the edge of a smirk") is out of it. A
@@ -2355,7 +2386,8 @@ export function fixPovBody(prompt, { hands, onlyMan = false }) {
     const hisView = !tags.some(tag => /^female pov$/i.test(tag));
     // Lying on her back facing him, she looks at him: looking up or her head back is towards the headboard, and the
     // model turns her face upside down
-    const lyingBack = hisView && tags.some(tag => /^(?:on back|lying on back|missionary|mating press)$/i.test(tag));
+    // (her head over the edge of the bed for his cock in her mouth stays upside down)
+    const lyingBack = hisView && tags.some(tag => /^(?:on back|lying on back|missionary|mating press)$/i.test(tag)) && !tags.some(tag => /^(?:fellatio|irrumatio|deepthroat)$/i.test(tag));
     // Her own view lying on her back, him on his stomach between her legs: both tags turned her over
     const herBack = !hisView && tags.some(tag => /^(?:on back|lying on back)$/i.test(tag));
     const kept = dropTags(tags, tag => (!hands && /^pov hands$/i.test(tag)) || (herBack && /^(?:lying )?on stomach$/i.test(tag)) || (onlyMan && hisView && FACELESS_MAN.test(tag))
@@ -2560,10 +2592,10 @@ export function fixHerRide(prompt) {
 /** "his hips … at the top of the frame", with nothing of hers in between */
 const HIS_BODY_AT_TOP = /\b(his|the man's)\b((?:(?!\b(?:her|hers|she)\b)[^.;])*?)\btop (of the (?:frame|picture|image|shot|photo)|edge)\b/gi;
 /** Sex acts in the writer's tags, which bare whoever is in them whatever their outfit line says */
-const BARING_ACT = /\b(?:sex|vaginal|anal|fellatio|handjob|paizuri|cunnilingus|fingering|masturbation|penis|pussy|vulva|vagina)\b/i;
+const BARING_ACT = /\b(?:sex|vaginal|anal|fellatio|irrumatio|anilingus|footjob|handjob|paizuri|cunnilingus|fingering|masturbation|penis|pussy|vulva|vagina)\b/i;
 /** Through someone's own eyes, the writer's tags that put their chest in view, or the rest of them */
 const CHEST_IN_VIEW = /\b(?:breasts?|nipples?|areolae?|cleavage|paizuri|boobs?|topless|bra)\b/i;
-const LOWER_IN_VIEW = /\b(?:sex|vaginal|anal|fellatio|handjob|paizuri|cunnilingus|fingering|masturbation|penis|cock|testicles|pussy|vulva|vagina|crotch|groin|pubic|spread legs|panties|bottomless)\b/i;
+const LOWER_IN_VIEW = /\b(?:sex|vaginal|anal|anus|fellatio|irrumatio|anilingus|footjob|handjob|paizuri|cunnilingus|fingering|masturbation|penis|cock|testicles|pussy|vulva|vagina|crotch|groin|pubic|spread legs|panties|bottomless)\b/i;
 
 /**
  * Puts the base prompts of the people in a picture into its tag prompt: the count tags first, then each
@@ -2747,10 +2779,11 @@ const TRACKER_HEADINGS = {
  *   sentWith: what the message says right after the photo, which often tells why it's sent;
  *   bases: base prompts of added cards' characters in the picture, put into the prompt word for word,
  *   with the outfit from their last picture in this chat; the reply then starts with an Outfit line for each;
- *   place: the place tags of the latest picture before, which the reply's Place line starts from (tag model types)
+ *   place: the place tags of the latest picture before, which the reply's Place line starts from (tag model types);
+ *   lastShot: how the latest picture before was framed, for this one to be framed another way
  * @returns {{ systemPrompt: string, prompt: string }}
  */
-export function buildWriterRequest({ marker, photographer, sheets = [], tracker = '', trackerWhen = 'latest', recent = '', sentWith = '', doing = '', style, bases = [], place = '' }) {
+export function buildWriterRequest({ marker, photographer, sheets = [], tracker = '', trackerWhen = 'latest', recent = '', sentWith = '', doing = '', style, bases = [], place = '', lastShot = '' }) {
     const format = STYLE_PRESETS[style]?.format ?? 'tags';
     // A POV isn't sent to anyone: it's what the user sees right now
     const pov = marker.kind === 'pov';
@@ -2815,8 +2848,9 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
     // Tag models draw an act only when its tags say plainly what it is and what shows of it
     const explicitRule = !rated ? '' : 'Sex is tagged plainly, as Danbooru does, so the act the description gives is the one drawn: '
         + '(when the latest messages have them in the middle of it, that act is in the picture even if the description gives only the pose: her on her hands and knees in front of him is doggystyle, sex, vaginal, penis), '
-        + 'the act (sex, vaginal, anal, fellatio, deepthroat, handjob, paizuri, cunnilingus, fingering, masturbation), its position (missionary, cowgirl position, '
-        + 'reverse cowgirl position, doggystyle, sex from behind, standing sex, against wall, standing split (one leg up), suspended congress (held up off the floor, legs around him), prone bone, spooning, mating press, kneeling; anal for anal sex), hetero for a man and a woman, '
+        + 'the act (sex, vaginal, anal, fellatio, deepthroat, irrumatio for him thrusting into her mouth, handjob, paizuri, footjob, cunnilingus, anilingus for rimming, '
+        + 'testicle sucking, fingering, masturbation), its position (missionary, cowgirl position, '
+        + 'reverse cowgirl position, doggystyle, sex from behind, standing sex, against wall, standing split (one leg up), suspended congress (held up off the floor, legs around him), prone bone, spooning, mating press, kneeling; her head hanging off the edge of the bed for his cock in her mouth is lying on back, upside-down, head back, irrumatio; anal for anal sex), hetero for a man and a woman, '
         + 'the parts in view (penis, pussy, ass, breasts, nipples, testicles) and how bodies touch (hands on another\'s hips, hand on another\'s head, grabbing another\'s ass, '
         + 'arm around neck; her legs around his waist as he lies on her is leg lock, crossed ankles, hug, never him held up off her on his hands). Bare breasts have weight, as the pose gives it: hanging breasts on all fours, bent over or leaning over him, '
         + 'breasts apart lying on her back, bouncing breasts as she rides him or is taken hard; a hand on them squeezes, the flesh giving around the fingers '
@@ -2894,18 +2928,26 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
             + 'And it\'s made to tempt: framed close on what it shows (close-up, upper body, from above into her cleavage, from below), a knowing look at the camera '
             + '(bedroom eyes, half-closed eyes, biting lip, smirk, tongue out, wink), her body angled to show it off (leaning forward, arched back, hip cocked, looking over shoulder), '
             + 'and her hands drawing the eye to it (finger hooked in the waistband, pulling the strap down, holding the hem up).',
-        'Give everyone whose face is in the picture a big, exaggerated expression that fits the moment, as anime draws it, never a blank, polite or posed one: '
-            + '4 or 5 tags for their eyes, eyebrows, mouth and face (looking at viewer for eyes on the camera, open when looking up into it, '
-            + 'and eye contact only for two in the picture looking at each other; half-closed eyes, wide eyes, looking up, looking back, wink, one eye closed, closed eyes, rolling eyes, '
-            + 'raised eyebrow, furrowed brow, v-shaped eyebrows; open mouth, wide open mouth, parted lips, biting lip, tongue out, smirk, wide grin, :d, laughing, pout, '
-            + 'moaning, panting; blush, heavy blush, full-face blush, flushed, sweat, tears, nose blush). Push the feeling past what it is: a smile is a wide grin or a laugh, '
-            + 'teasing is a wink with the tongue out, pleasure is rolling eyes and an open mouth. Their body is caught mid-movement, not standing stiffly '
+        'Give everyone whose face is in the picture the expression and body language of how they feel right now, read from the latest messages: '
+            + 'what they say they feel, their tone and emojis, and what they do, even when the photo description doesn\'t say. Show it clearly, as anime draws it, '
+            + 'with 4 or 5 tags for their eyes, eyebrows, mouth and face (looking at viewer for eyes on the camera, open when looking up into it, '
+            + 'and eye contact only for two in the picture looking at each other), and their body showing it too. The feeling they have, never a stock one: '
+            + 'loving it is half-closed eyes, rolling eyes, open mouth, moaning, panting, heavy blush, tongue out, drooling, with an arched back, toes curling, gripping the sheets, '
+            + 'legs wrapped around him or pulling him closer; playful is a smirk, wink, tongue out, grin or raised eyebrow; happy is a smile, laughing or :d; '
+            + 'shy or nervous is blush, embarrassed, nervous smile, looking away, biting lip, wide eyes, a hand over her mouth or face, hands held close, knees together; '
+            + 'bored or unimpressed is expressionless, bored, half-closed eyes, closed mouth, looking to the side, her chin on her hand or lying limp; '
+            + 'annoyed or upset is annoyed, frown, pout, furrowed brow, glaring, puffed cheeks, crossed arms, and tears or looking down when hurt. '
+            + 'A nervous first time isn\'t pleasure, a bored one isn\'t moaning and someone annoyed isn\'t smiling; a strong feeling is pushed further '
+            + '(pleasure to rolling eyes and an open mouth, a smile to a laugh). Their body is caught mid-movement, not standing stiffly '
             + '(leaning in, leaning forward, arching back, head tilt, hand in hair, looking over shoulder, hip cocked, hair flip, reaching towards viewer, one knee up), '
             + 'and the camera with them: a slight angle where it fits (from slightly above or below, an arm or leg reaching towards the camera, foreshortening), '
             + 'movement in the body itself (hair blowing, hair flip, bouncing breasts), never centred, square to the camera and still. '
             + 'No comic effects (motion lines, motion blur, emphasis lines, trembling, dutch angle, steaming body): they turn a phone photo into a manga panel; '
             + 'trembling only in an orgasm. Close shots (selfies, close-ups, upper body, pov) have depth of field, as a phone camera gives them. '
-            + 'Take it from the photo description first, then their face or expression notes and the mood in the scene notes, then the latest messages.',
+            + 'What they do comes from the photo description first; how they feel from the latest messages, their face or expression notes and the mood in the scene notes.',
+        'Photos in a row shouldn\'t look alike. When a "Picture before" line gives how the last one was framed and the description leaves this one open, '
+            + 'frame it another way that still shows what it\'s meant to and fits whose eyes or phone it is: another angle (from the side, from below, from behind, from above, '
+            + 'a three-quarter view) or distance (close-up, upper body, cowboy shot, full body). A phone propped in the same spot keeps its angle.',
         'Only what a camera sees: no sounds, smells, thoughts, feelings or backstory.',
         'No marks on anyone (handprints, bruises, hickeys, bite marks, scratches) unless the photo description, scene notes or latest messages give them. '
             + 'A touch is a pose (finger on stomach, hand on chest), never the shape it traces (circles, lines), which the image model draws on the skin.',
@@ -2951,7 +2993,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
     if (sentWith && !pov) {
         sections.push(`What ${photographer} writes right after sending it (not in the photo, but it can tell why they send it):\n${sentWith}`);
     }
-    const placeSoFar = rated && place ? `\nPlace so far: ${place}` : '';
+    const placeSoFar = (rated && place ? `\nPlace so far: ${place}` : '') + (lastShot ? `\nPicture before: ${lastShot}` : '');
     sections.push(pov
         ? `The view:\nSeen by: ${photographer}, through their own eyes\n${doing ? `Doing: ${doing}\n` : ''}Seeing: ${marker.description}${placeSoFar}`
         : `The photo:\nKind: ${kindLabel}\n${marker.kind === 'photo' ? 'Sent' : 'Taken'} by: ${photographer}\nDescription: ${marker.description}${placeSoFar}`);
@@ -3781,6 +3823,17 @@ export function loraTriggers(add, promptTags) {
     });
 }
 
+/** Tags that bare her breasts: the weight LoRAs are only for bare ones, or her bra came off for them */
+const BARE_CHEST = ['nude', 'completely nude', 'topless', 'nipples', 'bare breasts', 'breasts out'];
+/**
+ * A LoRA's "Use when" tags for these poses with her breasts bare: nude + on back, topless + on back…
+ * @param {string[]} poses
+ * @returns {string}
+ */
+function whenBare(poses) {
+    return poses.flatMap(pose => BARE_CHEST.map(bare => `${bare} + ${pose}`)).join(', ');
+}
+
 /** Grabs of each part, as the prompt model tags them, and the Squishy LoRA's triggers for that part */
 const SQUISHY_PARTS = [
     ['grabbing another\'s breast, grabbing another\'s breasts, grabbing own breast, grabbing own breasts, hand on another\'s breast, hands on another\'s breast, '
@@ -3810,9 +3863,10 @@ export const LORA_PRESETS = [
     // stretched them bigger (leaning over him they went round as balloons), and in her own view it drew a man in
     // front of her or two pairs (solo focus and pov hands: it's him lying there, under her). At 0.5 they spread as well as at 0.8 and grew less
     { label: 'Sagging Breasts', match: /^sagging[\s_-]*breasts/i, architecture: 'anima',
-        when: 'flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach = 0; lying on back, on back, lying on side, on side, lying, missionary, mating press, breasts apart',
+        when: `flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach = 0; ${whenBare(['lying on back', 'on back', 'lying on side', 'on side', 'lying', 'missionary', 'mating press'])}, breasts apart`,
         add: 'sagging breasts, breasts apart', strength: 0.5, was: [0.8],
-        wasWhen: ['female pov, prone bone, lying on stomach, on stomach = 0; lying on back, on back, lying on side, on side, lying, missionary, mating press, breasts apart'] },
+        wasWhen: ['female pov, prone bone, lying on stomach, on stomach = 0; lying on back, on back, lying on side, on side, lying, missionary, mating press, breasts apart',
+            'flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach = 0; lying on back, on back, lying on side, on side, lying, missionary, mating press, breasts apart'] },
     // A slider, perky (below 0) to sagging (civitai.com/models/2533936, its Anima version): breasts with weight,
     // wherever they show; its trigger is breasts. At 1 it hardly showed on MiaoMiao; 2 is the most. Without it,
     // leaning over him her breasts went round as balloons (one seed of two). It draws small ones large, so with
@@ -3825,7 +3879,8 @@ export const LORA_PRESETS = [
     // Breasts hanging with their weight on all fours or bent over (civitai.com/models/2558725, anima-v4.1); little
     // style drift (trained by block weight). Without it, leaning over him they went round (one seed of two)
     { label: 'Hanging Breasts', match: /hanging[\s_-]*breasts/i, architecture: 'anima',
-        when: 'hanging breasts, all fours, doggystyle, bent over, top-down bottom-up', add: 'hanging breasts', strength: 0.8 },
+        when: `hanging breasts, ${whenBare(['all fours', 'doggystyle', 'bent over', 'top-down bottom-up'])}`, add: 'hanging breasts', strength: 0.8,
+        wasWhen: ['hanging breasts, all fours, doggystyle, bent over, top-down bottom-up'] },
     // What reaches towards the camera, near and big (civitai.com/models/2837463, v0.0.1): its trigger is foreshortening.
     // A glass held out to the viewer was set down on the bed without it (two seeds of two), though the writer tagged
     // reaching towards viewer and foreshortening; with it at 0.8 it was held out. Plain selfies and his view of sex hardly

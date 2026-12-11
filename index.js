@@ -36,6 +36,7 @@ import {
     findTrackerValues,
     formatTracker,
     addPlace,
+    findLatestShot,
     fillFromLooks,
     findClothingNote,
     describeInSentence,
@@ -841,17 +842,18 @@ function getPhotoMoment(marker, message, messageId) {
  * @param {string} style
  * @param {PictureBase[]} [bases]
  * @param {string} [place] The place tags of the latest picture before, for the writer to start from
+ * @param {string} [lastShot] How the latest picture before was framed, for this one to be framed another way
  * @returns {Promise<{ prompt: string, outfits: Record<string, string>, framing: Record<string, import('./lib.js').Framing>,
  *   rating: string, intent: string, camera: string, place: string }>} prompt '' if the model didn't write a usable one; outfits by name ('' when
  *   they aren't in it, or only their hand is); framing: how much of each one it shows, by name; rating: the
  *   writer's rating line, '' when it gave none; intent: why the photo is sent, as the writer saw it; camera:
  *   who holds the camera and how (see readCamera), '' when it didn't say; place: where it is, as tags
  */
-async function writePrompt(marker, message, style, bases = [], place = '') {
+async function writePrompt(marker, message, style, bases = [], place = '', lastShot = '') {
     const scene = await getScene(marker, message);
     const request = buildWriterRequest({
         marker, photographer: scene.characterName, sheets: scene.sheets, tracker: scene.tracker, trackerWhen: scene.trackerWhen,
-        recent: scene.recent, sentWith: scene.sentWith, doing: String(marker.doing ?? ''), style, bases, place,
+        recent: scene.recent, sentWith: scene.sentWith, doing: String(marker.doing ?? ''), style, bases, place, lastShot,
     });
     try {
         /** @param {string} text */
@@ -1519,7 +1521,9 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         // Where the latest picture before was: the writer keeps it while they're still there, so the background stays
         const chat = getContext().chat;
         const placeSoFar = tagModel ? findLatestPlace(chat, chat.indexOf(message), { excludeKey: marker.key }) : '';
-        const reply = await writePrompt(marker, message, style, bases, placeSoFar);
+        // How the latest picture before was framed: this one is framed another way, or photos in a row look alike
+        const shotSoFar = findLatestShot(chat, chat.indexOf(message), { excludeKey: marker.key });
+        const reply = await writePrompt(marker, message, style, bases, placeSoFar, shotSoFar);
         body = reply.prompt;
         writerRating = reply.rating;
         intent = body ? reply.intent : '';
