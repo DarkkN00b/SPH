@@ -1794,10 +1794,13 @@ const CRAZED_WITH_SHY = /^(?:wide eyes|laughing|laugh|grin|wide grin|evil grin|:
  */
 export function calmShyFace(prompt) {
     const tags = splitTags(prompt);
-    if (!tags.some(tag => SHY_FACE.test(tag))) {
+    const shy = tags.some(tag => SHY_FACE.test(tag));
+    // (a grin or a laugh keeps its own face, without wide eyes)
+    const grin = tags.some(tag => /^(?:grin|wide grin|evil grin|laughing|laugh|:d)$/i.test(tag)) && tags.some(tag => /^wide eyes$/i.test(tag));
+    if (!shy && !grin) {
         return { prompt: String(prompt ?? ''), negative: [] };
     }
-    return { prompt: dropTags(tags, tag => CRAZED_WITH_SHY.test(tag)).join(', '), negative: ['crazy smile', 'crazy eyes'] };
+    return { prompt: dropTags(tags, tag => (shy ? CRAZED_WITH_SHY : /^wide eyes$/i).test(tag)).join(', '), negative: ['crazy smile', 'crazy eyes'] };
 }
 
 /** A breast shape the prompt gives (hanging breasts is one too: it has weight) */
@@ -2462,6 +2465,11 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
         negative.push('cunnilingus', '1boy', 'head between thighs');
     }
 
+    // His mouth on her ass: from behind her, the model put him inside her instead
+    if (has(/^anilingus$/i) && !has(/\b(?:sex|vaginal|anal|penis|handjob|fellatio)\b/i)) {
+        negative.push('penis', 'sex', 'vaginal', 'anal');
+    }
+
     if (has(/^(?:fellatio|handjob|deepthroat)$/i)) {
         tags = tags.map(tag => (/^hand on penis$/i.test(tag) ? 'holding penis' : /^hand in another's hair$/i.test(tag) ? 'hand on another\'s head' : tag));
     }
@@ -2951,14 +2959,15 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
             + 'what they say they feel, their tone and emojis, and what they do, even when the photo description doesn\'t say. Show it clearly, as anime draws it, '
             + 'with 4 or 5 tags for their eyes, eyebrows, mouth and face (looking at viewer for eyes on the camera, open when looking up into it, '
             + 'and eye contact only for two in the picture looking at each other), and their body showing it too. The feeling they have, never a stock one: '
-            + 'loving it is half-closed eyes, rolling eyes, open mouth, moaning, panting, heavy blush, tongue out, drooling, with an arched back, toes curling, gripping the sheets, '
-            + 'legs wrapped around him or pulling him closer; playful is a smirk, wink, tongue out, grin or raised eyebrow; happy is a smile, laughing or :d; '
+            + 'loving it is moaning with an open mouth, saliva or drool, half-closed eyes, panting, heavy blush and sweat, or a pleased smile or grin with half-closed or narrowed eyes, '
+            + 'with an arched back, toes curling, gripping the sheets, legs wrapped around him or pulling him closer; rolling eyes and tongue out only at the peak '
+            + '(an orgasm, too far gone to think); playful is a smirk, wink, tongue out, grin or raised eyebrow; happy is a smile, laughing or :d; '
             + 'shy or nervous is blush, embarrassed, a small shy smile, glancing away or shyly up, biting lip, a hand near her mouth or face, hands held close, knees together, '
             + 'never wide eyes with a grin or a laugh, which looks crazed; '
             + 'bored or unimpressed is expressionless, bored, half-closed eyes, closed mouth, looking to the side, her chin on her hand or lying limp; '
             + 'annoyed or upset is annoyed, frown, pout, furrowed brow, glaring, puffed cheeks, crossed arms, and tears or looking down when hurt. '
             + 'A nervous first time isn\'t pleasure, a bored one isn\'t moaning and someone annoyed isn\'t smiling; a strong feeling is pushed further '
-            + '(pleasure to rolling eyes and an open mouth, a happy smile to a laugh). Their body is caught mid-movement, not standing stiffly '
+            + '(pleasure to moaning with an open mouth, a happy smile to a laugh); wide eyes never go with a grin or a laugh, which looks crazed. Their body is caught mid-movement, not standing stiffly '
             + '(leaning in, leaning forward, arching back, head tilt, hand in hair, looking over shoulder, hip cocked, hair flip, reaching towards viewer, one knee up), '
             + 'and the camera with them: a slight angle where it fits (from slightly above or below, an arm or leg reaching towards the camera, foreshortening), '
             + 'movement in the body itself (hair blowing, hair flip, bouncing breasts), never centred, square to the camera and still. '
