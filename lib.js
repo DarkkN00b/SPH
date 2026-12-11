@@ -16,10 +16,13 @@ const STRICT_MARKER = String.raw`\[\s*(?:📷|📸|🎬|🎥|📹)️?\s*(photo|
  */
 const LOOSE_FRAME = String.raw`\*{0,2}\[\s*(?:🎬|🎥|📹)️?\s*(frame)(?:\s+\d{1,2}[:.]\d{2})?\s*\]\*{0,2}\s*([^\n\[]+?)\s*(?=\n|$)`;
 const LOOSE_FRAME_HTML = String.raw`(?:<(?:strong|b)>)?\[\s*(?:🎬|🎥|📹)️?\s*(frame)(?:\s+\d{1,2}[:.]\d{2})?\s*\](?:<\/(?:strong|b)>)?\s*((?:[^\n\[<]|<(?!\/?(?:br|p|div)\b)[^>]*>)+?)\s*(?=<\/?(?:br|p|div)\b|\n|$)`;
-const MARKER = new RegExp(`${STRICT_MARKER}|${LOOSE_FRAME}`, 'giu');
-const MARKER_HTML = new RegExp(`${STRICT_MARKER}|${LOOSE_FRAME_HTML}`, 'giu');
+/** A frame with no brackets at all, a line of its own: 🎬 **Frame:** The corner angle… (groups 5 and 6) */
+const BARE_FRAME = String.raw`(?:🎬|🎥|📹)️?\s*\*{0,2}\s*(frame)\s*(?:\*{0,2}\s*:|:\s*\*{0,2})\s*\*{0,2}\s*([^\n\[]+?)\s*(?=\n|$)`;
+const BARE_FRAME_HTML = String.raw`(?:🎬|🎥|📹)️?\s*(?:<(?:strong|b)>)?\s*(frame)\s*(?:<\/(?:strong|b)>\s*:|:\s*<\/(?:strong|b)>|:)\s*((?:[^\n\[<]|<(?!\/?(?:br|p|div)\b)[^>]*>)+?)\s*(?=<\/?(?:br|p|div)\b|\n|$)`;
+const MARKER = new RegExp(`${STRICT_MARKER}|${LOOSE_FRAME}|${BARE_FRAME}`, 'giu');
+const MARKER_HTML = new RegExp(`${STRICT_MARKER}|${LOOSE_FRAME_HTML}|${BARE_FRAME_HTML}`, 'giu');
 /** A marker match's kind and description, whichever form it took */
-const markerParts = (/** @type {RegExpMatchArray | string[]} */ match) => ({ kind: String(match[1] ?? match[3]).toLowerCase(), text: String(match[2] ?? match[4] ?? '') });
+const markerParts = (/** @type {RegExpMatchArray | string[]} */ match) => ({ kind: String(match[1] ?? match[3] ?? match[5]).toLowerCase(), text: String(match[2] ?? match[4] ?? match[6] ?? '') });
 
 const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: ' ' };
 
@@ -147,9 +150,9 @@ export function textSentWith(after, max) {
  */
 export function replaceMarkersInHtml(html, render) {
     let index = 0;
-    return String(html).replace(MARKER_HTML, (original, kindText, descriptionHtml, looseKind, looseHtml) => {
-        const kind = String(kindText ?? looseKind).toLowerCase();
-        descriptionHtml = descriptionHtml ?? looseHtml;
+    return String(html).replace(MARKER_HTML, (original, kindText, descriptionHtml, looseKind, looseHtml, bareKind, bareHtml) => {
+        const kind = String(kindText ?? looseKind ?? bareKind).toLowerCase();
+        descriptionHtml = descriptionHtml ?? looseHtml ?? bareHtml;
         const description = decodeEntities(descriptionHtml.replace(/<[^>]*>/g, '')).trim();
         return render({ index: index++, kind, description, key: makeKey(kind, description) }, original);
     });
