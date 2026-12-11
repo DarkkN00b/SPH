@@ -1604,7 +1604,7 @@ const ACT_WORDS = {
     fellatio: ['blowjob', 'blow job', 'sucking cock', 'sucking dick'],
     paizuri: ['titjob', 'tit job', 'titfuck', 'tit fuck', 'boobjob', 'boob job'],
     irrumatio: ['face fucking', 'face fuck', 'facefuck', 'facefucking', 'throat fucking', 'throatfuck', 'mouth fucking'],
-    anilingus: ['rimming', 'rimjob', 'rim job', 'ass licking', 'licking ass', 'licking anus'],
+    anilingus: ['rimming', 'rimjob', 'rim job', 'ass licking', 'licking ass', 'licking anus', 'analingus', 'anallingus'],
     footjob: ['foot job', 'feetjob', 'feet job'],
     'testicle sucking': ['ball sucking', 'balls sucking', 'sucking balls', 'ball licking', 'licking balls', 'balls licking'],
     doggystyle: ['doggy style', 'doggy-style', 'doggy'],
@@ -2879,7 +2879,8 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + 'testicle sucking, fingering, masturbation), its position (missionary, cowgirl position, '
         + 'reverse cowgirl position, doggystyle, sex from behind, standing sex, against wall, standing split (one leg up), suspended congress (held up off the floor, legs around him), prone bone, spooning, mating press, kneeling; her head hanging off the edge of the bed for his cock in her mouth is lying on back, upside-down, head back, irrumatio; anal for anal sex), hetero for a man and a woman, '
         + 'the parts in view (penis, pussy, ass, breasts, nipples, testicles) and how bodies touch (hands on another\'s hips, hand on another\'s head, grabbing another\'s ass, '
-        + 'arm around neck; her legs around his waist as he lies on her is leg lock, crossed ankles, hug, never him held up off her on his hands). Bare breasts have weight, as the pose gives it: hanging breasts on all fours, bent over or leaning over him, '
+        + 'arm around neck; her hand pressing his onto her breast is guided breast grab; him behind her with his hands on her breasts is grabbing from behind and hug from behind, '
+        + 'both facing the camera, never from side; her legs around his waist as he lies on her is leg lock, crossed ankles, hug, never him held up off her on his hands). Bare breasts have weight, as the pose gives it: hanging breasts on all fours, bent over or leaning over him, '
         + 'breasts apart lying on her back, bouncing breasts as she rides him or is taken hard; a hand on them squeezes, the flesh giving around the fingers '
         + '(grabbing another\'s breast, deep skin). A penis is hard for an act (sex, fellatio, handjob, paizuri) and as he comes; a naked man in the picture otherwise '
         + '(resting after sex, lying beside her, standing by the bed, out of the shower) has it soft: flaccid. '
@@ -3871,7 +3872,7 @@ function whenBare(poses) {
 /** Grabs of each part, as the prompt model tags them, and the Squishy LoRA's triggers for that part */
 const SQUISHY_PARTS = [
     ['grabbing another\'s breast, grabbing another\'s breasts, grabbing own breast, grabbing own breasts, hand on another\'s breast, hands on another\'s breast, '
-        + 'hands on another\'s breasts, hand on breast, hands on breasts, breast grab, breast hold, groping', 'breast grab, fingers_sinking_in_breast, breast_grab_skindentation'],
+        + 'hands on another\'s breasts, hand on breast, hands on breasts, breast grab, breast hold, groping, guided breast grab, grabbing from behind', 'breast grab, fingers_sinking_in_breast, breast_grab_skindentation'],
     ['grabbing another\'s ass, grabbing own ass, hand on another\'s ass, hands on another\'s ass, ass grab', 'ass grab, fingers_sinking_in_ass, ass_grab_skindentation'],
     ['grabbing another\'s thigh, grabbing own thigh, hand on another\'s thigh, hands on another\'s thighs, thigh grab', 'thigh grab, fingers_sinking_in_thigh, thigh_grab_skindentation'],
 ];
@@ -3891,7 +3892,8 @@ export const LORA_PRESETS = [
     // Fingers sinking into what they grab (civitai.com/models/894348, vAnima): each part has its own triggers. At 0.8
     // the hair drifted greenish; 0.6 squeezed as well
     { label: 'Squishy', match: /squish/i, architecture: 'anima',
-        when: SQUISHY_PARTS.map(([tags]) => tags).join(', '), add: SQUISHY_PARTS.map(([tags, triggers]) => `${tags} = ${triggers}`).join('; '), strength: 0.6 },
+        when: SQUISHY_PARTS.map(([tags]) => tags).join(', '), add: SQUISHY_PARTS.map(([tags, triggers]) => `${tags} = ${triggers}`).join('; '), strength: 0.6,
+        wasWhen: ['grabbing another\'s breast, grabbing another\'s breasts, grabbing own breast, grabbing own breasts, hand on another\'s breast, hands on another\'s breast, hands on another\'s breasts, hand on breast, hands on breasts, breast grab, breast hold, groping, grabbing another\'s ass, grabbing own ass, hand on another\'s ass, hands on another\'s ass, ass grab, grabbing another\'s thigh, grabbing own thigh, hand on another\'s thigh, hands on another\'s thighs, thigh grab'] },
     // Breasts sagging apart with their weight (civitai.com/models/139131, anima-v4.1, by Hanging Breasts' author).
     // The only one that spread them to the sides when she lies on her back, so it's used lying down. Elsewhere it
     // stretched them bigger (leaning over him they went round as balloons), and in her own view it drew a man in
