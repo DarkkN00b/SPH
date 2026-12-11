@@ -79,6 +79,7 @@ import {
     fixReverseCowgirl,
     fixOverEdgeView,
     asFrame,
+    addSexHeat,
     cardLoras,
     fixHerRide,
     handsAtWork,
@@ -1689,6 +1690,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         // shot's soft background, as a phone camera gives it
         // What the act needs bare is out of the way: panties aside, pajama bottoms down
         body = bareForAct(body);
+        // Sex that looks lived: sweat, her wetness, breathing hard, movement
+        body = addSexHeat(body);
         // Feet draw with extra toes (the footjob LoRA's page asks for a fix for extra digits)
         if (/(?:^|,\s*)footjob(?:,|$)/i.test(body)) {
             avoid.push('extra toes', 'bad feet');

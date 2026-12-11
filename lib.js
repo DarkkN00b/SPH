@@ -1942,9 +1942,40 @@ const ORGASM_EFFECT = /^(?:motion lines|trembling)$/i;
  */
 export function withoutComicEffects(prompt) {
     const tags = splitTags(prompt);
-    const orgasm = tags.some(tag => /^(?:orgasm|female orgasm|ahegao)$/i.test(tag));
+    // Sex keeps them too: without its trembling and motion lines it came out posed and still
+    const orgasm = tags.some(tag => /^(?:orgasm|female orgasm|ahegao)$/i.test(tag)) || tags.some(tag => HEAT_ACT.test(tag));
     const kept = dropTags(tags, tag => COMIC_EFFECT.test(tag) && !(orgasm && ORGASM_EFFECT.test(tag)));
     return { prompt: kept.join(', '), negative: orgasm ? ['emphasis lines'] : ['emphasis lines', 'motion lines'] };
+}
+
+/** Sex in the picture, by the act: it gets sweat, wetness and movement */
+const HEAT_ACT = /^(?:sex|vaginal|anal|sex from behind|doggystyle|missionary|cowgirl position|reverse cowgirl position|girl on top|mating press|prone bone|standing sex|spooning|suspended congress|piledriver \(sex\)|leg lock|full nelson|amazon position|lotus position)$/i;
+/** She's on top or taken from behind, breasts free: they move */
+const BOUNCING = /^(?:cowgirl position|reverse cowgirl position|girl on top|doggystyle|sex from behind|missionary|standing sex|mating press|amazon position)$/i;
+/** Breasts that can't bounce: pressed down, held, covered or flat */
+const NO_BOUNCE = /^(?:lying on stomach|prone bone|on stomach|breasts squished|breast press|breast grab|grabbing another's breast|covering breasts|flat chest|small breasts)$/i;
+
+/**
+ * Sex that looks lived, not posed: sweat and a sheen on the skin, her wetness, breathing hard, trembling and
+ * motion lines, breasts bouncing when she's on top or taken from behind. Without it the pictures came out
+ * clean and still (2026-12-12: the same two scenes, two seeds each, drew sweat, sheen and movement with it).
+ * Only for vaginal or anal sex in the picture; her pussy's wetness only when it isn't anal alone.
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function addSexHeat(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    if (!tags.some(tag => HEAT_ACT.test(tag))) {
+        return String(prompt ?? '');
+    }
+    const anal = tags.some(tag => /^anal$/i.test(tag)) && !tags.some(tag => /^(?:vaginal|pussy|cum in pussy)$/i.test(tag));
+    const wanted = ['sweat', 'glistening skin', 'heavy breathing', 'trembling', 'motion lines',
+        ...(anal ? [] : ['pussy juice', 'wet pussy']),
+        ...(tags.some(tag => BOUNCING.test(tag)) && !tags.some(tag => NO_BOUNCE.test(tag)) && tags.some(tag => /^(?:nude|completely nude|topless|breasts out|nipples|bare breasts|breasts)$/i.test(tag)) ? ['bouncing breasts'] : [])];
+    const extra = wanted.filter(tag => !tags.some(own => own.toLowerCase() === tag));
+    return [...tags, ...extra, ...(start < 0 ? [] : all.slice(start))].join(', ');
 }
 
 /** Framings close enough for a phone camera's soft background, and those that take everything in */
