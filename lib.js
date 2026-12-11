@@ -2707,8 +2707,12 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
         }
     }
     const looks = baseTags.filter(tag => !COUNT_TAG.test(tag));
-    // Without the writer's count, everyone in it counts: 1girl and 1boy, or 2girls
-    const lead = counts.length ? counts : peopleCount(given.map(base => guessGender(base.looks)));
+    // Without the writer's count, everyone in it counts: 1girl and 1boy, or 2girls. Someone in it whom the writer's
+    // count leaves out is counted first: a woman riding the viewer, counted only 1boy, had her looks after 1boy
+    const counted = (/** @type {string} */ sex) => counts.some(tag => new RegExp(`\\d\\+?\\s*${sex}s?\\b`, 'i').test(tag));
+    const uncounted = peopleCount(given.filter(base => framingOf(base) !== 'hand').map(base => guessGender(base.looks))
+        .filter(gender => (gender === 'female' && !counted('girl')) || (gender === 'male' && !counted('boy'))));
+    const lead = counts.length ? [...uncounted, ...counts] : peopleCount(given.map(base => guessGender(base.looks)));
     return ensureTags([...looks, ...scene].join(', '), lead);
 }
 
