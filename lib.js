@@ -3884,6 +3884,13 @@ export function chooseLoras(prompt, loras, { architecture = '', max = KYRUNE_MAX
         const strength = loraUse(lora, tags);
         return strength === null ? [] : [{ ...lora, strength }];
     });
+    // A LoRA for the scene leads: with one in it, the built-in ones for body details run at half strength. Stacked at full
+    // strength they drew Elena's medium breasts large and round in every scene; at half her shape stayed nearer her own,
+    // and the scene held either way (four scenes, two seeds, 2026-12-11)
+    const role = (/** @type {any} */ lora) => LORA_ROLES[findLoraPreset(lora?.name, lora?.architecture)?.label ?? ''] ?? '';
+    if (chosen.some(lora => role(lora) === 'scene')) {
+        chosen = chosen.map(lora => (role(lora) === 'body' ? { ...lora, strength: Math.round(lora.strength * 50) / 100 } : lora));
+    }
     // More than Kyrune takes: the lowest-ranked go, the rest stay in the list's order
     const room = Math.max(0, max);
     if (chosen.length > room) {
@@ -4101,6 +4108,13 @@ export const LORA_PRESETS = [
     { label: 'Ass Ripple', match: /(?:ass|butt)[\s_-]*ripple/i, architecture: 'anima', retired: true,
         when: 'doggystyle, sex from behind, prone bone, reverse cowgirl position, ass ripple', add: 'ass ripple, ar_v02', strength: 0.8 },
 ];
+
+/** What each built-in LoRA does: sets the scene (an act, a moment), or shapes a body detail */
+const LORA_ROLES = {
+    'Cum Trail': 'scene', 'Used Condom': 'scene', 'Footjob POV': 'scene', 'Hand Under': 'scene', 'Facesit POV': 'scene', 'Guided Grab': 'scene',
+    'Over the Edge': 'scene', 'Ball Lick': 'scene', 'Guided Pen': 'scene',
+    'Breast Gravity': 'body', 'Sagging Breasts': 'body', 'Hanging Breasts': 'body', 'Squishy': 'body',
+};
 
 /**
  * A LoRA's built-in use, by its name and architecture; null when there's none.
