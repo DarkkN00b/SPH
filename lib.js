@@ -2663,7 +2663,7 @@ const HER_HAND_ON_IT = /^(?:one |her )?hands? (?:on|around|wrapped around) (?:an
 /** His cock against her face, in the writer's words */
 const ON_HER_FACE = /^(?:holding )?(?:penis|cock) (?:against|on|pressed (?:to|against)) (?:her |own )?(?:cheek|face|lips)$|^holding (?:penis|cock) (?:against|to) (?:her |own )?(?:cheek|face|lips)$/i;
 /** Her mouth or hands on his cock */
-const ORAL_BEFORE_HIM = /^(?:fellatio|deepthroat|irrumatio|oral|licking penis|penis on face|penis on cheek|holding penis|handjob|paizuri|cum in mouth|facial)$|^(?:one |her )?hands? (?:on|around|wrapped around) (?:another's |his )?(?:cock|penis|shaft)$|^(?:holding )?(?:penis|cock) (?:against|on|pressed (?:to|against)) (?:her |own )?(?:cheek|face|lips)$|^holding (?:penis|cock) (?:against|to) (?:her |own )?(?:cheek|face|lips)$/i;
+const ORAL_BEFORE_HIM = /^(?:fellatio|deepthroat|irrumatio|oral|licking penis|penis on face|penis on cheek|holding penis|handjob|paizuri|cum in mouth|facial|cum on face|cum on breasts|cum on tongue)$|^(?:one |her )?hands? (?:on|around|wrapped around) (?:another's |his )?(?:cock|penis|shaft)$|^(?:holding )?(?:penis|cock) (?:against|on|pressed (?:to|against)) (?:her |own )?(?:cheek|face|lips)$|^holding (?:penis|cock) (?:against|to) (?:her |own )?(?:cheek|face|lips)$/i;
 /** Her kneeling on what he sits on */
 const KNEELS_UP_THERE = /\bkneel\w*\s+(?:\w+\s+){0,3}?on\s+(?:the |our |his |her |my )?(?:couch|sofa|bed|chair|mattress)\b/i;
 
