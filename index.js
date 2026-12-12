@@ -81,6 +81,8 @@ import {
     bareForAct,
     showPussy,
     suckingHard,
+    restingFront,
+    seatedRide,
     fixReverseCowgirl,
     fixProneBone,
     herShotInSex,
@@ -1770,6 +1772,12 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         body = showPussy(body);
         // Sex that looks lived: sweat, her wetness, breathing hard, movement
         body = addSexHeat(body);
+        // Resting on her side in his view: her upper body facing him, not her ass turned to the camera
+        const resting = restingFront(body);
+        body = resting.prompt;
+        // Riding him on a bench or chair from the side: him sitting up under her, not lying flat on it
+        const seated = seatedRide(body);
+        body = seated.prompt;
         // A blowjob with her hands free: half the time her fist strokes the base of what doesn't fit in her mouth
         body = strokesTheBase(body);
         // ...and his cock wet with her spit
@@ -1792,6 +1800,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         body = behind.prompt;
         avoid.push(...behind.negative);
         avoid.push(...sucking.negative);
+        avoid.push(...resting.negative, ...seated.negative);
         // Love bites, not wounds
         avoid.push(...markGuards(body));
         // Feet draw with extra toes (the footjob LoRA's page asks for a fix for extra digits)

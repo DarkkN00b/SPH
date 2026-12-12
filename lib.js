@@ -1862,6 +1862,48 @@ export function suckingHard(prompt) {
     return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start)), said].join(', '), negative: ['self breast sucking', 'licking', 'tongue out'] };
 }
 
+/**
+ * Resting on her side in his view, nothing going on: the model turned her ass and pussy to the camera every time (with
+ * or without her wetness tags). Her upper body, facing him, four of four. Runs after the sex heat: her wetness goes.
+ * @param {string} prompt
+ * @returns {{ prompt: string, negative: string[] }}
+ */
+export function restingFront(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const has = (/** @type {RegExp} */ re) => tags.some(tag => re.test(tag));
+    if (!has(/^pov$/i) || has(/^female pov$/i) || !has(/^(?:on side|lying on side)$/i) || has(REST_ACT) || has(/^(?:upper body|portrait|close-up)$/i)) {
+        return { prompt: String(prompt ?? ''), negative: [] };
+    }
+    const kept = tags.filter(tag => !/^(?:pussy|pussy juice|wet pussy|pussy juice drip|pussy juice trail)$/i.test(tag));
+    kept.push(...['upper body', 'facing viewer'].filter(tag => !kept.includes(tag)));
+    return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start))].join(', '), negative: ['ass', 'ass focus', 'from behind'] };
+}
+/** What she's doing that needs more of her than her upper body */
+const REST_ACT = /^(?:sex|vaginal|anal|penis|fellatio|handjob|paizuri|footjob|cunnilingus|fingering|masturbation|spread legs|spread pussy|ass|ass focus|cum in pussy|cumdrip)$/i;
+
+/**
+ * Riding him on a bench, chair or couch, seen from the side: "cowgirl position" laid him flat on the bench, four of four.
+ * Him sitting up, her astride his lap, three of four.
+ * @param {string} prompt
+ * @returns {{ prompt: string, negative: string[] }}
+ */
+export function seatedRide(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const has = (/** @type {RegExp} */ re) => tags.some(tag => re.test(tag));
+    const seat = tags.find(tag => /^(?:bench|park bench|chair|couch|sofa|armchair|stool)$/i.test(tag));
+    if (!seat || has(/^(?:pov|female pov)$/i) || !has(/^(?:cowgirl position|straddling)$/i) || has(/^(?:reverse cowgirl position|reverse cowgirl|on back|lying|lying on back)$/i)) {
+        return { prompt: String(prompt ?? ''), negative: [] };
+    }
+    const kept = tags.filter(tag => !/^cowgirl position$/i.test(tag));
+    kept.push(...['sitting on lap', 'upright straddle'].filter(tag => !kept.includes(tag)));
+    const said = `He sits upright on the ${seat.replace(/^park /i, '')} with his back against it, and she straddles his lap facing him.`;
+    return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start)), said].join(', '), negative: [`lying on ${seat.replace(/^park /i, '')}`, 'lying'] };
+}
+
 /** What already shows her pussy, or keeps it out of the picture */
 const PUSSY_SHOWN = /^(?:pussy|sex|vaginal|anal|cunnilingus|fingering|spread pussy|pussy focus|cum in pussy|cumdrip|after vaginal|masturbation)$/i;
 const PUSSY_HIDDEN = /^(?:upper body|portrait|close-up|face|bust|covering crotch|covering pussy|covering privates|hand on own crotch|hand between legs|partially submerged|in water|bathing|bathtub|bubble bath|towel|blanket|under covers|lying on stomach|on stomach|prone bone|face down|top-down bottom-up|legs together|crossed legs|against wall|pressed against wall|against glass|breasts on glass|breast press)$/i;
@@ -2799,8 +2841,19 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
         tags.push(...['spread legs', 'pussy', 'from below'].filter(tag => !tags.some(own => own.toLowerCase() === tag)));
         const closing = sentence.map(piece => piece.replace(LEGS_ON_SHOULDERS, 'her legs spread wide')).filter(piece => !HIS_HEAD.test(piece));
         sentence = [...closing.slice(0, -1), ...closing.slice(-1).map(piece => piece.replace(/[\s.]+$/, '')),
-            `${closing.length ? 'seen' : 'Seen'} from between her spread thighs, looking up past her belly at her face.`];
+            `${closing.length ? 'seen' : 'Seen'} from between her spread thighs, looking up past her belly at her face.`,
+            // ...and his head there at the bottom, her fingers in his hair: without it nothing said he was licking her
+            // (four of four; his tongue alone came out as a stray pink shape)
+            'His dark hair fills the bottom edge of the frame between her thighs, her fingers tangled in it, holding his head to her pussy.'];
         negative.push('cunnilingus', '1boy', 'head between thighs');
+    }
+
+    // Lying on his chest, "on stomach" turned her round: her back and ass to him, four of four. Her cheek on his chest,
+    // her face up to him, four of four
+    if (has(/^lying on person$/i) && has(/^(?:head on chest|on stomach|lying on stomach)$/i) && !has(/^(?:sex|vaginal|anal|penis)$/i)) {
+        tags = tags.filter(tag => !/^(?:on stomach|lying on stomach)$/i.test(tag));
+        sentence = [...sentence, 'Her cheek rests on his bare chest at the bottom of the frame, her face turned up toward him, her arm across his chest.'];
+        negative.push('ass', 'from behind');
     }
 
     // His mouth on her ass: from behind her, the model put him inside her instead
@@ -2878,11 +2931,17 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
         // His cock in her mouth in words that don't put it there ("all the way down her throat"): nothing of him was drawn,
         // or it came in from the side. Rising from his own crotch at the bottom edge, four of four came from him (Tsubame,
         // MiaoMiao and Anima Flat, two seeds each); "half of his cock" in her mouth already does
+        // ...and her face pressed into his crotch, his pubic hair at her lips, none of the shaft out: the closest it came to
+        // all the way down (it still shows some of him; the balls-deep LoRA, if uploaded, does the rest)
         if (has(/^deepthroat$/i) && !has(HIS_CUM_ON_HER) && !sentence.some(piece => /\bhalf of his cock\b/i.test(piece))) {
-            if (!has(/^pov crotch$/i)) {
-                tags.push('pov crotch');
-            }
-            sentence = [...sentence, 'His cock rises from his own crotch at the bottom edge of the frame, his bare belly just in view there, the shaft reaching straight up into her mouth, her lips stretched around it near its base.'];
+            tags.push(...['pov crotch', 'face in crotch', 'male pubic hair', 'from above', 'looking up'].filter(tag => !has(new RegExp(`^${tag}$`, 'i'))));
+            sentence = [...sentence, 'Her face is pressed flat against his crotch at the bottom of the frame, his whole cock swallowed out of sight down her throat, her lips sealed around its root in his pubic hair, her nose against his belly; none of the shaft shows.'];
+            negative.push('penis between breasts');
+        }
+        // A titjob as she kneels: half the time his cock wasn't drawn; rising from the bottom edge between her breasts, its
+        // tip out of her cleavage, four of four
+        if (has(/^(?:paizuri|titjob|titfuck)$/i) && !has(HIS_CUM_ON_HER)) {
+            sentence = [...sentence, 'His cock rises from the bottom edge of the frame up between her squeezed breasts, its tip poking out of her cleavage.'];
         }
     }
     if (has(/\bbed\b/i) && (has(ON_HIM) || (has(/^(?:fellatio|paizuri|handjob)$/i) && /\b(?:lying|lies|lay|on his back|headboard)\b/i.test(doing)))) {
@@ -2954,13 +3013,21 @@ export function strokesTheBase(prompt) {
     const said = sentence.join(' ');
     // (a real deepthroat leaves nothing to stroke; the deepthroat tag that only sinks half of it into her mouth does)
     const deep = tags.some(tag => /^deepthroat$/i.test(tag)) && !/\bhalf of his cock\b/i.test(said);
-    if (!tags.some(tag => /^(?:fellatio|blowjob)$/i.test(tag)) || deep || tags.some(tag => HER_HANDS_GIVEN.test(tag) || HIS_CUM_ON_HER.test(tag))) {
+    if (!tags.some(tag => /^(?:fellatio|blowjob|deepthroat)$/i.test(tag)) || tags.some(tag => HER_HANDS_GIVEN.test(tag) || HIS_CUM_ON_HER.test(tag))) {
         return String(prompt ?? '');
+    }
+    // All the way down, her hands brace on his thighs, and big breasts press against them (the user's call; four of four)
+    const big = tags.some(tag => /^(?:large|huge|gigantic) breasts$/i.test(tag));
+    if (deep) {
+        return [...tags, ...sentence, big
+            ? 'Her hands are braced on his thighs, and as she takes him all the way down her heavy breasts press against his thighs, squashed between her and him.'
+            : 'Her hands are braced on his thighs as she takes him all the way down.'].join(', ');
     }
     const herHand = /\b(?:her|she)\b[^.]{0,40}\b(?:hand|hands|fist|fingers)\b[^.]{0,30}\b(?:around|on|stroking|pumping|wrapped|grips?|holds?)\b[^.]{0,20}\b(?:cock|penis|shaft|base|dick)\b/i.test(said);
     const pick = [...String(prompt ?? '')].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) >>> 0, 11) % 2;
+    // The other half, her hands brace on his thighs to hold herself up (the user's call; four of four)
     if (!herHand && pick) {
-        return String(prompt ?? '');
+        return [...tags, ...sentence, 'Her hands are braced on his thighs on either side, holding herself up as she sucks.'].join(', ');
     }
     return [...tags, 'handjob', 'penis grab', ...sentence, 'Her fist is wrapped around the base of his shaft, stroking what doesn\'t fit in her mouth.'].join(', ');
 }
