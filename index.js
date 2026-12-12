@@ -267,7 +267,9 @@ const LIMITS = { card: 3000, lore: 1000, persona: 1500, message: 700, photoMessa
 
 /** Answer limits for the prompt model. Generous, because a reasoning model's thinking counts toward them */
 // The prompt's room covers a thinking model's thoughts too: at 2000 one ran out before writing it
-const ANSWER_TOKENS = { prompt: 4000, description: 1000, base: 1000 };
+// (room for the model's thinking too: at 4000 DeepSeek V4 Flash sometimes spent all of it thinking and wrote no
+// prompt, and the picture fell back to the bare description; eight times in the 22-chat test, once for good)
+const ANSWER_TOKENS = { prompt: 12000, description: 4000, base: 4000 };
 
 /** Warnings already shown this session, so each shows once */
 const warned = new Set();
