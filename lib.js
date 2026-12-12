@@ -2823,8 +2823,9 @@ export function addCumshot(prompt) {
     // his own fist when she's turned away from him
     const away = kept.some(tag => /^(?:from behind|doggystyle|sex from behind|all fours|on all fours|bent over|top-down bottom-up|lying on stomach|on stomach|prone bone)$/i.test(tag));
     const busy = kept.some(tag => /^(?:handjob|holding penis|male masturbation|penis grab|fellatio|paizuri|titjob|deepthroat|irrumatio)$/i.test(tag));
-    // (through his own eyes, his own hand: her hand from her back didn't reach it, Tsubame's test)
-    const his = away || kept.some(tag => /^(?:pov|male pov)$/i.test(tag));
+    // (facing him, her hand, his own view too: Ayla jerking him onto her tits, stomach, face and tongue read right,
+    // eight of eight; his own fist only with her turned away)
+    const his = away;
     if (!busy) {
         kept.push(...(his ? ['holding penis', 'male masturbation'] : ['handjob']));
         if (his && kept.some(tag => /^(?:pov|male pov)$/i.test(tag)) && !kept.some(tag => /^pov hands$/i.test(tag))) {
