@@ -2777,10 +2777,14 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
     // (what he's doing is his own: "Standing in front of her"; in the description, he has to be the one standing)
     const standingOver = has(/^(?:standing|standing male)$/i) || /\b(?:stands?|standing|stood)\b/i.test(String(doing ?? ''))
         || /\b(?:he|i'm|i am|you)\b[^.]{0,30}\b(?:stands?|standing|stood)\b/i.test(String(description ?? ''));
+    // His feet on the floor either side of her knees and his hand down on her head are what make it read as him standing
+    // (without them his thighs filled the bottom of the frame as if he sat: two of two right with them, the blowjob and
+    // the facial)
     if (has(BEFORE_HIM) && has(ORAL_BEFORE_HIM) && standingOver) {
-        tags = tags.filter(tag => !/^(?:upper body|cowboy shot|close-up|between legs|spread legs|sitting)$/i.test(tag));
-        tags.push(...['standing', 'full body', 'high angle', 'from above', 'on floor', 'legs'].filter(tag => !has(new RegExp(`^${tag}$`, 'i'))));
-        negative.push('sitting', 'futanari');
+        tags = tags.filter(tag => !/^(?:upper body|cowboy shot|close-up|between legs|spread legs|sitting|legs|hand on another's (?:thigh|knee)|hands on another's (?:thighs|knees))$/i.test(tag));
+        tags.push(...['standing', 'full body', 'high angle', 'from above', 'on floor', 'male feet', 'pov hands', "hand on another's head"].filter(tag => !has(new RegExp(`^${tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'))));
+        sentence = [...sentence, 'His feet stand on the floor at the bottom of the frame either side of her knees, the floor all around her, his hand resting on top of her head as he stands over her.'];
+        negative.push('sitting', 'futanari', 'male thighs', 'thighs', 'lap', 'chair', 'sitting on bed');
     } else if (has(BEFORE_HIM) && has(ORAL_BEFORE_HIM) && !has(/^(?:full body|cowboy shot|wide shot|feet)$/i)) {
         tags = tags.filter(tag => !/^(?:pussy|shaved pussy|pubic hair|female pubic hair|cleft of venus)$/i.test(tag));
         if (!has(/^(?:upper body|portrait|close-up)$/i)) {
@@ -2841,13 +2845,14 @@ export function addCumshot(prompt) {
     // A hand on it as he comes, or it shoots from a cock hanging in the air (the user's call): hers when she faces him,
     // his own fist when she's turned away from him
     const away = kept.some(tag => /^(?:from behind|doggystyle|sex from behind|all fours|on all fours|bent over|top-down bottom-up|lying on stomach|on stomach|prone bone)$/i.test(tag));
-    const busy = kept.some(tag => /^(?:handjob|holding penis|male masturbation|penis grab|fellatio|paizuri|titjob|deepthroat|irrumatio)$/i.test(tag));
+    // (a handjob the writer gave still gets the grip: handjob alone was her fingertips on it)
+    const busy = kept.some(tag => /^(?:holding penis|male masturbation|penis grab|fellatio|paizuri|titjob|deepthroat|irrumatio)$/i.test(tag));
     // (facing him, her hand, his own view too: Ayla jerking him onto her tits, stomach, face and tongue read right,
     // eight of eight; his own fist only with her turned away)
     const his = away;
     if (!busy) {
         // (penis grab with it: handjob alone was her fingertips resting on it, the user's call)
-        kept.push(...(his ? ['holding penis', 'penis grab', 'male masturbation'] : ['handjob', 'penis grab']));
+        kept.push(...(his ? ['holding penis', 'penis grab', 'male masturbation'] : ['handjob', 'penis grab']).filter(tag => !kept.some(own => own.toLowerCase() === tag)));
         if (his && kept.some(tag => /^(?:pov|male pov)$/i.test(tag)) && !kept.some(tag => /^pov hands$/i.test(tag))) {
             kept.push('pov hands');
         }
@@ -2867,7 +2872,12 @@ export function addCumshot(prompt) {
                 kept.splice(i, 1);
             }
         }
-        kept.push(...['full body', 'high angle', 'from above', 'on floor', 'legs'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+        for (let i = kept.length - 1; i >= 0; i--) {
+            if (/^legs$/i.test(kept[i])) {
+                kept.splice(i, 1);
+            }
+        }
+        kept.push(...['full body', 'high angle', 'from above', 'on floor', 'male feet', 'pov hands', "hand on another's head"].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
     }
     if (pov && !standing) {
         for (let i = kept.length - 1; i >= 0; i--) {
@@ -2878,7 +2888,10 @@ export function addCumshot(prompt) {
         if (!kept.some(tag => /^(?:upper body|cowboy shot|close-up|portrait)$/i.test(tag))) {
             kept.push(low ? 'cowboy shot' : 'upper body');
         }
-        // The tip right where it lands, not long-range spurts from afar (Ayla's test: two of two close each)
+    }
+    // The tip right where it lands, not long-range spurts from afar (Ayla's test: two of two close each), him standing
+    // too (there his cock stayed down at her lap, spurting up to her tits or mouth)
+    if (pov && !low) {
         const at = kept.some(tag => /^(?:cum on tongue|cum in mouth)$/i.test(tag)) ? 'penis on tongue'
             : kept.some(tag => /^(?:facial|cum on face)$/i.test(tag)) ? 'penis on face'
                 : kept.some(tag => /^cum on breasts$/i.test(tag)) ? 'penis on breasts' : '';
@@ -2939,7 +2952,10 @@ export function addCumshot(prompt) {
         sentence.push(his ? 'His fist is wrapped tight around his shaft, pumping it as he comes on her.' : 'Her fist is wrapped tight around his shaft, pumping it as he comes on her.');
     }
     if (standing) {
-        sentence.push('Seen from high above as he stands over her, she kneels on the floor at his feet, his leg at the edge of the frame.');
+        if (!sentence.some(piece => /his feet stand on the floor/i.test(piece))) {
+            sentence.push('Seen from high above as he stands over her, she kneels on the floor, his feet at the bottom of the frame either side of her knees, his hand on top of her head.');
+        }
+        sentence.push('His cock reaches right to where it lands, its tip pressed there, short thick spurts.');
     } else if (pov && !low) {
         sentence.push('His cock comes in from the bottom edge of the frame, from him, its tip pressed right where it lands, short thick spurts.');
     }
