@@ -1977,7 +1977,8 @@ export function withoutComicEffects(prompt) {
     // Cum "striped across" him or her drew white bars like a censor bar over his cock (Lena's test): streaks
     const tags = splitTags(prompt).map(tag => tag
         .replace(/\b(cum|come|semen)\b([^,.]{0,40}?)\bstrip(?:ed|ing)\b/gi, '$1$2streaked')
-        .replace(/\bstripes?\s+of\s+(?:his\s+)?(cum|come|semen)\b/gi, 'streaks of $1')
+        .replace(/\bstripes\s+of\s+(?:his\s+)?(cum|come|semen)\b/gi, 'streaks of $1')
+        .replace(/\bstripe\s+of\s+(?:his\s+)?(cum|come|semen)\b/gi, 'streak of $1')
         .replace(/\b(cum|come|semen)\s+stripes?\b/gi, '$1 streaks'));
     const orgasm = tags.some(tag => /^(?:orgasm|female orgasm|ahegao)$/i.test(tag));
     const kept = dropTags(tags, tag => COMIC_EFFECT.test(tag) && !(orgasm && ORGASM_EFFECT.test(tag)));
@@ -2771,7 +2772,16 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
     }
     // Then her whole body in it made his cock rise from between her thighs as if it were hers (three seeds of four);
     // her upper body only, it came from him (four of four)
-    if (has(BEFORE_HIM) && has(ORAL_BEFORE_HIM) && !has(/^(?:full body|cowboy shot|wide shot|feet)$/i)) {
+    // ...unless he stands over her: then her whole body kneels down on the floor, his leg at the edge, seen from high
+    // above (cropped to her chest, it looked as if he sat; the user's call, Ayla's test)
+    // (what he's doing is his own: "Standing in front of her"; in the description, he has to be the one standing)
+    const standingOver = has(/^(?:standing|standing male)$/i) || /\b(?:stands?|standing|stood)\b/i.test(String(doing ?? ''))
+        || /\b(?:he|i'm|i am|you)\b[^.]{0,30}\b(?:stands?|standing|stood)\b/i.test(String(description ?? ''));
+    if (has(BEFORE_HIM) && has(ORAL_BEFORE_HIM) && standingOver) {
+        tags = tags.filter(tag => !/^(?:upper body|cowboy shot|close-up|between legs|spread legs|sitting)$/i.test(tag));
+        tags.push(...['standing', 'full body', 'high angle', 'from above', 'on floor', 'legs'].filter(tag => !has(new RegExp(`^${tag}$`, 'i'))));
+        negative.push('sitting', 'futanari');
+    } else if (has(BEFORE_HIM) && has(ORAL_BEFORE_HIM) && !has(/^(?:full body|cowboy shot|wide shot|feet)$/i)) {
         tags = tags.filter(tag => !/^(?:pussy|shaved pussy|pubic hair|female pubic hair|cleft of venus)$/i.test(tag));
         if (!has(/^(?:upper body|portrait|close-up)$/i)) {
             tags.push('upper body');
@@ -2836,24 +2846,37 @@ export function addCumshot(prompt) {
     // eight of eight; his own fist only with her turned away)
     const his = away;
     if (!busy) {
-        kept.push(...(his ? ['holding penis', 'male masturbation'] : ['handjob']));
+        // (penis grab with it: handjob alone was her fingertips resting on it, the user's call)
+        kept.push(...(his ? ['holding penis', 'penis grab', 'male masturbation'] : ['handjob', 'penis grab']));
         if (his && kept.some(tag => /^(?:pov|male pov)$/i.test(tag)) && !kept.some(tag => /^pov hands$/i.test(tag))) {
             kept.push('pov hands');
         }
     }
     // Through his eyes, framed from her chest or stomach up: with her lap in it, his cock rose from between her
     // thighs as if it were hers or still inside her, and on her face the cum flew up from a cock down in her lap
-    // (on her stomach he's just pulled out of her, between her legs: her wet pussy under his cock is right there)
+    // (on her stomach: framed from her stomach up, his cock laid along her belly, not rising from down at her pussy;
+    // her fist on it, the user's call, Lena's test)
     const pov = kept.some(tag => /^(?:pov|male pov)$/i.test(tag));
     const low = kept.some(tag => /^cum on (?:stomach|belly|body|lower body)$/i.test(tag)) && !kept.some(tag => /^(?:facial|cum on face|cum on tongue|cum in mouth|cum on breasts)$/i.test(tag));
-    if (pov && !low) {
+    // He stands over her kneeling: her whole body down on the floor, his leg at the edge, from high above (the user's
+    // call: cropped to her chest it looked as if he sat)
+    const standing = pov && kept.some(tag => /^(?:standing|standing male)$/i.test(tag)) && kept.some(tag => /^(?:kneeling|on knees|seiza)$/i.test(tag));
+    if (standing) {
+        for (let i = kept.length - 1; i >= 0; i--) {
+            if (/^(?:upper body|cowboy shot|close-up|portrait|between legs|spread legs)$/i.test(kept[i])) {
+                kept.splice(i, 1);
+            }
+        }
+        kept.push(...['full body', 'high angle', 'from above', 'on floor', 'legs'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    }
+    if (pov && !standing) {
         for (let i = kept.length - 1; i >= 0; i--) {
             if (/^(?:pussy|shaved pussy|pubic hair|female pubic hair|spread legs|cleft of venus|pussy juice|wet pussy|pussy juice drip|full body|wide shot)$/i.test(kept[i])) {
                 kept.splice(i, 1);
             }
         }
         if (!kept.some(tag => /^(?:upper body|cowboy shot|close-up|portrait)$/i.test(tag))) {
-            kept.push('upper body');
+            kept.push(low ? 'cowboy shot' : 'upper body');
         }
         // The tip right where it lands, not long-range spurts from afar (Ayla's test: two of two close each)
         const at = kept.some(tag => /^(?:cum on tongue|cum in mouth)$/i.test(tag)) ? 'penis on tongue'
@@ -2913,10 +2936,20 @@ export function addCumshot(prompt) {
     // ...and hard in the sentence too ("his half-soft slick cock" bent it)
     const sentence = (start < 0 ? [] : all.slice(start)).map(piece => piece.replace(/\b(?:half-soft|half soft|half-hard|softening|soft|limp|spent)\s+(?=(?:[\w-]+\s+){0,2}(?:cock|dick|penis|shaft)\b)/gi, 'hard '));
     if (!busy) {
-        sentence.push(his ? 'His fist strokes his cock as he comes on her.' : 'Her hand strokes his cock as he comes on her.');
+        sentence.push(his ? 'His fist is wrapped tight around his shaft, pumping it as he comes on her.' : 'Her fist is wrapped tight around his shaft, pumping it as he comes on her.');
     }
-    if (pov && !low) {
+    if (standing) {
+        sentence.push('Seen from high above as he stands over her, she kneels on the floor at his feet, his leg at the edge of the frame.');
+    } else if (pov && !low) {
         sentence.push('His cock comes in from the bottom edge of the frame, from him, its tip pressed right where it lands, short thick spurts.');
+    }
+    // On her stomach: his cock laid along her belly, the tip just above her navel, not shooting up from down at her
+    // pussy (the user's call, Lena's test)
+    if (pov && low && !standing) {
+        if (!kept.some(tag => /^penis on (?:stomach|body)$/i.test(tag))) {
+            kept.push('penis on stomach');
+        }
+        sentence.push('His cock lies along her belly, the tip just above her navel, short thick spurts landing on her stomach.');
     }
     if (facial && !unwilling) {
         sentence.push(face.said);
