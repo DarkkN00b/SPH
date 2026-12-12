@@ -81,6 +81,7 @@ import {
     bareForAct,
     fixReverseCowgirl,
     fixProneBone,
+    herShotInSex,
     addCumshot,
     breastsFromBehind,
     clearCondom,
@@ -1736,6 +1737,10 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         }
         // Reverse cowgirl seen from in front of her: his tags and straddling turn her round
         body = fixReverseCowgirl(body);
+        // Her own photo in sex she can't shoot from her own eyes: from the side, both of them in it
+        const shot = herShotInSex(body);
+        body = shot.prompt;
+        avoid.push(...shot.negative);
         // Prone bone: her flat, without the doggystyle words that put her on her knees
         const prone = fixProneBone(body);
         body = prone.prompt;

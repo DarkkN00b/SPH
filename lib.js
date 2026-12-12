@@ -2873,11 +2873,14 @@ export function addCumshot(prompt) {
     const mood = kept.some(tag => /^(?:shy|embarrassed|nervous|flustered|averting eyes|looking away)$/i.test(tag)) ? 'shy'
         : kept.some(tag => /^(?:smug|smirk|teasing|naughty face|seductive smile|evil smile)$/i.test(tag)) ? 'smug'
             : kept.some(tag => /^(?:ahegao|dazed|exhausted|fucked silly|rolling eyes|half-closed eyes|empty eyes|drooling)$/i.test(tag)) ? 'dazed' : 'into it';
+    // ...each with the hit itself: in her bangs and lashes, splattering, dripping, her squinting from it (without it
+    // her face sat still as a statue under the cum, the user's call)
+    const HIT = ['cum on hair', 'cum on eyelashes', 'cum splatter', 'dripping'];
     const FACES = {
-        'into it': { tags: ['one eye closed', 'tongue out', 'open mouth', 'looking up', 'head tilt'], said: 'She tilts her head up to him with her tongue out, one eye squeezed shut where it lands and the other open, looking up at him.' },
-        shy: { tags: ['closed eyes', 'heavy blush', 'embarrassed', 'open mouth'], said: 'She squeezes her eyes shut as it lands, blushing hard, mouth a little open.' },
-        smug: { tags: ['one eye closed', 'smirk', 'licking lips', 'looking up'], said: 'She looks up at him with one eye open and a smirk, licking it from her lips.' },
-        dazed: { tags: ['half-closed eyes', 'tongue out', 'drooling', 'open mouth', 'looking up'], said: 'She looks up at him half-lidded and dazed, tongue out, drooling.' },
+        'into it': { tags: ['one eye closed', 'squinting', 'tongue out', 'open mouth', 'looking up', 'head tilt', ...HIT], said: 'The hot spurt lands across her closed eye, cheek and bangs as she flinches, her other eye open and clean, looking up at him, tongue out.' },
+        shy: { tags: ['closed eyes', 'heavy blush', 'embarrassed', 'open mouth', 'flinch', ...HIT], said: 'She squeezes her eyes shut and flinches as it splatters across her face and into her bangs, blushing hard.' },
+        smug: { tags: ['one eye closed', 'smirk', 'licking lips', 'looking up', ...HIT], said: 'It splatters across her closed eye and bangs; she looks up at him with the other, smirking, licking it from her lips.' },
+        dazed: { tags: ['half-closed eyes', 'tongue out', 'drooling', 'open mouth', 'looking up', ...HIT], said: 'It splatters across her face and bangs; she looks up at him half-lidded and dazed, tongue out, drooling.' },
     };
     const face = FACES[mood];
     if (facial && !unwilling) {
@@ -2991,6 +2994,35 @@ export function glassesOff(prompt, description = '') {
     const start = sentenceStart(tags);
     const kept = tags.filter((tag, index) => (start >= 0 && index >= start) || !EYEWEAR.test(tag));
     return { prompt: kept.join(', '), negative: ['glasses'] };
+}
+
+/** Sex she can't photograph from her own eyes or at arm's length, unless she's on top */
+const SEX_SHE_CANT_SHOOT = /^(?:sex|vaginal|anal|standing sex|suspended congress|doggystyle|prone bone|sex from behind|missionary|mating press|spooning|leg lock|legs around waist|full nelson)$/i;
+const ON_TOP = /^(?:cowgirl position|reverse cowgirl position|girl on top|straddling|upright straddle|riding)$/i;
+const HER_ANGLE = /^(?:female pov|pov|pov hands|selfie|mirror selfie|looking down|head out of frame|from above|over shoulder|arm up|outstretched arm|reaching towards viewer)$/i;
+
+/**
+ * Her own photo in sex she can't shoot from her own eyes or at arm's length (held against the wall, face down
+ * under him, from behind): the model drew her upside down under a standing man, or him lying across her (Kiki's
+ * test). It's drawn from the side instead, both of them in it, his face out of it. Her own view of riding him,
+ * and her own view with no sex in it, stay.
+ * @param {string} prompt
+ * @returns {{ prompt: string, negative: string[] }}
+ */
+export function herShotInSex(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const hers = tags.some(tag => /^(?:female pov|selfie|mirror selfie)$/i.test(tag));
+    const him = tags.some(tag => /^\d\+?boys?$/i.test(tag));
+    if (!hers || !him || !tags.some(tag => SEX_SHE_CANT_SHOOT.test(tag)) || tags.some(tag => ON_TOP.test(tag))) {
+        return { prompt: String(prompt ?? ''), negative: [] };
+    }
+    const kept = tags.filter(tag => !HER_ANGLE.test(tag));
+    kept.push(...['from side', 'faceless male', ...(kept.some(tag => /^prone bone$/i.test(tag)) ? ['lying on person'] : [])].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    // (her own eyes in the sentence go too: "seen from above through Kiki's own eyes")
+    const sentence = (start < 0 ? [] : all.slice(start)).map(piece => piece.replace(/\b(?:seen )?(?:from above )?through (?:\w+'s|her) own eyes(?: over her shoulder)?,?\s*/gi, ''));
+    return { prompt: [...kept, ...sentence].join(', '), negative: ['female pov', 'selfie', 'outstretched arm'] };
 }
 
 /** Doggystyle words that lift her onto her knees in prone bone */
