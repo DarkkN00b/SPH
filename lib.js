@@ -1956,7 +1956,8 @@ const CUM_ON_HER = /^(?:facial|cum on face|cum in mouth|cum on tongue|cum on hai
  */
 export function withoutCumRope(prompt) {
     const tags = splitTags(prompt);
-    if (!tags.some(tag => CUM_ON_HER.test(tag)) || !tags.some(tag => /^ejaculation$/i.test(tag))) {
+    // His finish caught as it happens (his cock in it): the user wants him coming on her, rope and all
+    if (!tags.some(tag => CUM_ON_HER.test(tag)) || !tags.some(tag => /^ejaculation$/i.test(tag)) || tags.some(tag => /^penis$/i.test(tag))) {
         return String(prompt ?? '');
     }
     return dropTags(tags, tag => /^(?:ejaculation|projectile cum|cum string)$/i.test(tag)).join(', ');
