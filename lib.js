@@ -2843,11 +2843,16 @@ export function breastsFromBehind(prompt, description = '') {
     const tags = start < 0 ? all : all.slice(0, start);
     const pov = tags.some(tag => /^(?:pov|male pov)$/i.test(tag)) && !tags.some(tag => /^female pov$/i.test(tag));
     const back = tags.some(tag => BACK_VIEW.test(tag)) || (pov && tags.some(tag => BACK_TO_HIM.test(tag)));
-    if (!back || tags.some(tag => FRONT_SHOWS.test(tag))) {
+    if (!back || tags.some(tag => FRONT_SHOWS.test(tag) && !/^from below$/i.test(tag))) {
         return { prompt: String(prompt ?? ''), negative: [] };
     }
     const negative = [];
     let kept = tags;
+    // Seen from behind her she can't be looking down at herself: female pov there put breasts on his chest
+    if (kept.some(tag => /^female pov$/i.test(tag)) && kept.some(tag => BACK_VIEW.test(tag))) {
+        kept = kept.filter(tag => !/^female pov$/i.test(tag));
+        negative.push('female pov');
+    }
     if (kept.some(tag => NIPPLE_WORDS.test(tag))) {
         kept = kept.filter(tag => !NIPPLE_WORDS.test(tag));
         negative.push('nipples', 'areolae');
@@ -2860,17 +2865,25 @@ export function breastsFromBehind(prompt, description = '') {
     }
     negative.push('twisted torso');
     // Down on her forearms with her cheek on the bed, as the description says, not up on all fours
-    if (FOREARMS.test(String(description ?? '')) && !kept.some(tag => /^(?:top-down bottom-up|face down)$/i.test(tag))) {
+    if (FOREARMS.test(String(description ?? '')) && !kept.some(tag => /^(?:top-down bottom-up|face down|lying on stomach|prone bone)$/i.test(tag))) {
         kept = kept.flatMap(tag => (/^(?:all fours|on all fours)$/i.test(tag) ? ['top-down bottom-up', 'face down', 'head on bed'] : [tag]));
         if (!kept.includes('top-down bottom-up')) {
             kept.push('top-down bottom-up', 'face down');
         }
     }
+    // Her chest down on the bed: her breasts squash under her, they don't hang or push out sideways
+    if (kept.some(tag => /^(?:top-down bottom-up|face down|lying on stomach|on stomach|prone bone)$/i.test(tag))) {
+        kept = kept.filter(tag => !/^(?:hanging breasts|breasts apart|bouncing breasts)$/i.test(tag));
+        if (!kept.some(tag => /^breasts squished$/i.test(tag)) && kept.some(tag => /^(?:medium|large|huge|gigantic) breasts$/i.test(tag))) {
+            kept.push('breasts squished');
+        }
+        negative.push('hanging breasts');
+    }
     return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start))].join(', '), negative };
 }
 
 /** Her head down on the bed, in the description ("on her forearms and cheek", "face down in the pillow") */
-const FOREARMS = /\b(?:on (?:her|my) (?:forearms|elbows)|(?:cheek|face) (?:down )?(?:on|in|against|pressed (?:into|to)) the (?:bed|pillow|sheets?|mattress)|face(?:-| )down (?:in|on|into)|head down (?:on|in))\b/i;
+const FOREARMS = /\b(?:on (?:her|my) (?:forearms|elbows)|(?:cheek|face|chest)\b[^.;]{0,25}?\b(?:on|in|into|against|to) (?:the|his|her|a) (?:bed|pillow|sheets?|mattress|duvet)|face(?:-| )down (?:in|on|into)|head down (?:on|in))\b/i;
 
 /** Doggystyle words that lift her onto her knees in prone bone */
 const NOT_PRONE = /^(?:sex from behind|grabbing another's hips|hands on another's hips|hand on another's hip|grabbing another's waist|ass up|hips up|raised hips|top-down bottom-up|all fours|on all fours|bent over|kneeling)$/i;
@@ -4486,8 +4499,9 @@ export const LORA_PRESETS = [
     // Breasts hanging with their weight on all fours or bent over (civitai.com/models/2558725, anima-v4.1); little
     // style drift (trained by block weight). Without it, leaning over him they went round (one seed of two)
     { label: 'Hanging Breasts', match: /hanging[\s_-]*breasts/i, architecture: 'anima',
-        when: `hanging breasts, ${whenBare(['all fours', 'doggystyle', 'bent over', 'top-down bottom-up'])}`, add: 'hanging breasts', strength: 0.8,
-        wasWhen: ['hanging breasts, all fours, doggystyle, bent over, top-down bottom-up'] },
+        // (not with her chest down on the bed: they pushed out sideways from under her, Bella's test)
+        when: `top-down bottom-up, face down, head on bed, breasts squished, lying on stomach, on stomach, prone bone = 0; hanging breasts, ${whenBare(['all fours', 'doggystyle', 'bent over'])}`, add: 'hanging breasts', strength: 0.8,
+        wasWhen: ['hanging breasts, all fours, doggystyle, bent over, top-down bottom-up', `hanging breasts, ${whenBare(['all fours', 'doggystyle', 'bent over', 'top-down bottom-up'])}`] },
     // Situational, each only for its own moment; tested on two seeds with and without (2026-12-11, MiaoMiao Harem 1.6).
     // A phone set down takes the room in (civitai.com/models/2923342, V3, made for MiaoMiao 1.6): from where it stands, at
     // furniture height, the act whole; in a side view of prone bone he lay on her instead of hovering above her. On ten
