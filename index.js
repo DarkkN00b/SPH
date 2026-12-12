@@ -78,6 +78,7 @@ import {
     calmShyFace,
     bareForAct,
     fixReverseCowgirl,
+    fixProneBone,
     fixOverEdgeView,
     asFrame,
     isVideoStill,
@@ -1709,6 +1710,10 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         }
         // Reverse cowgirl seen from in front of her: his tags and straddling turn her round
         body = fixReverseCowgirl(body);
+        // Prone bone: her flat, without the doggystyle words that put her on her knees
+        const prone = fixProneBone(body);
+        body = prone.prompt;
+        avoid.push(...prone.negative);
         // Her head over the edge of the bed for his cock, through his own eyes: no model draws that face from above, so
         // it's drawn from the side, landscape, where the Over the Edge LoRA works
         const overEdge = fixOverEdgeView(body);

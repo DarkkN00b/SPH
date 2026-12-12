@@ -2748,6 +2748,32 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
     return { prompt: [...new Set(tags), ...sentence].join(', '), negative };
 }
 
+/** Doggystyle words that lift her onto her knees in prone bone */
+const NOT_PRONE = /^(?:sex from behind|grabbing another's hips|hands on another's hips|hand on another's hip|grabbing another's waist|ass up|top-down bottom-up|all fours|on all fours|bent over)$/i;
+
+/**
+ * Prone bone: her flat on her stomach, him on her. The writer's doggystyle words beside it ("sex from behind", his
+ * hands on her hips) put her on her knees, her ass up, in his own view (the user's picture); without them she lay flat,
+ * head on the pillow (four of four).
+ * @param {string} prompt
+ * @returns {{ prompt: string, negative: string[] }}
+ */
+export function fixProneBone(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    if (!tags.some(tag => /^prone bone$/i.test(tag))) {
+        return { prompt: String(prompt ?? ''), negative: [] };
+    }
+    const kept = tags.filter(tag => !NOT_PRONE.test(tag) && !/^ass$/i.test(tag));
+    kept.push(...['lying on stomach', 'legs together', 'straight legs'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    const pov = kept.some(tag => /^(?:pov|male pov)$/i.test(tag));
+    return {
+        prompt: [...kept, ...(start < 0 ? [] : all.slice(start))].join(', '),
+        negative: ['doggystyle', 'all fours', 'top-down bottom-up', 'ass up', 'bent over', ...(pov ? ['kneeling'] : [])],
+    };
+}
+
 /** Tags that are his in reverse cowgirl, or that turn her round to face him */
 const NOT_REVERSE = /^(?:on back|lying|lying on back|straddling|kneeling|from below)$/i;
 
