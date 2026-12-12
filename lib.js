@@ -2040,9 +2040,10 @@ export function addCondom(prompt) {
  * @returns {string}
  */
 export function clearCondom(prompt) {
-    const tags = splitTags(prompt);
+    // (and no plain "condom" beside it: that one is the big pink balloon, Sofia's test)
+    const tags = splitTags(prompt).filter((tag, _, all) => !(/^condoms?$/i.test(tag) && all.some(own => /^condom on penis$/i.test(own))));
     if (!tags.some(tag => /^condom on penis$/i.test(tag)) || tags.some(tag => /^transparent condom$/i.test(tag))) {
-        return String(prompt ?? '');
+        return tags.join(', ');
     }
     const at = tags.findIndex(tag => /^condom on penis$/i.test(tag));
     tags.splice(at + 1, 0, 'transparent condom');
@@ -2872,7 +2873,7 @@ export function breastsFromBehind(prompt, description = '') {
 const FOREARMS = /\b(?:on (?:her|my) (?:forearms|elbows)|(?:cheek|face) (?:down )?(?:on|in|against|pressed (?:into|to)) the (?:bed|pillow|sheets?|mattress)|face(?:-| )down (?:in|on|into)|head down (?:on|in))\b/i;
 
 /** Doggystyle words that lift her onto her knees in prone bone */
-const NOT_PRONE = /^(?:sex from behind|grabbing another's hips|hands on another's hips|hand on another's hip|grabbing another's waist|ass up|top-down bottom-up|all fours|on all fours|bent over)$/i;
+const NOT_PRONE = /^(?:sex from behind|grabbing another's hips|hands on another's hips|hand on another's hip|grabbing another's waist|ass up|hips up|raised hips|top-down bottom-up|all fours|on all fours|bent over|kneeling)$/i;
 
 /**
  * Prone bone: her flat on her stomach, him on her. The writer's doggystyle words beside it ("sex from behind", his
