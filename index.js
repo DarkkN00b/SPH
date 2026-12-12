@@ -79,6 +79,8 @@ import {
     addSkinContrast,
     calmShyFace,
     bareForAct,
+    showPussy,
+    suckingHard,
     fixReverseCowgirl,
     fixProneBone,
     herShotInSex,
@@ -1764,12 +1766,17 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         // shot's soft background, as a phone camera gives it
         // What the act needs bare is out of the way: panties aside, pajama bottoms down
         body = bareForAct(body);
+        // Nude with her lower body in it, her pussy is drawn, not a blank mound
+        body = showPussy(body);
         // Sex that looks lived: sweat, her wetness, breathing hard, movement
         body = addSexHeat(body);
         // A blowjob with her hands free: half the time her fist strokes the base of what doesn't fit in her mouth
         body = strokesTheBase(body);
         // ...and his cock wet with her spit
         body = wetWithSpit(body);
+        // His mouth on her breast: sucking hard, his face buried in it, not a lick at the tip
+        const sucking = suckingHard(body);
+        body = sucking.prompt;
         // A condom on him when the recent messages put one on him, or her card's rules make it the rule with a lover
         if (await wearsCondom(marker, message, character, bases)) {
             body = addCondom(body);
@@ -1784,6 +1791,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         const behind = breastsFromBehind(body, marker.description);
         body = behind.prompt;
         avoid.push(...behind.negative);
+        avoid.push(...sucking.negative);
         // Love bites, not wounds
         avoid.push(...markGuards(body));
         // Feet draw with extra toes (the footjob LoRA's page asks for a fix for extra digits)

@@ -1842,6 +1842,55 @@ const OVER_UNDERWEAR = [
 ];
 const MOVED = /\b(?:aside|pull|pulled|down|torn|lift|lifted|around|off|removed|no)\b/i;
 
+/**
+ * His mouth on her breast, sucking hard, not licking: the plain tags drew him barely touching it with his tongue, and
+ * "his mouth sealed over her nipple" alone gave the breast to her own mouth. Naming his head, his face buried in it,
+ * five of five were him digging in (Tsubame, MiaoMiao and Anima Flat, in his view and from above).
+ * @param {string} prompt
+ * @returns {{ prompt: string, negative: string[] }}
+ */
+export function suckingHard(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    if (!tags.some(tag => /^(?:breast sucking|nipple sucking|sucking nipple|sucking nipples)$/i.test(tag)) || !tags.some(tag => /^\d*boys?$|^1boy$/i.test(tag))
+        || tags.some(tag => /^(?:self breast sucking|breastfeeding)$/i.test(tag))) {
+        return { prompt: String(prompt ?? ''), negative: [] };
+    }
+    const kept = tags.filter(tag => !/^(?:nipple licking|licking nipple|licking nipples|licking breast)$/i.test(tag));
+    const said = "The man's head is at her breast, his face buried deep in it, his lips sealed around her nipple sucking hard, her soft breast squashed out around his face.";
+    return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start)), said].join(', '), negative: ['self breast sucking', 'licking', 'tongue out'] };
+}
+
+/** What already shows her pussy, or keeps it out of the picture */
+const PUSSY_SHOWN = /^(?:pussy|sex|vaginal|anal|cunnilingus|fingering|spread pussy|pussy focus|cum in pussy|cumdrip|after vaginal|masturbation)$/i;
+const PUSSY_HIDDEN = /^(?:upper body|portrait|close-up|face|bust|covering crotch|covering pussy|covering privates|hand on own crotch|hand between legs|partially submerged|in water|bathing|bathtub|bubble bath|towel|blanket|under covers|lying on stomach|on stomach|prone bone|face down|top-down bottom-up|legs together|crossed legs|against wall|pressed against wall|against glass|breasts on glass|breast press)$/i;
+
+/**
+ * Her pussy drawn when she's nude with her lower body in the picture: with only her look to go by ("shaved pussy"),
+ * the model drew a smooth, blank mound; with "pussy" beside it, six of six showed it (Tsubame lying beside him, on
+ * her back, his mouth on her breast; MiaoMiao and Anima Flat). Not where sex already shows it, or it's cropped out,
+ * covered, under water, pressed to a wall or turned away from the camera.
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function showPussy(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const has = (/** @type {RegExp} */ re) => tags.some(tag => re.test(tag));
+    if (!has(/^(?:nude|completely nude|naked|bottomless|no panties)$/i) && !has(ON_ONE_LEG)) {
+        return String(prompt ?? '');
+    }
+    if (has(PUSSY_SHOWN) || has(PUSSY_HIDDEN) || (has(BACK_VIEW) && !has(/^(?:all fours|on all fours|bent over|spread legs|doggystyle)$/i))) {
+        return String(prompt ?? '');
+    }
+    const look = tags.findIndex(tag => /^(?:shaved pussy|hairy pussy|female pubic hair|pubic hair|trimmed pubic hair)$/i.test(tag));
+    const at = look >= 0 ? look + 1 : tags.findIndex(tag => /^(?:nude|completely nude|naked|bottomless|no panties)$/i.test(tag)) + 1 || tags.length;
+    tags.splice(at, 0, 'pussy');
+    return [...tags, ...(start < 0 ? [] : all.slice(start))].join(', ');
+}
+
 /** Panties pulled aside, as the writer gives it: drawn, they stayed on her with his cock going in below them */
 const PANTIES_ASIDE = /^(?:(?:[\w-]+ )*(?:panties|underwear|thong|knickers|g-string) (?:pulled )?aside|panties aside)$/i;
 /** Panties already off her pussy, hanging off one leg */
@@ -2826,6 +2875,15 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
             tags.push('upper body');
         }
         negative.push('pussy', 'futanari');
+        // His cock in her mouth in words that don't put it there ("all the way down her throat"): nothing of him was drawn,
+        // or it came in from the side. Rising from his own crotch at the bottom edge, four of four came from him (Tsubame,
+        // MiaoMiao and Anima Flat, two seeds each); "half of his cock" in her mouth already does
+        if (has(/^deepthroat$/i) && !has(HIS_CUM_ON_HER) && !sentence.some(piece => /\bhalf of his cock\b/i.test(piece))) {
+            if (!has(/^pov crotch$/i)) {
+                tags.push('pov crotch');
+            }
+            sentence = [...sentence, 'His cock rises from his own crotch at the bottom edge of the frame, his bare belly just in view there, the shaft reaching straight up into her mouth, her lips stretched around it near its base.'];
+        }
     }
     if (has(/\bbed\b/i) && (has(ON_HIM) || (has(/^(?:fellatio|paizuri|handjob)$/i) && /\b(?:lying|lies|lay|on his back|headboard)\b/i.test(doing)))) {
         const behindHim = /\b(?:headboard|pillows?)\b/i;
