@@ -1980,11 +1980,17 @@ const BOUNCING = /^(?:cowgirl position|reverse cowgirl position|girl on top|dogg
 /** Breasts that can't bounce: pressed down, held, covered or flat */
 const NO_BOUNCE = /^(?:lying on stomach|prone bone|on stomach|breasts squished|breast press|breast grab|grabbing another's breast|covering breasts|flat chest|small breasts)$/i;
 
+/** How hot it is, by what the writer gave her: at the peak or taken hard, she's drenched */
+const HEAT_PEAK = /^(?:orgasm|female orgasm|ahegao|rolling eyes|trembling|rough sex|spanking|spanked|hair pull|hair pulling|grabbing another's hair|pinned|pinned down|cum in pussy|cum on body|after sex|drooling|tongue out|exhausted|steaming body|squirting|female ejaculation)$/i;
+/** ...and just starting, shy or slow, she's barely damp */
+const HEAT_SOFT = /^(?:nervous|shy|embarrassed|gentle|gentle sex|slow sex|tender|kiss|kissing|first time|light blush|surprised|closed mouth)$/i;
+
 /**
- * Sex that looks lived, not posed: sweat and a sheen on the skin, her wetness, breathing hard, trembling and
- * motion lines, breasts bouncing when she's on top or taken from behind. Without it the pictures came out
- * clean and still (2026-12-12: the same two scenes, two seeds each, drew sweat, sheen and movement with it).
- * Only for vaginal or anal sex in the picture; her pussy's wetness only when it isn't anal alone.
+ * Sex that looks lived, not posed, as hot as the moment: a first slow time leaves her damp, most sex sweaty and
+ * wet, the peak or rough sex drenched and dripping. Sweat and wetness, then motion lines, trembling at the peak,
+ * breasts bouncing when she's on top or taken from behind. Without it the pictures came out clean and still
+ * (2026-12-12: the same two scenes, two seeds each, drew sweat, sheen and movement with it). Only for vaginal or
+ * anal sex in the picture; her pussy's wetness only when it isn't anal alone.
  * @param {string} prompt
  * @returns {string}
  */
@@ -1995,11 +2001,14 @@ export function addSexHeat(prompt) {
     if (!tags.some(tag => HEAT_ACT.test(tag))) {
         return String(prompt ?? '');
     }
+    const level = tags.some(tag => HEAT_PEAK.test(tag)) ? 'peak' : tags.some(tag => HEAT_SOFT.test(tag)) ? 'soft' : 'hot';
     const anal = tags.some(tag => /^anal$/i.test(tag)) && !tags.some(tag => /^(?:vaginal|pussy|cum in pussy)$/i.test(tag));
-    const wanted = ['sweat', 'glistening skin', 'heavy breathing', 'trembling', 'motion lines',
-        ...(anal ? [] : ['pussy juice', 'wet pussy']),
-        ...(tags.some(tag => BOUNCING.test(tag)) && !tags.some(tag => NO_BOUNCE.test(tag)) && tags.some(tag => /^(?:nude|completely nude|topless|breasts out|nipples|bare breasts|breasts)$/i.test(tag)) ? ['bouncing breasts'] : [])];
-    const extra = wanted.filter(tag => !tags.some(own => own.toLowerCase() === tag));
+    const sweat = { soft: ['sweat'], hot: ['sweat', 'sweaty', 'glistening skin', 'heavy breathing'], peak: ['sweat', 'very sweaty', 'glistening skin', 'heavy breathing', 'trembling'] }[level];
+    const wet = anal ? [] : { soft: ['pussy juice'], hot: ['pussy juice', 'wet pussy'], peak: ['pussy juice', 'wet pussy', 'pussy juice drip'] }[level];
+    const moving = level === 'soft' ? [] : ['motion lines'];
+    const bounce = level !== 'soft' && tags.some(tag => BOUNCING.test(tag)) && !tags.some(tag => NO_BOUNCE.test(tag))
+        && tags.some(tag => /^(?:nude|completely nude|topless|breasts out|nipples|bare breasts|breasts)$/i.test(tag)) ? ['bouncing breasts'] : [];
+    const extra = [...sweat, ...wet, ...moving, ...bounce].filter(tag => !tags.some(own => own.toLowerCase() === tag));
     return [...tags, ...extra, ...(start < 0 ? [] : all.slice(start))].join(', ');
 }
 
@@ -4199,11 +4208,11 @@ export const LORA_PRESETS = [
     // Her wetness (civitai.com/models/540855, v1.0 anima): the tag alone barely showed; with it her pussy glistened and
     // flushed (two scenes, two seeds, 2026-12-12). About 1, as its page recommends. Not "Pussy Juice Extraction", another upload
     { label: 'Pussy Juice', match: /^p(?:ussy)?[\s_-]*juice(?![\s_-]*extraction)/i, architecture: 'anima',
-        when: 'pussy juice, wet pussy, pussy juice trail, pussy juice drip', add: 'pussy juice', strength: 1 },
+        when: 'pussy juice drip, pussy juice trail = 1; wet pussy = 0.8; pussy juice = 0.5', add: 'pussy juice', strength: 1 },
     // Sweat (civitai.com/models/1335716, v8.0 Anima): a real sheen over her whole body in sex, which the tags alone
     // barely gave (the same test); its trigger is @sweat. Not a sweater
     { label: 'Sweat', match: /\bsweat(?!er)|steamy|musky/i, architecture: 'anima',
-        when: 'very sweaty = 1; sweat, sweaty, glistening skin', add: '@sweat, sweaty', strength: 0.8 },
+        when: 'very sweaty = 1; sweaty = 0.7; sweat = 0.4', add: '@sweat; sweaty = sweaty; very sweaty = very sweaty', strength: 0.7 },
     // The used condom still on his cock as he pulls out (civitai.com/models/2238596): without it condoms lay around the bed
     { label: 'Used Condom', match: /used[\s_-]*condom/i, architecture: 'anima',
         when: 'used condom on penis, condom on penis + used condom', add: 'used condom on penis', strength: 0.8 },
