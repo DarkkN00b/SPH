@@ -2040,8 +2040,11 @@ export function addCondom(prompt) {
  * @returns {string}
  */
 export function clearCondom(prompt) {
-    // (and no plain "condom" beside it: that one is the big pink balloon, Sofia's test)
-    const tags = splitTags(prompt).filter((tag, _, all) => !(/^condoms?$/i.test(tag) && all.some(own => /^condom on penis$/i.test(own))));
+    // (and no plain "condom" beside it: that one is the big pink balloon, Sofia's test; nor his cum in or out of her
+    // with a condom on him: Gina's filled condom came with cum running out of her, and the Cum Trail LoRA with it)
+    const sheathed = splitTags(prompt).some(tag => /^(?:used )?condom on penis$/i.test(tag));
+    const tags = splitTags(prompt).filter((tag, _, all) => !(/^condoms?$/i.test(tag) && all.some(own => /^condom on penis$/i.test(own))))
+        .filter(tag => !(sheathed && /^(?:cum in pussy|creampie|cumdrip|cum drip|cum string|after vaginal|cum on pussy|cum overflow|ctrail_a|vtp_a)$/i.test(tag)));
     if (!tags.some(tag => /^condom on penis$/i.test(tag)) || tags.some(tag => /^transparent condom$/i.test(tag))) {
         return tags.join(', ');
     }
