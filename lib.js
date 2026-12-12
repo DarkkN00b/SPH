@@ -2878,6 +2878,14 @@ export function breastsFromBehind(prompt, description = '') {
             kept.push('breasts squished');
         }
         negative.push('hanging breasts');
+    } else if (kept.some(tag => /^(?:all fours|on all fours|doggystyle|sex from behind|bent over|kneeling)$/i.test(tag))
+        && kept.some(tag => /^(?:medium|large|huge|gigantic) breasts$/i.test(tag))) {
+        // Up on all fours from behind: they hang under her with their weight, not round at her sides (Tsubame's test:
+        // the Hanging Breasts LoRA, without sideboob, gave them their weight)
+        if (!kept.some(tag => /^hanging breasts$/i.test(tag))) {
+            kept.push('hanging breasts');
+        }
+        negative.push('sideboob');
     }
     return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start))].join(', '), negative };
 }
