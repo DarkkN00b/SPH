@@ -2846,8 +2846,17 @@ export function addCumshot(prompt) {
         if (!kept.some(tag => /^(?:upper body|cowboy shot|close-up|portrait)$/i.test(tag))) {
             kept.push('upper body');
         }
-        if (kept.some(tag => /^(?:facial|cum on face|cum on tongue|cum in mouth)$/i.test(tag)) && !kept.some(tag => /^penis on face$|^penis near face$/i.test(tag))) {
-            kept.push('penis near face');
+        // The tip right where it lands, not long-range spurts from afar (Ayla's test: two of two close each)
+        const at = kept.some(tag => /^(?:cum on tongue|cum in mouth)$/i.test(tag)) ? 'penis on tongue'
+            : kept.some(tag => /^(?:facial|cum on face)$/i.test(tag)) ? 'penis on face'
+                : kept.some(tag => /^cum on breasts$/i.test(tag)) ? 'penis on breasts' : '';
+        if (at && !kept.some(tag => /^penis (?:on|near) (?:face|tongue|breasts)$/i.test(tag))) {
+            kept.push(at);
+        }
+        for (let i = kept.length - 1; i >= 0; i--) {
+            if (/^(?:breasts apart|projectile cum)$/i.test(kept[i])) {
+                kept.splice(i, 1);
+            }
         }
     }
     // ...and hard in the sentence too ("his half-soft slick cock" bent it)
@@ -2856,7 +2865,7 @@ export function addCumshot(prompt) {
         sentence.push(his ? 'His fist strokes his cock as he comes on her.' : 'Her hand strokes his cock as he comes on her.');
     }
     if (pov && !low) {
-        sentence.push('His cock comes in from the bottom edge of the frame, from him, right up close to where it lands.');
+        sentence.push('His cock comes in from the bottom edge of the frame, from him, its tip pressed right where it lands, short thick spurts.');
     }
     return [...kept, ...sentence].join(', ');
 }
@@ -4590,9 +4599,9 @@ export const LORA_PRESETS = [
     // stretched them bigger (leaning over him they went round as balloons), and in her own view it drew a man in
     // front of her or two pairs (solo focus and pov hands: it's him lying there, under her). At 0.5 they spread as well as at 0.8 and grew less
     { label: 'Sagging Breasts', match: /^sagging[\s_-]*breasts/i, architecture: 'anima',
-        when: `flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach = 0; ${whenBare(['lying on back', 'on back', 'lying on side', 'on side', 'lying', 'missionary', 'mating press'])}, breasts apart`,
+        when: `flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach, cum on breasts, penis on breasts, paizuri = 0; ${whenBare(['lying on back', 'on back', 'lying on side', 'on side', 'lying', 'missionary', 'mating press'])}, breasts apart`,
         add: 'sagging breasts, breasts apart', strength: 0.5, was: [0.8],
-        wasWhen: ['female pov, prone bone, lying on stomach, on stomach = 0; lying on back, on back, lying on side, on side, lying, missionary, mating press, breasts apart',
+        wasWhen: [`flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach = 0; ${whenBare(['lying on back', 'on back', 'lying on side', 'on side', 'lying', 'missionary', 'mating press'])}, breasts apart`, 'female pov, prone bone, lying on stomach, on stomach = 0; lying on back, on back, lying on side, on side, lying, missionary, mating press, breasts apart',
             'flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach = 0; lying on back, on back, lying on side, on side, lying, missionary, mating press, breasts apart'] },
     // A slider, perky (below 0) to sagging (civitai.com/models/2533936, its Anima version): breasts with weight,
     // wherever they show; its trigger is breasts. At 1 it hardly showed on MiaoMiao; 2 is the most. Without it,
