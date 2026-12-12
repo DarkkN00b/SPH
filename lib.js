@@ -1971,6 +1971,41 @@ export function withoutComicEffects(prompt) {
     return { prompt: kept.join(', '), negative: orgasm ? ['emphasis lines'] : ['emphasis lines', 'motion lines'] };
 }
 
+/** A condom in what she wrote: on him, put on, "condom." */
+const CONDOM_WORD = /\b(?:condoms?|rubbers?|johnny|johnnies|protection)\b/i;
+/** ...or not: none, off, forgotten, bare */
+const NO_CONDOM = /\b(?:no|without|forgot|forgotten|didn'?t|did not|never|took (?:it|the \w+) off|pulled (?:it|the \w+) off|off|bare(?:back)?|raw|skipped)\b/i;
+
+/**
+ * Whether the story right before a picture has him in a condom: the last sentence before it that mentions one
+ * doesn't say there's none or it came off ("condom. he asked three times" put one on; "no condom tonight" didn't).
+ * @param {string} text What she wrote before the picture
+ * @returns {boolean}
+ */
+export function condomInStory(text) {
+    const sentences = String(text ?? '').split(/(?<=[.!?\n])\s+|\n+/).filter(part => CONDOM_WORD.test(part));
+    const last = sentences.at(-1);
+    return !!last && !NO_CONDOM.test(last);
+}
+
+/**
+ * Sex in a condom, as her story says: the condom on him, and no creampie; pulling out, a used one.
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function addCondom(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    if (!tags.some(tag => HEAT_ACT.test(tag)) || tags.some(tag => /condom/i.test(tag))) {
+        return String(prompt ?? '');
+    }
+    const out = tags.some(tag => /^(?:pulling out|pulling out penis)$/i.test(tag));
+    const kept = tags.filter(tag => !/^(?:cum in pussy|creampie|cumdrip|cum drip|cum string|after vaginal)$/i.test(tag));
+    kept.push(...(out ? ['used condom on penis', 'condom'] : ['condom on penis', 'condom']));
+    return [...kept, ...(start < 0 ? [] : all.slice(start))].join(', ');
+}
+
 /**
  * What a picture with love bites keeps out: "a trail of love bites down her chest" drew red trickles like blood.
  * @param {string} prompt

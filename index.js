@@ -81,6 +81,8 @@ import {
     asFrame,
     isVideoStill,
     addSexHeat,
+    addCondom,
+    condomInStory,
     markGuards,
     cardLoras,
     fixHerRide,
@@ -1694,6 +1696,10 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         body = bareForAct(body);
         // Sex that looks lived: sweat, her wetness, breathing hard, movement
         body = addSexHeat(body);
+        // A condom her texts put on him before the picture is on him in it
+        if (condomInStory(splitAtMarker(String(message?.mes ?? ''), marker.key).before.slice(-1500))) {
+            body = addCondom(body);
+        }
         // Love bites, not wounds
         avoid.push(...markGuards(body));
         // Feet draw with extra toes (the footjob LoRA's page asks for a fix for extra digits)
