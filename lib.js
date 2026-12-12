@@ -4914,6 +4914,13 @@ export const LORA_PRESETS = [
     // The used condom still on his cock as he pulls out (civitai.com/models/2238596): without it condoms lay around the bed
     { label: 'Used Condom', match: /used[\s_-]*condom/i, architecture: 'anima',
         when: 'used condom on penis, condom on penis + used condom', add: 'used condom on penis', strength: 0.8 },
+    // Cum bubbles (the user's upload "Cbubble Anima", trigger cum bubbles): few bubbles as such, but the cum comes out
+    // glossier and see-through where it thins, the user's call (in her mouth, on her face and creampies, MiaoMiao at 1.0,
+    // two women and two seeds each; at 1.3 no better). Not a scene of its own, so the body ones keep their strength;
+    // not as he pulls out, where Cum Trail leads and a gooier look broke the scene
+    { label: 'Cum Bubbles', match: /^c(?:um)?[\s_-]*bubbles?(?![a-z])/i, architecture: 'anima',
+        when: 'pulling out, pulling out penis = 0; cum in mouth, cum on tongue, facial, cum on face, cum in pussy, creampie, cumdrip, cum overflow',
+        add: 'cum bubbles', strength: 1 },
     // Footjob in his view (civitai.com/models/1607171): without it his cock rose from between her thighs, her legs impossible
     { label: 'Footjob POV', match: /footjob/i, architecture: 'anima', when: 'female pov = 0; pov + footjob', add: 'footjob, male pov', strength: 1 },
     // His hand up under her top on her breast (civitai.com/models/1452533): without it his hand stayed on the sweater

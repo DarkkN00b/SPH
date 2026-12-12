@@ -219,6 +219,7 @@ Some LoRAs have their use built in, found by their name on Kyrune. Once you've u
 | [Fixed Perspective View](https://civitai.com/models/2923342) (named Fixed View) | a phone set down (propped up, on a timer): the room from where it stands, the act whole | `fixed perspective view` (and `side perspective view` from the side) | 0.3 right by them (nightstand, foot of the bed, coffee table); 0.5 across the room; 0.8 lying flat on the floor or the bed |
 | [Pull out Penis Cumtrail](https://civitai.com/models/467896) (Cum Trail) | `pulling out` right after he came in her pussy, ass or mouth | `ctrail_a, pulling out penis, penis, cum string` and `vtp_a`, `atp_a` or `mtp_a` | 0.9 |
 | [Used condom on penis](https://civitai.com/models/2238596) | `used condom on penis` | `used condom on penis` | 0.8 |
+| Cum bubbles (your upload, a name starting "Cbubble" or "Cum Bubbles") | cum in her mouth or on her face, or a creampie (`cum in mouth`, `facial`, `cum in pussy`, `cumdrip`…), never as he pulls out | `cum bubbles` | 1 |
 | [Footjob Male POV](https://civitai.com/models/1607171) | `footjob` in his view, never in her own | `footjob, male pov` (and `extra toes` in the negative prompt) | 1 |
 | [Breast Grab Under Clothes](https://civitai.com/models/1452533) (Hand Under) | `hand under clothes` | `breast grab, hand under clothes` | 1 |
 | [Facesitting POV](https://civitai.com/models/1392895) | `facesitting` in his view | `@facesittingpov, from below, looking down at viewer` | 1 |
@@ -258,6 +259,7 @@ How they did, each taken out of the full set in turn on 8 scenes, 2 seeds each (
 | Fixed View Anima | [Fixed Perspective View, V3](https://civitai.com/models/2923342?modelVersionId=3444151) | `FPV_V3_anima_3439479_epoch_10.safetensors` |
 | Cum Trail Anima | [Pull out Penis Cumtrail, AnimaV5](https://civitai.com/models/467896) | `Cumtrail_Pullingout_for_Anima.safetensors` |
 | Used Condom Anima | [used condom on penis, v1.0 anima](https://civitai.com/models/2238596) | `used condom on penis_anima_V1.0.safetensors` |
+| Cbubble Anima | (your own upload) | `Cumbubbles anima-000006.TA_trained.safetensors` |
 | Footjob POV Male Anima | [Footjob Male POV, v1.0 anima](https://civitai.com/models/1607171?modelVersionId=3273646) | |
 | HandUnder Anima | [Breast Grab Under Clothes, v1.0_anima](https://civitai.com/models/1452533) | |
 | Facesit MPov Anima | [Facesitting POV, v4.0 (Anima)](https://civitai.com/models/1392895?modelVersionId=3133351) | |
