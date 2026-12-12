@@ -80,6 +80,7 @@ import {
     fixReverseCowgirl,
     fixProneBone,
     addCumshot,
+    breastsFromBehind,
     wholeInFrame,
     fixOverEdgeView,
     asFrame,
@@ -1756,6 +1757,10 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         }
         // His finish caught as it happens: his cock and the ejaculation in it, the condom off for it
         body = addCumshot(body);
+        // Her breasts from behind hang under her: no nipples twisted round into view
+        const behind = breastsFromBehind(body);
+        body = behind.prompt;
+        avoid.push(...behind.negative);
         // Love bites, not wounds
         avoid.push(...markGuards(body));
         // Feet draw with extra toes (the footjob LoRA's page asks for a fix for extra digits)

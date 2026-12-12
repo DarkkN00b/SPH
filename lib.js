@@ -2067,11 +2067,15 @@ export function addSexHeat(prompt) {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
-    if (!tags.some(tag => HEAT_ACT.test(tag))) {
+    // Just after, too: his finish on her, or after sex, she's still sweaty and wet (the finish came out dry)
+    const finish = tags.some(tag => /^(?:ejaculation|after sex|cum in pussy|cumdrip|facial|cum on (?:stomach|belly|breasts?|chest|body|face|ass|back|thighs?))$/i.test(tag));
+    if (!tags.some(tag => HEAT_ACT.test(tag)) && !finish) {
         return String(prompt ?? '');
     }
-    const level = tags.some(tag => HEAT_PEAK.test(tag)) ? 'peak' : tags.some(tag => HEAT_SOFT.test(tag)) ? 'soft' : 'hot';
-    const anal = tags.some(tag => /^anal$/i.test(tag)) && !tags.some(tag => /^(?:vaginal|pussy|cum in pussy)$/i.test(tag));
+    const level = finish || tags.some(tag => HEAT_PEAK.test(tag)) ? 'peak' : tags.some(tag => HEAT_SOFT.test(tag)) ? 'soft' : 'hot';
+    // Her wetness only where her pussy is in it: a facial doesn't bring it into view
+    const pussy = tags.some(tag => HEAT_ACT.test(tag) || /\bpussy\b|^spread legs$/i.test(tag));
+    const anal = !pussy || (tags.some(tag => /^anal$/i.test(tag)) && !tags.some(tag => /^(?:vaginal|pussy|cum in pussy)$/i.test(tag)));
     const sweat = { soft: ['sweat'], hot: ['sweat', 'sweaty', 'glistening skin', 'heavy breathing'], peak: ['sweat', 'very sweaty', 'glistening skin', 'heavy breathing', 'trembling'] }[level];
     const wet = anal ? [] : { soft: ['pussy juice'], hot: ['pussy juice', 'wet pussy'], peak: ['pussy juice', 'wet pussy', 'pussy juice drip'] }[level];
     // (no motion lines: they drew white spark marks on her belly, 2026-12-12)
@@ -2793,9 +2797,40 @@ export function addCumshot(prompt) {
     if (!him || !tags.some(tag => HIS_CUM_ON_HER.test(tag)) || tags.some(tag => IN_THE_CONDOM.test(tag))) {
         return String(prompt ?? '');
     }
-    const kept = tags.filter(tag => !/^(?:after sex|condom on penis|condom)$/i.test(tag));
-    kept.push(...['penis', 'ejaculation', 'cum'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
-    return [...kept, ...(start < 0 ? [] : all.slice(start))].join(', ');
+    const kept = tags.filter(tag => !/^(?:after sex|condom on penis|condom|flaccid|soft penis|half-erect penis)$/i.test(tag));
+    kept.push(...['penis', 'erection', 'ejaculation', 'cum'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    // ...and hard in the sentence too ("his half-soft slick cock" bent it)
+    const sentence = (start < 0 ? [] : all.slice(start)).map(piece => piece.replace(/\b(?:half-soft|half soft|half-hard|softening|soft|limp|spent)\s+(?=(?:[\w-]+\s+){0,2}(?:cock|dick|penis|shaft)\b)/gi, 'hard '));
+    return [...kept, ...sentence].join(', ');
+}
+
+/** Seen from behind her: the camera at her back */
+const BACK_VIEW = /^(?:from behind|back|back view|facing away|from below behind)$/i;
+/** Her back to him in his own view */
+const BACK_TO_HIM = /^(?:doggystyle|sex from behind|all fours|on all fours|prone bone|bent over|top-down bottom-up|lying on stomach|on stomach)$/i;
+/** Turned so her front shows anyway */
+const FRONT_SHOWS = /^(?:from side|side view|profile|twisted torso|turning around|upper body twisted|from front|from below|mirror|reflection)$/i;
+/** Her nipples and bare-breast words */
+const NIPPLE_WORDS = /^(?:(?:pink|dark|brown|light brown|puffy|hard|erect|inverted|large|small|big|perky) )?(?:nipples?|areolae?)$|^(?:breasts out|bare breasts|exposed breasts|breasts apart|nipple piercing|nipple slip|bouncing breasts)$/i;
+
+/**
+ * Her breasts from behind: with her back to the camera they hang under her, their sides at most in view. With
+ * nipples in the prompt, the model twisted them out sideways to show them anyway (doggystyle, from behind, her
+ * not even turning round). Turned to the side, or in a mirror, they stay.
+ * @param {string} prompt
+ * @returns {{ prompt: string, negative: string[] }}
+ */
+export function breastsFromBehind(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const pov = tags.some(tag => /^(?:pov|male pov)$/i.test(tag)) && !tags.some(tag => /^female pov$/i.test(tag));
+    const back = tags.some(tag => BACK_VIEW.test(tag)) || (pov && tags.some(tag => BACK_TO_HIM.test(tag)));
+    if (!back || tags.some(tag => FRONT_SHOWS.test(tag)) || !tags.some(tag => NIPPLE_WORDS.test(tag))) {
+        return { prompt: String(prompt ?? ''), negative: [] };
+    }
+    const kept = tags.filter(tag => !NIPPLE_WORDS.test(tag));
+    return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start))].join(', '), negative: ['nipples', 'areolae'] };
 }
 
 /** Doggystyle words that lift her onto her knees in prone bone */
