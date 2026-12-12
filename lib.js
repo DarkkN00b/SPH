@@ -1974,7 +1974,11 @@ const ORGASM_EFFECT = /^(?:motion lines|trembling)$/i;
  * @returns {{ prompt: string, negative: string[] }}
  */
 export function withoutComicEffects(prompt) {
-    const tags = splitTags(prompt);
+    // Cum "striped across" him or her drew white bars like a censor bar over his cock (Lena's test): streaks
+    const tags = splitTags(prompt).map(tag => tag
+        .replace(/\b(cum|come|semen)\b([^,.]{0,40}?)\bstrip(?:ed|ing)\b/gi, '$1$2streaked')
+        .replace(/\bstripes?\s+of\s+(?:his\s+)?(cum|come|semen)\b/gi, 'streaks of $1')
+        .replace(/\b(cum|come|semen)\s+stripes?\b/gi, '$1 streaks'));
     const orgasm = tags.some(tag => /^(?:orgasm|female orgasm|ahegao)$/i.test(tag));
     const kept = dropTags(tags, tag => COMIC_EFFECT.test(tag) && !(orgasm && ORGASM_EFFECT.test(tag)));
     return { prompt: kept.join(', '), negative: orgasm ? ['emphasis lines'] : ['emphasis lines', 'motion lines'] };
