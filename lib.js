@@ -2876,8 +2876,23 @@ export function addCumshot(prompt) {
     // ...each with the hit itself: in her bangs and lashes, splattering, dripping, her squinting from it (without it
     // her face sat still as a statue under the cum, the user's call)
     const HIT = ['cum on hair', 'cum on eyelashes', 'cum splatter', 'dripping'];
+    // Into it, never the same face twice (the user's call): her tongue stretched out under the head of his cock, or her
+    // mouth wide open with it all the way out; one eye shut, both squeezed shut, or both open on him. Both tongues read
+    // right on Tsubame and Ayla. Picked from the picture's own words, so a redraw keeps its face
+    const pick = (/** @type {number} */ n) => [...String(prompt ?? '')].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) >>> 0, 7) % n;
+    const TONGUES = [
+        { tags: ['penis on tongue', 'tongue out', 'open mouth', 'head back'], said: 'her tongue stretched far out under the head of his cock' },
+        { tags: ['wide open mouth', 'tongue out', 'long tongue', 'head back'], said: 'her head tipped back, mouth wide open, tongue stuck all the way out' },
+    ];
+    const EYES = [
+        { tags: ['one eye closed', 'squinting'], said: 'one eye squeezed shut where it lands, the other open on him' },
+        { tags: ['closed eyes', 'squinting'], said: 'both eyes squeezed shut as it hits' },
+        { tags: ['looking up'], said: 'her eyes open, looking up at him through it' },
+    ];
+    const tongue = TONGUES[pick(TONGUES.length)];
+    const eyes = EYES[pick(EYES.length * TONGUES.length) % EYES.length];
     const FACES = {
-        'into it': { tags: ['one eye closed', 'squinting', 'tongue out', 'open mouth', 'looking up', 'head tilt', ...HIT], said: 'The hot spurt lands across her closed eye, cheek and bangs as she flinches, her other eye open and clean, looking up at him, tongue out.' },
+        'into it': { tags: [...eyes.tags, ...tongue.tags, 'looking up', ...HIT], said: `It splatters across her face, bangs and lashes as she flinches, ${tongue.said}, ${eyes.said}.` },
         shy: { tags: ['closed eyes', 'heavy blush', 'embarrassed', 'open mouth', 'flinch', ...HIT], said: 'She squeezes her eyes shut and flinches as it splatters across her face and into her bangs, blushing hard.' },
         smug: { tags: ['one eye closed', 'smirk', 'licking lips', 'looking up', ...HIT], said: 'It splatters across her closed eye and bangs; she looks up at him with the other, smirking, licking it from her lips.' },
         dazed: { tags: ['half-closed eyes', 'tongue out', 'drooling', 'open mouth', 'looking up', ...HIT], said: 'It splatters across her face and bangs; she looks up at him half-lidded and dazed, tongue out, drooling.' },
