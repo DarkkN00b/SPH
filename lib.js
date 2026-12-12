@@ -2754,6 +2754,22 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
     return { prompt: [...new Set(tags), ...sentence].join(', '), negative };
 }
 
+/** A body part reaching in from the edge of the frame, in the writer's sentence */
+const FROM_THE_EDGE = /\s*\b(?:coming|reaching|entering|poking)\s+in(?:to (?:the )?(?:frame|shot|picture))?\s+from\s+(?:the\s+)?(?:top|bottom|left|right|side|upper|lower)(?:\s+(?:left|right))?\s*(?:edge|of the frame|of the picture|corner)?\b/gi;
+
+/** "the man only a hand at her wrists out of frame", "the rest of him out of frame" */
+const ONLY_HIS_HAND = /,?\s*\b(?:(?:the|a) (?:man|guy)|him|his body|the rest of him)\b[^,.]{0,30}?\b(?:(?:only|just) (?:a |his )?(?:hand|hands|arm|arms)\b[^,.]*|out of (?:frame|shot|the picture))/gi;
+
+/**
+ * With the phone set down, someone's hand "coming in from the top edge" is a whole person in the frame: the writer's
+ * hand-only words (for a photo taken by hand) drew his hand as cuffs and him as a painting on the wall.
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function wholeInFrame(prompt) {
+    return String(prompt ?? '').replace(FROM_THE_EDGE, '').replace(ONLY_HIS_HAND, '').replace(/,\s*,/g, ',');
+}
+
 /** Doggystyle words that lift her onto her knees in prone bone */
 const NOT_PRONE = /^(?:sex from behind|grabbing another's hips|hands on another's hips|hand on another's hip|grabbing another's waist|ass up|top-down bottom-up|all fours|on all fours|bent over)$/i;
 
@@ -3295,7 +3311,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + 'Start from their outfit so far, when given, and change only what the photo description, scene notes or latest messages say changed (what they took off is gone from the line: no dress once it\'s on the floor); '
         + 'with no outfit so far, take the hair from those, else as their card usually has it. '
         + 'Only what the camera sees of them: write "not in picture" for someone who isn\'t in it (the one it\'s sent to, someone only mentioned), '
-        + '"hand only" when no more than their hand or arm shows (often whoever holds the camera), and start with "head out of frame" when their face isn\'t in it '
+        + '"hand only" when no more than their hand or arm shows (often whoever holds the camera; never when the phone is set down or on a timer: then anyone touching someone in it is in it whole), and start with "head out of frame" when their face isn\'t in it '
         + '(cropped off, a silhouette, seen from behind them). ';
     const baseRule = !bases.length ? '' : format === 'natural'
         ? `${baseNames}: describe how they look with their base prompt below, keeping its words. ${outfitLines}`

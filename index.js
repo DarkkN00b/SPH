@@ -79,6 +79,7 @@ import {
     bareForAct,
     fixReverseCowgirl,
     fixProneBone,
+    wholeInFrame,
     fixOverEdgeView,
     asFrame,
     isVideoStill,
@@ -1625,6 +1626,16 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         if (out) {
             cameraMode = 'other';
         }
+    }
+    // The phone set down (or on a timer): no one is only a hand, whoever touches someone in it is in it whole, face
+    // hidden (a "man's hand coming in from the top edge" became cuffs, and him a painting on the wall)
+    if (cameraMode === 'propped') {
+        for (const base of bases) {
+            if (framing[base.avatar] === 'hand') {
+                framing[base.avatar] = 'body';
+            }
+        }
+        body = wholeInFrame(body);
     }
     // Their hands with nothing to do in it are left out: the model otherwise finds them something (holding hers,
     // between her legs)
