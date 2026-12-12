@@ -85,6 +85,7 @@ import {
     addCumshot,
     strokesTheBase,
     wetWithSpit,
+    creampieLook,
     breastsFromBehind,
     clearCondom,
     wholeInFrame,
@@ -1776,6 +1777,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         }
         // His finish caught as it happens: his cock and the ejaculation in it, the condom off for it
         body = addCumshot(body);
+        // His cum inside her: running down her thighs from behind, overflowing round him while he's in her
+        body = creampieLook(body);
         // Her breasts from behind hang under her: no nipples twisted round into view
         body = clearCondom(body);
         const behind = breastsFromBehind(body, marker.description);

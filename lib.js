@@ -2838,6 +2838,29 @@ export function wetWithSpit(prompt) {
     return [...tags, ...add, ...sentence, 'His shaft glistens wet with her spit, strings of saliva stretching between her lips and his cock.'].join(', ');
 }
 
+/**
+ * His cum inside her, the real look: from behind, oozing out of her and running down her inner thighs (barely any
+ * before); while he's still in her, overflowing around the base of his shaft. Pulling out keeps the cum trail LoRA's own
+ * look, and lying back after it is left as it was (the plain words drew a white plug there; still being tried).
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function creampieLook(prompt) {
+    const all = splitTags(prompt);
+    const start = all.findIndex(piece => piece.split(/\s+/).length > 6 || /\.\s*$/.test(piece) || /^\p{Lu}\p{Ll}*\s+\p{Ll}/u.test(piece));
+    const tags = start < 0 ? all : all.slice(0, start);
+    const has = (/** @type {RegExp} */ re) => tags.some(tag => re.test(tag));
+    if (!has(/^(?:cum in pussy|creampie|cumdrip|cum drip|after vaginal|cum overflow)$/i) || has(/^(?:pulling out|pulling out penis|condom on penis|used condom|used condom on penis)$/i)) {
+        return String(prompt ?? '');
+    }
+    const inside = has(/^penis$/i) && has(/^(?:sex|vaginal|missionary|cowgirl position|doggystyle|sex from behind|mating press|prone bone)$/i);
+    const behind = has(/^(?:from behind|all fours|on all fours|doggystyle|bent over|top-down bottom-up|ass focus)$/i);
+    const said = inside ? CREAMPIE_INSIDE : behind ? CREAMPIE_BEHIND : '';
+    return said ? `${String(prompt ?? '')}, ${said}` : String(prompt ?? '');
+}
+const CREAMPIE_INSIDE = 'Thick, gooey white cum overflows out of her around the base of his shaft, creamy white and see-through where it thins, running down onto the sheets.';
+const CREAMPIE_BEHIND = 'Thick, gooey white cum oozes out of her pussy in a slow heavy drip, creamy white in the middle and see-through where it thins, running down her inner thighs, her pussy lips puffy, flushed and slick.';
+
 /** Her hands already doing something in a blowjob, or held: then they stay as the writer gave them */
 const HER_HANDS_GIVEN = /^(?:irrumatio|handjob|penis grab|holding penis|paizuri|titjob|hands behind back|arms behind back|no hands|bound|bound wrists|restrained|hands on own face|hands on own cheeks|v|peace sign|hand on another's (?:thigh|knee|hip|stomach|leg)|hands on another's (?:thighs|knees|hips|legs)|holding phone|selfie)$/i;
 
