@@ -8,7 +8,7 @@ export const KINDS = ['photo', 'selfie', 'screenshot', 'frame'];
  * In rendered HTML the description may contain tags such as <q> or <em>, which [^\]] still allows.
  * Use only through matchAll/replace, which handle the global flag's lastIndex.
  */
-const STRICT_MARKER = String.raw`\[\s*(?:📷|📸|🎬|🎥|📹)️?\s*(photo|selfie|screenshot|frame)\s*:\s*([^\]]+?)\s*\]`;
+const STRICT_MARKER = String.raw`\[\s*(?:📷|📸|🎬|🎥|📹)️?\s*(photo|selfie|mirror selfie|screenshot|frame)\s*:\s*([^\]]+?)\s*\]`;
 /**
  * A frame written like a text's time stamp, its description after it to the end of the line, as chat models
  * mix the two: **[🎬 Frame 11:55]** Filmed from the doorway… (groups 3 and 4). In rendered HTML the line ends at
@@ -22,7 +22,11 @@ const BARE_FRAME_HTML = String.raw`(?:🎬|🎥|📹)️?\s*(?:<(?:strong|b)>)?\
 const MARKER = new RegExp(`${STRICT_MARKER}|${LOOSE_FRAME}|${BARE_FRAME}`, 'giu');
 const MARKER_HTML = new RegExp(`${STRICT_MARKER}|${LOOSE_FRAME_HTML}|${BARE_FRAME_HTML}`, 'giu');
 /** A marker match's kind and description, whichever form it took */
-const markerParts = (/** @type {RegExpMatchArray | string[]} */ match) => ({ kind: String(match[1] ?? match[3] ?? match[5]).toLowerCase(), text: String(match[2] ?? match[4] ?? match[6] ?? '') });
+const markerParts = (/** @type {RegExpMatchArray | string[]} */ match) => {
+    const kind = String(match[1] ?? match[3] ?? match[5]).toLowerCase();
+    // A mirror selfie is a selfie that says so
+    return kind === 'mirror selfie' ? { kind: 'selfie', text: `in the mirror: ${String(match[2] ?? '')}` } : { kind, text: String(match[2] ?? match[4] ?? match[6] ?? '') };
+};
 
 const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: ' ' };
 
@@ -151,8 +155,12 @@ export function textSentWith(after, max) {
 export function replaceMarkersInHtml(html, render) {
     let index = 0;
     return String(html).replace(MARKER_HTML, (original, kindText, descriptionHtml, looseKind, looseHtml, bareKind, bareHtml) => {
-        const kind = String(kindText ?? looseKind ?? bareKind).toLowerCase();
+        let kind = String(kindText ?? looseKind ?? bareKind).toLowerCase();
         descriptionHtml = descriptionHtml ?? looseHtml ?? bareHtml;
+        if (kind === 'mirror selfie') {
+            kind = 'selfie';
+            descriptionHtml = `in the mirror: ${descriptionHtml}`;
+        }
         const description = decodeEntities(descriptionHtml.replace(/<[^>]*>/g, '')).trim();
         return render({ index: index++, kind, description, key: makeKey(kind, description) }, original);
     });
@@ -1958,8 +1966,7 @@ const ORGASM_EFFECT = /^(?:motion lines|trembling)$/i;
  */
 export function withoutComicEffects(prompt) {
     const tags = splitTags(prompt);
-    // Sex keeps them too: without its trembling and motion lines it came out posed and still
-    const orgasm = tags.some(tag => /^(?:orgasm|female orgasm|ahegao)$/i.test(tag)) || tags.some(tag => HEAT_ACT.test(tag));
+    const orgasm = tags.some(tag => /^(?:orgasm|female orgasm|ahegao)$/i.test(tag));
     const kept = dropTags(tags, tag => COMIC_EFFECT.test(tag) && !(orgasm && ORGASM_EFFECT.test(tag)));
     return { prompt: kept.join(', '), negative: orgasm ? ['emphasis lines'] : ['emphasis lines', 'motion lines'] };
 }
@@ -2005,7 +2012,8 @@ export function addSexHeat(prompt) {
     const anal = tags.some(tag => /^anal$/i.test(tag)) && !tags.some(tag => /^(?:vaginal|pussy|cum in pussy)$/i.test(tag));
     const sweat = { soft: ['sweat'], hot: ['sweat', 'sweaty', 'glistening skin', 'heavy breathing'], peak: ['sweat', 'very sweaty', 'glistening skin', 'heavy breathing', 'trembling'] }[level];
     const wet = anal ? [] : { soft: ['pussy juice'], hot: ['pussy juice', 'wet pussy'], peak: ['pussy juice', 'wet pussy', 'pussy juice drip'] }[level];
-    const moving = level === 'soft' ? [] : ['motion lines'];
+    // (no motion lines: they drew white spark marks on her belly, 2026-12-12)
+    const moving = [];
     const bounce = level !== 'soft' && tags.some(tag => BOUNCING.test(tag)) && !tags.some(tag => NO_BOUNCE.test(tag))
         && tags.some(tag => /^(?:nude|completely nude|topless|breasts out|nipples|bare breasts|breasts)$/i.test(tag)) ? ['bouncing breasts'] : [];
     const extra = [...sweat, ...wet, ...moving, ...bounce].filter(tag => !tags.some(own => own.toLowerCase() === tag));
@@ -2906,7 +2914,14 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
     });
     // Silhouettes behind glass or a curtain: only their shapes and pose; with their looks in it, the model drew them
     // whole and detailed through the glass
-    if (tags.some(tag => /^(?:silhouette|silhouettes|dark silhouette)$/i.test(tag))) {
+    // Only the man a silhouette ("the man behind her only a dark silhouette"): she stays as she looks, he's a dark shape
+    const onlyHim = tags.some(tag => /^(?:silhouette male|male silhouette|silhouette of (?:a|the) man|silhouetted man|man silhouette)$/i.test(tag))
+        || tags.some(tag => isSentence(tag) && /\b(?:silhouette of (?:a|the) man|(?:the )?man\b[^.]{0,40}\bsilhouette|his (?:dark )?silhouette)\b/i.test(tag));
+    if (onlyHim) {
+        // (emptied, not removed: the blocks stay in step with the people)
+        given.forEach((base, index) => { if (guessGender(base.looks) === 'male') blocks[index] = []; });
+        facesOut.add('faceless male');
+    } else if (tags.some(tag => /^(?:silhouette|silhouettes|dark silhouette)$/i.test(tag))) {
         const shapes = tags.filter(tag => !COUNT_TAG.test(tag) && !LOOKISH.test(tag) && !isSentence(tag));
         const said = tags.filter(tag => isSentence(tag));
         return ensureTags([...shapes, ...['backlighting', 'dark silhouette', 'shadow'].filter(tag => !shapes.some(own => own.toLowerCase() === tag)), ...said].join(', '),
@@ -4208,11 +4223,11 @@ export const LORA_PRESETS = [
     // Her wetness (civitai.com/models/540855, v1.0 anima): the tag alone barely showed; with it her pussy glistened and
     // flushed (two scenes, two seeds, 2026-12-12). About 1, as its page recommends. Not "Pussy Juice Extraction", another upload
     { label: 'Pussy Juice', match: /^p(?:ussy)?[\s_-]*juice(?![\s_-]*extraction)/i, architecture: 'anima',
-        when: 'pussy juice drip, pussy juice trail = 1; wet pussy = 0.8; pussy juice = 0.5', add: 'pussy juice', strength: 1 },
+        when: 'pussy juice drip, pussy juice trail = 0.85; wet pussy = 0.7; pussy juice = 0.5', add: 'pussy juice', strength: 0.7 },
     // Sweat (civitai.com/models/1335716, v8.0 Anima): a real sheen over her whole body in sex, which the tags alone
     // barely gave (the same test); its trigger is @sweat. Not a sweater
     { label: 'Sweat', match: /\bsweat(?!er)|steamy|musky/i, architecture: 'anima',
-        when: 'very sweaty = 1; sweaty = 0.7; sweat = 0.4', add: '@sweat; sweaty = sweaty; very sweaty = very sweaty', strength: 0.7 },
+        when: 'very sweaty = 0.8; sweaty = 0.6; sweat = 0.35', add: '@sweat; sweaty = sweaty; very sweaty = very sweaty', strength: 0.6 },
     // The used condom still on his cock as he pulls out (civitai.com/models/2238596): without it condoms lay around the bed
     { label: 'Used Condom', match: /used[\s_-]*condom/i, architecture: 'anima',
         when: 'used condom on penis, condom on penis + used condom', add: 'used condom on penis', strength: 0.8 },
