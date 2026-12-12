@@ -47,6 +47,7 @@ import {
     fixBodysuit,
     fixPovScene,
     looseHair,
+    glassesOff,
     takeSentenceLine,
     endWithSentence,
     getPhotoHour,
@@ -1692,10 +1693,13 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         // picture to picture (a mirror goes when it would show a faceless man's face)
         body = mergeBasePrompts(addPlace(body, place), bases.map(base => ({ looks: base.prompt, undressed: base.undressed, outfit: wearing[base.avatar], framing: framing[base.avatar] })),
             { rating: writerRating });
-        // Her hair down when the description says so, over the style her looks give
+        // Her hair down when the description says so, over the style her looks give; her glasses off likewise
         const hair = looseHair(body, marker.description);
         body = hair.prompt;
         avoid.push(...hair.negative);
+        const bare = glassesOff(body, marker.description);
+        body = bare.prompt;
+        avoid.push(...bare.negative);
         body = ensureTags(body, kindTags.split(',').map(tag => tag.trim()).filter(Boolean));
         // The writer still slips in words like chestnut hair, which tag models draw orange, and "nothing explicit";
         // and a closing sentence about whoever takes the photo, which draws them in it
