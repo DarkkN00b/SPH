@@ -3133,9 +3133,10 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
     const hairOf = base => splitTags(base?.looks ?? '').map(tag => HAIR_COLOUR.exec(tag)?.[1]?.toLowerCase()).find(Boolean) ?? '';
     const hisHair = hairOf(given.find(base => base !== her && guessGender(base.looks) === 'male' && framingOf(base) !== 'hand'));
     /** Who wears what, and her hair, said after the closing sentence */
-    const saidWorn = !hersOnly ? '' : [
-        !hisClothes ? '' : splitTags(her?.outfit ?? '').some(tag => WORN_IN_VIEW.test(tag)) ? `She wears nothing, and the man wears ${hisClothes}.` : `The man wears ${hisClothes}.`,
-        hisHair && hairOf(her) && hairOf(her) !== hisHair ? `Her own hair is ${hairOf(her)}.` : '',
+    const saidWorn = [
+        !hersOnly || !hisClothes ? '' : splitTags(her?.outfit ?? '').some(tag => WORN_IN_VIEW.test(tag)) ? `She wears nothing, and the man wears ${hisClothes}.` : `The man wears ${hisClothes}.`,
+        // (whenever he's in her own view, his the same colour too: with nothing said, Ayla's came out red, then short and auburn)
+        her && given.length === 2 && hairOf(her) ? `Her own hair is ${hairOf(her)}.` : '',
     ].filter(Boolean).join(' ');
     /** The writer's tags, with that after their closing sentence */
     const said = !saidWorn ? tags : /\.\s*$/.test(tags.at(-1) ?? '') ? [...tags.slice(0, -1), `${tags.at(-1)} ${saidWorn}`] : [...tags, saidWorn];
@@ -3170,8 +3171,17 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
                 const piece = GARMENTS.findIndex(garment => garment.test(tag));
                 return piece >= 0 && !LAID_DOWN.test(tag) && (UPPER_PIECES.includes(piece) ? upper || down : legs);
             });
+            // Her hair, which her own camera sees too (over her shoulder, falling round her as she looks down): without it
+            // Ayla's photo from her hip came out red-haired, then short and auburn
+            // (alone, and only when the shot takes her in from behind or the side: her legs and coffee mug get none)
+            const hairInView = tags.some(tag => /^(?:from behind|from side|back|over shoulder|looking over shoulder|ass|from below)$/i.test(tag));
+            const hair = gender !== 'female' || given.length > 1 || !hairInView ? [] : [
+                ...splitTags(base.looks).filter(tag => /^(?:[\w-]+ )*hair$/i.test(tag) && !/\b(?:pubic|body|arm|chest|facial)\b/i.test(tag)),
+                ...splitTags(base.outfit ?? '').filter(tag => HAIRSTYLE.test(tag)),
+            ];
             return [
                 ...(gender === 'female' && given.length > 1 ? splitTags(base.outfit ?? '').filter(tag => WORN_IN_VIEW.test(tag)) : []),
+                ...hair,
                 ...worn,
                 ...splitTags(base.looks).filter(tag => (HAND_LOOK.test(tag) || chest(tag)) && !undressedPart(tag)).map(ownSkin),
                 ...showUndressedLooks(base.undressed ?? '', own, tags, allow).filter((tag) => {
@@ -4492,8 +4502,8 @@ export const LORA_PRESETS = [
     // riding, on all fours) and medium breasts stayed nearer medium; the user chose 1 (2026-12-11). Only bare breasts get it (the user's choice, 2026-12-11): dressed, the
     // sagging breasts tag gives large ones their weight. Face down it made them hang instead of squashing against the bed
     { label: 'Breast Gravity', match: /breasts?[\s_-]*gravity|gravity[\s_-]*slider|perky[\s_-]*sagging/i, architecture: 'anima',
-        when: 'flat chest, small breasts, prone bone, lying on stomach, on stomach = 0; nipples, areolae, topless, bare breasts, breasts out, exposed breasts, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude', add: 'breasts', strength: 1, was: [2],
-        wasWhen: ['breasts, nipples, cleavage, topless, nude, completely nude, large breasts, huge breasts, gigantic breasts',
+        when: 'flat chest, small breasts, prone bone, lying on stomach, on stomach, top-down bottom-up, face down, breasts squished = 0; nipples, areolae, topless, bare breasts, breasts out, exposed breasts, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude', add: 'breasts', strength: 1, was: [2],
+        wasWhen: ['flat chest, small breasts, prone bone, lying on stomach, on stomach = 0; nipples, areolae, topless, bare breasts, breasts out, exposed breasts, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude', 'breasts, nipples, cleavage, topless, nude, completely nude, large breasts, huge breasts, gigantic breasts',
             'flat chest, small breasts = 0; nipples, areolae, topless, bare breasts, breasts out, exposed breasts, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude',
             'flat chest, small breasts = 0; breasts, nipples, cleavage, topless, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude, large breasts, huge breasts, gigantic breasts'] },
     // Breasts hanging with their weight on all fours or bent over (civitai.com/models/2558725, anima-v4.1); little
