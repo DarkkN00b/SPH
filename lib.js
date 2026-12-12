@@ -2832,10 +2832,31 @@ export function addCumshot(prompt) {
             kept.push('pov hands');
         }
     }
+    // Through his eyes, framed from her chest or stomach up: with her lap in it, his cock rose from between her
+    // thighs as if it were hers or still inside her, and on her face the cum flew up from a cock down in her lap
+    // (on her stomach he's just pulled out of her, between her legs: her wet pussy under his cock is right there)
+    const pov = kept.some(tag => /^(?:pov|male pov)$/i.test(tag));
+    const low = kept.some(tag => /^cum on (?:stomach|belly|body|lower body)$/i.test(tag)) && !kept.some(tag => /^(?:facial|cum on face|cum on tongue|cum in mouth|cum on breasts)$/i.test(tag));
+    if (pov && !low) {
+        for (let i = kept.length - 1; i >= 0; i--) {
+            if (/^(?:pussy|shaved pussy|pubic hair|female pubic hair|spread legs|cleft of venus|pussy juice|wet pussy|pussy juice drip|full body|wide shot)$/i.test(kept[i])) {
+                kept.splice(i, 1);
+            }
+        }
+        if (!kept.some(tag => /^(?:upper body|cowboy shot|close-up|portrait)$/i.test(tag))) {
+            kept.push('upper body');
+        }
+        if (kept.some(tag => /^(?:facial|cum on face|cum on tongue|cum in mouth)$/i.test(tag)) && !kept.some(tag => /^penis on face$|^penis near face$/i.test(tag))) {
+            kept.push('penis near face');
+        }
+    }
     // ...and hard in the sentence too ("his half-soft slick cock" bent it)
     const sentence = (start < 0 ? [] : all.slice(start)).map(piece => piece.replace(/\b(?:half-soft|half soft|half-hard|softening|soft|limp|spent)\s+(?=(?:[\w-]+\s+){0,2}(?:cock|dick|penis|shaft)\b)/gi, 'hard '));
     if (!busy) {
         sentence.push(his ? 'His fist strokes his cock as he comes on her.' : 'Her hand strokes his cock as he comes on her.');
+    }
+    if (pov && !low) {
+        sentence.push('His cock comes in from the bottom edge of the frame, from him, right up close to where it lands.');
     }
     return [...kept, ...sentence].join(', ');
 }
