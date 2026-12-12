@@ -2871,7 +2871,12 @@ export function wholeInFrame(prompt) {
  * "like thick cream" coated it in cum.
  */
 const ONE_ROPE = 'a single thick rope of cum shooting from his tip as one solid unbroken string, one at a time, not a spray of several streams.';
-const CUM_VOLUME = 'The cum that landed on her is thick, opaque white and heavy: raised gooey globs and ropes with real volume, clinging and slowly sliding, not watery or see-through. His cock itself stays clean and skin-coloured.';
+/**
+ * The cum on her body: a few finger-thick ropes in separate lines where each one landed, standing off her skin (the
+ * user's call: "globs" piled into one waxy blob, plain "lines" went thin and watery; six of six right like this)
+ * @param {string} where
+ */
+const cumVolume = (/** @type {string} */ where) => `Three or four thick, opaque white ropes of cum lie in long separate lines across ${where} where each one landed, each rope as thick as a finger, creamy and glossy, standing up off her skin, the ends beading and sliding down her sides; spread out in lines, not one pile in one spot, not thin, watery or see-through. His cock itself stays clean and skin-coloured.`;
 
 /** His cum on her body or face, or in her mouth: his finish */
 const HIS_CUM_ON_HER = /^(?:cum on (?:stomach|belly|breasts?|chest|face|body|upper body|lower body|back|ass|butt|hair|tongue|thighs?|feet|glasses|hands?)|facial|cum in mouth|cum on tongue|bukkake)$/i;
@@ -3030,7 +3035,9 @@ export function addCumshot(prompt) {
     }
     // (on her body only: with her face or mouth in it, the words coated his cock in cum instead, two of two)
     if (!kept.some(tag => /^(?:facial|cum on face|cum in mouth|cum on tongue)$/i.test(tag))) {
-        sentence.push(CUM_VOLUME);
+        const breasts = kept.some(tag => /^cum on (?:breasts?|chest)$/i.test(tag));
+        const belly = kept.some(tag => /^cum on (?:stomach|belly)$/i.test(tag));
+        sentence.push(cumVolume(breasts && belly ? 'her breasts and stomach' : breasts ? 'her breasts and chest' : belly ? 'her stomach' : 'her body'));
     }
     return [...kept, ...sentence].join(', ');
 }
