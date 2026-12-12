@@ -1812,6 +1812,14 @@ export function getMarkGuards(prompt) {
     if (cum && !/\bcum (?:string|bridge)\b/i.test(text)) {
         guards.push('cum string');
     }
+    // His finish on her: one rope at a time, thick and opaque, not a spray of streams or watery splashes, and his cock
+    // clean (the user's call)
+    if (/\b(?:facial|cum on (?:face|breasts?|chest|stomach|belly|body|tongue|hair)|cum in mouth)\b/i.test(text)) {
+        guards.push('cum splatter', 'spray', 'multiple streams', 'watery', 'translucent', 'droplets', 'projectile cum');
+        if (!/\b(?:pulling out|cum on penis|used condom|ctrail_a|cum in pussy|cum in ass|fellatio|deepthroat|cum in mouth)\b/i.test(text)) {
+            guards.push('cum on penis');
+        }
+    }
     if (/\b(?:pussy|vaginal|cumdrip|orgasm)\b/i.test(text) && !/\bfemale ejaculation\b/i.test(text)) {
         guards.push('female ejaculation');
     }
@@ -2784,6 +2792,16 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
         tags = tags.filter(tag => !/^(?:upper body|cowboy shot|close-up|between legs|spread legs|sitting|legs|hand on another's (?:thigh|knee)|hands on another's (?:thighs|knees))$/i.test(tag));
         tags.push(...['standing', 'full body', 'high angle', 'from above', 'on floor', 'male feet', 'pov hands', "hand on another's head"].filter(tag => !has(new RegExp(`^${tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'))));
         sentence = [...sentence, 'His feet stand on the floor at the bottom of the frame either side of her knees, the floor all around her, his hand resting on top of her head as he stands over her.'];
+        // ...and his cock from his own crotch at the bottom edge, his belly just in it: without it, it hung from her
+        // mouth down onto her chest, from no one (the user's call; with it, eight of eight came from him)
+        if (!has(/^pov crotch$/i)) {
+            tags.push('pov crotch');
+        }
+        if (has(/^(?:fellatio|deepthroat|irrumatio|oral|licking penis)$/i) && !has(HIS_CUM_ON_HER)) {
+            sentence = [...sentence, has(/^licking penis$/i) && !has(/^(?:fellatio|deepthroat|irrumatio)$/i)
+                ? 'His cock juts out from his own crotch at the bottom edge of the frame, the shaft reaching forward from it to the tip on her tongue.'
+                : 'His cock juts out from his own crotch at the bottom edge of the frame, his bare belly just in view there, the shaft reaching forward and down from it straight into her mouth.'];
+        }
         negative.push('sitting', 'futanari', 'male thighs', 'thighs', 'lap', 'chair', 'sitting on bed');
     } else if (has(BEFORE_HIM) && has(ORAL_BEFORE_HIM) && !has(/^(?:full body|cowboy shot|wide shot|feet)$/i)) {
         tags = tags.filter(tag => !/^(?:pussy|shaved pussy|pubic hair|female pubic hair|cleft of venus)$/i.test(tag));
@@ -2801,6 +2819,36 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
     return { prompt: [...new Set(tags), ...sentence].join(', '), negative };
 }
 
+/** Her hands already doing something in a blowjob, or held: then they stay as the writer gave them */
+const HER_HANDS_GIVEN = /^(?:irrumatio|handjob|penis grab|holding penis|paizuri|titjob|hands behind back|arms behind back|no hands|bound|bound wrists|restrained|hands on own face|hands on own cheeks|v|peace sign|hand on another's (?:thigh|knee|hip|stomach|leg)|hands on another's (?:thighs|knees|hips|legs)|holding phone|selfie)$/i;
+
+/**
+ * In a blowjob with her hands free, half the time her fist is wrapped round the base of his shaft, stroking what doesn't
+ * fit in her mouth (the user's call: read right in his standing view, two of two). Picked from the picture's own words,
+ * so a redraw keeps it; the writer's own hands (on his thighs, behind her back, a deepthroat) stay as they are.
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function strokesTheBase(prompt) {
+    const all = splitTags(prompt);
+    // (the sentence starts at "Seen through his eyes" or the first long piece)
+    const start = all.findIndex(piece => piece.split(/\s+/).length > 6 || /\.\s*$/.test(piece) || /^\p{Lu}\p{Ll}*\s+\p{Ll}/u.test(piece));
+    const tags = start < 0 ? all : all.slice(0, start);
+    const sentence = start < 0 ? [] : all.slice(start);
+    const said = sentence.join(' ');
+    // (a real deepthroat leaves nothing to stroke; the deepthroat tag that only sinks half of it into her mouth does)
+    const deep = tags.some(tag => /^deepthroat$/i.test(tag)) && !/\bhalf of his cock\b/i.test(said);
+    if (!tags.some(tag => /^(?:fellatio|blowjob)$/i.test(tag)) || deep || tags.some(tag => HER_HANDS_GIVEN.test(tag) || HIS_CUM_ON_HER.test(tag))) {
+        return String(prompt ?? '');
+    }
+    const herHand = /\b(?:her|she)\b[^.]{0,40}\b(?:hand|hands|fist|fingers)\b[^.]{0,30}\b(?:around|on|stroking|pumping|wrapped|grips?|holds?)\b[^.]{0,20}\b(?:cock|penis|shaft|base|dick)\b/i.test(said);
+    const pick = [...String(prompt ?? '')].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) >>> 0, 11) % 2;
+    if (!herHand && pick) {
+        return String(prompt ?? '');
+    }
+    return [...tags, 'handjob', 'penis grab', ...sentence, 'Her fist is wrapped around the base of his shaft, stroking what doesn\'t fit in her mouth.'].join(', ');
+}
+
 /** A body part reaching in from the edge of the frame, in the writer's sentence */
 const FROM_THE_EDGE = /\s*\b(?:coming|reaching|entering|poking)\s+in(?:to (?:the )?(?:frame|shot|picture))?\s+from\s+(?:the\s+)?(?:top|bottom|left|right|side|upper|lower)(?:\s+(?:left|right))?\s*(?:edge|of the frame|of the picture|corner)?\b/gi;
 
@@ -2816,6 +2864,14 @@ const ONLY_HIS_HAND = /,?\s*\b(?:(?:the|a) (?:man|guy)|him|his body|the rest of 
 export function wholeInFrame(prompt) {
     return String(prompt ?? '').replace(FROM_THE_EDGE, '').replace(ONLY_HIS_HAND, '').replace(/,\s*,/g, ',');
 }
+
+/**
+ * How he comes: one solid rope at a time, not a burst of several streams at once, and what lands on her thick and
+ * opaque with volume, not watery (the user's call; read right on her face, tits and stomach). His cock stays clean:
+ * "like thick cream" coated it in cum.
+ */
+const ONE_ROPE = 'a single thick rope of cum shooting from his tip as one solid unbroken string, one at a time, not a spray of several streams.';
+const CUM_VOLUME = 'The cum that landed on her is thick, opaque white and heavy: raised gooey globs and ropes with real volume, clinging and slowly sliding, not watery or see-through. His cock itself stays clean and skin-coloured.';
 
 /** His cum on her body or face, or in her mouth: his finish */
 const HIS_CUM_ON_HER = /^(?:cum on (?:stomach|belly|breasts?|chest|face|body|upper body|lower body|back|ass|butt|hair|tongue|thighs?|feet|glasses|hands?)|facial|cum in mouth|cum on tongue|bukkake)$/i;
@@ -2915,7 +2971,9 @@ export function addCumshot(prompt) {
             : kept.some(tag => /^(?:ahegao|dazed|exhausted|fucked silly|rolling eyes|half-closed eyes|empty eyes|drooling)$/i.test(tag)) ? 'dazed' : 'into it';
     // ...each with the hit itself: in her bangs and lashes, splattering, dripping, her squinting from it (without it
     // her face sat still as a statue under the cum, the user's call)
-    const HIT = ['cum on hair', 'cum on eyelashes', 'cum splatter', 'dripping'];
+    // (thick ropes and globs that cling, not a splatter: the user's call, the splatter read as an explosion)
+    // ("cum drip" is the tag for cum running out of her, so it's left out)
+    const HIT = ['cum on hair', 'cum on eyelashes'];
     // Into it, never the same face twice (the user's call): her tongue stretched out under the head of his cock, or her
     // mouth wide open with it all the way out; one eye shut, both squeezed shut, or both open on him. Both tongues read
     // right on Tsubame and Ayla. Picked from the picture's own words, so a redraw keeps its face
@@ -2932,10 +2990,10 @@ export function addCumshot(prompt) {
     const tongue = TONGUES[pick(TONGUES.length)];
     const eyes = EYES[pick(EYES.length * TONGUES.length) % EYES.length];
     const FACES = {
-        'into it': { tags: [...eyes.tags, ...tongue.tags, 'looking up', ...HIT], said: `It splatters across her face, bangs and lashes as she flinches, ${tongue.said}, ${eyes.said}.` },
-        shy: { tags: ['closed eyes', 'heavy blush', 'embarrassed', 'open mouth', 'flinch', ...HIT], said: 'She squeezes her eyes shut and flinches as it splatters across her face and into her bangs, blushing hard.' },
-        smug: { tags: ['one eye closed', 'smirk', 'licking lips', 'looking up', ...HIT], said: 'It splatters across her closed eye and bangs; she looks up at him with the other, smirking, licking it from her lips.' },
-        dazed: { tags: ['half-closed eyes', 'tongue out', 'drooling', 'open mouth', 'looking up', ...HIT], said: 'It splatters across her face and bangs; she looks up at him half-lidded and dazed, tongue out, drooling.' },
+        'into it': { tags: [...eyes.tags, ...tongue.tags, 'looking up', ...HIT], said: `Thick heavy ropes and globs of cum cling across her face, bangs and lashes as she flinches, ${tongue.said}, ${eyes.said}.` },
+        shy: { tags: ['closed eyes', 'heavy blush', 'embarrassed', 'open mouth', 'flinch', ...HIT], said: 'She squeezes her eyes shut and flinches as thick ropes of cum land across her face and cling in her bangs, blushing hard.' },
+        smug: { tags: ['one eye closed', 'smirk', 'licking lips', 'looking up', ...HIT], said: 'A thick rope of cum clings across her closed eye and bangs; she looks up at him with the other, smirking, licking it from her lips.' },
+        dazed: { tags: ['half-closed eyes', 'tongue out', 'drooling', 'open mouth', 'looking up', ...HIT], said: 'Thick ropes of cum cling across her face and bangs; she looks up at him half-lidded and dazed, tongue out, drooling.' },
     };
     const face = FACES[mood];
     if (facial && !unwilling) {
@@ -2955,9 +3013,9 @@ export function addCumshot(prompt) {
         if (!sentence.some(piece => /his feet stand on the floor/i.test(piece))) {
             sentence.push('Seen from high above as he stands over her, she kneels on the floor, his feet at the bottom of the frame either side of her knees, his hand on top of her head.');
         }
-        sentence.push('His cock reaches right to where it lands, its tip pressed there, short thick spurts.');
+        sentence.push(`His cock reaches right to where it lands, its tip pressed there, ${ONE_ROPE}`);
     } else if (pov && !low) {
-        sentence.push('His cock comes in from the bottom edge of the frame, from him, its tip pressed right where it lands, short thick spurts.');
+        sentence.push(`His cock comes in from the bottom edge of the frame, from him, its tip pressed right where it lands, ${ONE_ROPE}`);
     }
     // On her stomach: his cock laid along her belly, the tip just above her navel, not shooting up from down at her
     // pussy (the user's call, Lena's test)
@@ -2965,10 +3023,14 @@ export function addCumshot(prompt) {
         if (!kept.some(tag => /^penis on (?:stomach|body)$/i.test(tag))) {
             kept.push('penis on stomach');
         }
-        sentence.push('His cock lies along her belly, the tip just above her navel, short thick spurts landing on her stomach.');
+        sentence.push(`His cock lies along her belly, the tip just above her navel, ${ONE_ROPE}`);
     }
     if (facial && !unwilling) {
         sentence.push(face.said);
+    }
+    // (on her body only: with her face or mouth in it, the words coated his cock in cum instead, two of two)
+    if (!kept.some(tag => /^(?:facial|cum on face|cum in mouth|cum on tongue)$/i.test(tag))) {
+        sentence.push(CUM_VOLUME);
     }
     return [...kept, ...sentence].join(', ');
 }
@@ -3613,7 +3675,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + 'After it, only what\'s left (cum on face, cum on breasts, cum on stomach, cum on body, after sex): when he came inside her, cum in pussy and cumdrip, '
         + 'with no penis or sex tags once he\'s out of her, or the model draws him still inside her; when he came on her, no cumdrip or after vaginal, '
         + 'which put cum running out of her. '
-        + 'Cum is splashes and drops where it landed, spread over her (facial, cum on face, cum on hair, cum on tongue, cum on breasts, cum on body), '
+        + 'Cum is thick opaque ropes and globs where it landed, clinging to her (facial, cum on face, cum on hair, cum on tongue, cum on breasts, cum on body), '
         + 'never one rope from his penis to her mouth: no cum string or cum in mouth for a facial, and the tip isn\'t at her lips. '
         + 'For cum on her face or breasts, even as it happens, tag where it landed and her reaction (flinching, one eye closed, laughing), '
         + 'not ejaculation, which every model draws as that rope; ejaculation stays for him coming inside her or on her stomach. '

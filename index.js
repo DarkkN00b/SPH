@@ -83,6 +83,7 @@ import {
     fixProneBone,
     herShotInSex,
     addCumshot,
+    strokesTheBase,
     breastsFromBehind,
     clearCondom,
     wholeInFrame,
@@ -1763,6 +1764,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         body = bareForAct(body);
         // Sex that looks lived: sweat, her wetness, breathing hard, movement
         body = addSexHeat(body);
+        // A blowjob with her hands free: half the time her fist strokes the base of what doesn't fit in her mouth
+        body = strokesTheBase(body);
         // A condom on him when the recent messages put one on him, or her card's rules make it the rule with a lover
         if (await wearsCondom(marker, message, character, bases)) {
             body = addCondom(body);
