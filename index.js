@@ -83,6 +83,7 @@ import {
     addSexHeat,
     addCondom,
     condomInStory,
+    condomState,
     markGuards,
     cardLoras,
     fixHerRide,
@@ -1471,6 +1472,27 @@ async function getPictureBases(marker, message, style, onStage) {
 }
 
 /**
+ * Whether he wears a condom in this picture: the last word on it in the recent messages (this one up to the
+ * picture, and the six before), else her card's rules for a lover ("protection, always"); with you alone in it,
+ * only the messages count.
+ * @param {import('./lib.js').Marker} marker
+ * @param {any} message
+ * @param {any} character
+ * @param {{ avatar: string }[]} bases
+ * @returns {Promise<boolean>}
+ */
+async function wearsCondom(marker, message, character, bases) {
+    const chat = getContext().chat ?? [];
+    const at = chat.indexOf(message);
+    const story = [...chat.slice(Math.max(0, at - 6), Math.max(0, at)).map(item => String(item?.mes ?? '')),
+        splitAtMarker(String(message?.mes ?? ''), marker.key).before].join('\n').slice(-5000);
+    const rules = character ? (await getLoreEntries(character)).filter(entry => /\brules?\b/i.test(String(entry?.comment ?? ''))).map(entry => String(entry?.content ?? '')).join('\n') : '';
+    const men = bases.filter(base => !String(base.avatar).startsWith(PERSONA_KEY));
+    const withUserOnly = bases.some(base => String(base.avatar).startsWith(PERSONA_KEY)) && men.length <= 1;
+    return condomState(story, { rules, withUserOnly }) === true;
+}
+
+/**
  * Works out a picture's prompt, negative prompt and model type, and the outfit of each added character in it.
  * @param {import('./lib.js').Marker} marker
  * @param {any} message
@@ -1696,8 +1718,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         body = bareForAct(body);
         // Sex that looks lived: sweat, her wetness, breathing hard, movement
         body = addSexHeat(body);
-        // A condom her texts put on him before the picture is on him in it
-        if (condomInStory(splitAtMarker(String(message?.mes ?? ''), marker.key).before.slice(-1500))) {
+        // A condom on him when the recent messages put one on him, or her card's rules make it the rule with a lover
+        if (await wearsCondom(marker, message, character, bases)) {
             body = addCondom(body);
         }
         // Love bites, not wounds

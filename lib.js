@@ -1983,9 +1983,26 @@ const NO_CONDOM = /\b(?:no|without|forgot|forgotten|didn'?t|did not|never|took (
  * @returns {boolean}
  */
 export function condomInStory(text) {
-    const sentences = String(text ?? '').split(/(?<=[.!?\n])\s+|\n+/).filter(part => CONDOM_WORD.test(part));
+    return condomState(text) === true;
+}
+
+/** A card's rules that make a condom the rule: "Protection, always", "condoms every time, no exceptions" */
+const CONDOM_RULE = /\b(?:protection|condoms?)\b[^.\n]{0,60}\b(?:always|every time|every single time|no exceptions|non-negotiable|without exception|mandatory)\b|\b(?:always|every time)\b[^.\n]{0,40}\b(?:protection|condoms?)\b|\b(?:protection|condoms?)\s+(?:with|for)\s+(?:everyone|everybody|every\s+\w+|all|them|lovers?)\b|(?:^|[\[\n]|\d[.)]\s*)\s*(?:protection|condoms?)\s*[.:;]/im;
+
+/**
+ * Whether he wears a condom in a sex picture: the story's last word on it (the recent messages up to the picture)
+ * first, then her card's rules ("protection, always") for a lover; with {{user}} alone only the story counts.
+ * @param {string} story The recent messages up to the picture
+ * @param {{ rules?: string, withUserOnly?: boolean }} [options]
+ * @returns {boolean | null} null when nothing says
+ */
+export function condomState(story, { rules = '', withUserOnly = false } = {}) {
+    const sentences = String(story ?? '').split(/(?<=[.!?\n])\s+|\n+/).filter(part => CONDOM_WORD.test(part));
     const last = sentences.at(-1);
-    return !!last && !NO_CONDOM.test(last);
+    if (last) {
+        return !NO_CONDOM.test(last);
+    }
+    return !withUserOnly && CONDOM_RULE.test(String(rules ?? '')) ? true : null;
 }
 
 /**
@@ -3150,6 +3167,8 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + 'Bodies in sex are wet, as much as she\'s aroused: read how aroused she is from the latest messages alongside how she feels, and tag it on her body. '
         + 'Barely: no flush, dry. Getting there: blush, parted lips, erect nipples, a little pussy juice. Very: heavy blush, sweat, panting, wet pussy, pussy juice, '
         + 'and his penis glistening wet with her (say so in the sentence too: his cock glistening with her wetness). At the peak: trembling, pussy juice dripping, pussy juice trail. '
+        + 'A condom: when the latest messages or her rules have him in one, tag condom on penis (used condom on penis as he pulls out, a filled condom after), and no creampie; '
+        + 'when they say there was none or it came off, none. '
         + 'In oral his penis is wet with her spit (saliva, saliva trail, saliva on penis). Arousal and mood go together either way: a nervous first time can be very wet, '
         + 'a bored one stays dry. '
         + 'An orgasm shows in the body and face: orgasm, trembling, arched back, head back, rolling eyes, open mouth, tongue out, heavy breathing '
@@ -3561,7 +3580,7 @@ export function buildNudge(frequency, { characterName, userName, recentPhoto }) 
     return `[Photos: ${when} A photo ${characterName} sends is written as [📷 Selfie: description] when ${characterName} takes it of themself (in a mirror too), `
         + 'or [📷 Photo: description] otherwise, right where it\'s sent, describing only what can be seen: clothes, place, pose, expression, framing. '
         + `A still from a video ${characterName} recorded with the camera set down (a tripod, an action camera, the phone propped up) is [🎬 Frame: description] (the word Frame, a colon, the description, all inside the brackets, never a time) only when it's a far shot of the whole scene from a camera set down across the room; a close still from a video is a [📷 Photo: …]. `
-        + 'Never only tell of sending a photo: write its marker.]';
+        + 'A photo of sex says whether he wears a condom. Never only tell of sending a photo: write its marker.]';
 }
 
 /**
