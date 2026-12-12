@@ -2615,14 +2615,45 @@ const LEGS_ON_SHOULDERS = /\bher\s+(?:\w+\s+)?(?:thighs|legs|knees)\s+(?:\w+\s+)
 /** Where he sits: behind the camera then, and under it */
 const HIS_SEAT = /\b(?:sit(?:s|ting)?|sat|lean(?:s|ing|ed)?|leant|loung\w+|slouch\w*|sprawl\w*|settl\w+)\b(?:(?!\bshe\b)[^.;]){0,40}?\b(couch|sofa|armchair|chair|stool|bench|edge of (?:\w+ )?(?:bed|mattress))\b/i;
 const SEAT_TAG = /\b(?:couch|sofa|armchair|chair|stool|bench)(?:es|s)?\b/i;
-const BED_TAG = /\b(?:bed|beds|bed sheets?|pillows?|headboard|mattress)\b/i;
+const BED_TAG = /\b(?:bed|beds|bed sheets?|bedsheets?|bedspreads?|bedding|duvets?|comforters?|quilts?|blankets?|pillows?|headboard|mattress)\b/i;
 const ON_HIM = /^(?:girl on top|(?:reverse )?cowgirl position|straddling|upright straddle|sitting on (?:lap|person)|lap sitting)$/i;
 const BEFORE_HIM = /^(?:kneeling|on knees|squatting|between legs)$/i;
+/** Her mouth or hands on his cock */
+const ORAL_BEFORE_HIM = /^(?:fellatio|deepthroat|irrumatio|licking penis|penis on face|penis on cheek|holding penis|handjob|paizuri|cum in mouth|facial)$/i;
 /** Her kneeling on what he sits on */
 const KNEELS_UP_THERE = /\bkneel\w*\s+(?:\w+\s+){0,3}?on\s+(?:the |our |his |her |my )?(?:couch|sofa|bed|chair|mattress)\b/i;
 
 /** His cock in her mouth, in a closing sentence */
 const IN_HER_MOUTH = /\b(?:his|the man's|a man's|the viewer's|the)\s+(?:(?:hard|thick|big|long|erect)\s+)*(?:cock|penis|dick)(?:\s+(?:is|deep|halfway|half))?\s+in(?:side)?\s+her\s+mouth\b|\bher (?:mouth|lips)\s+(?:(?:is|are|wrapped|closed|stretched|sealed)\s+)*around\s+(?:his|the man's|a man's|the viewer's|the)\s+(?:(?:hard|thick|big|long|erect)\s+)*(?:cock|penis|dick)\b/i;
+
+/** Her hair let down, in the description ("her long brown hair is loose and messy", "hair down") */
+const HAIR_LOOSE = /\b(?:hair\s+(?:is\s+|now\s+|falls?\s+|falling\s+|spills?\s+|spilling\s+|hangs?\s+|hanging\s+|all\s+)?(?:loose|down|unbound|undone)|(?:loose|unbound|let-down|undone)\s+(?:\w+\s+){0,3}hair|let\s+(?:her|my)\s+hair\s+down|hair\s+(?:out\s+of|free\s+of)\s+(?:its|her|the|my)\s+(?:twintails|ponytail|braids?|buns?))\b/i;
+/** How hair is tied, not its state (messy hair stays) */
+const TIED_HAIR = /^(?:(?:high|low|side|tight)\s+)?(?:ponytail|twintails|pigtails|braids?|twin braids|french braid|crown braid|single braid|side braid|hair bun|single hair bun|double bun|bun|updo|half updo|hair up|tied hair|hair tied)$/i;
+
+/**
+ * Her hair down when the description says so, over the twintails or ponytail her looks give: the base prompt wins
+ * over the writer, so "her long brown hair is loose" still came out in twintails. Only with one woman in the picture.
+ * @param {string} prompt
+ * @param {string} [description]
+ * @returns {{ prompt: string, negative: string[] }}
+ */
+export function looseHair(prompt, description = '') {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const women = tags.find(tag => /^\d\+?girls?$/i.test(tag));
+    const tied = tags.filter(tag => TIED_HAIR.test(tag));
+    if (!HAIR_LOOSE.test(String(description ?? '')) || (women && !/^1girl$/i.test(women)) || !tied.length) {
+        return { prompt: String(prompt ?? ''), negative: [] };
+    }
+    const at = tags.findIndex(tag => TIED_HAIR.test(tag));
+    const kept = tags.filter(tag => !TIED_HAIR.test(tag));
+    if (!kept.some(tag => /^(?:hair down|loose hair)$/i.test(tag))) {
+        kept.splice(at, 0, 'hair down');
+    }
+    return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start))].join(', '), negative: tied };
+}
 
 /**
  * What a man sees through his own eyes, and only that. Going down on her, the act's tags drew his own head between
@@ -2675,6 +2706,20 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
     if (seat && (has(ON_HIM) || (has(BEFORE_HIM) && !KNEELS_UP_THERE.test(about)))) {
         const unseen = /bed|mattress/i.test(seat) ? BED_TAG : SEAT_TAG;
         tags = tags.filter(tag => !unseen.test(tag));
+        // On her knees in front of him on the bed's edge: the bed is under and behind him, out of his view (the scene's
+        // "dark bedspread" drew it behind her)
+        if (unseen === BED_TAG && has(BEFORE_HIM)) {
+            negative.push('bed', 'pillow');
+        }
+    }
+    // Her mouth or hands on him as she kneels in front of him: with her whole body in it his cock rose from between
+    // her thighs as if it were hers (three seeds of four); her upper body only, it came from him (four of four)
+    if (has(BEFORE_HIM) && has(ORAL_BEFORE_HIM) && !has(/^(?:full body|cowboy shot|wide shot|feet)$/i)) {
+        tags = tags.filter(tag => !/^(?:pussy|shaved pussy|pubic hair|female pubic hair|cleft of venus)$/i.test(tag));
+        if (!has(/^(?:upper body|portrait|close-up)$/i)) {
+            tags.push('upper body');
+        }
+        negative.push('pussy', 'futanari');
     }
     if (has(/\bbed\b/i) && (has(ON_HIM) || (has(/^(?:fellatio|paizuri|handjob)$/i) && /\b(?:lying|lies|lay|on his back|headboard)\b/i.test(doing)))) {
         const behindHim = /\b(?:headboard|pillows?)\b/i;
