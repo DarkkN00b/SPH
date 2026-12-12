@@ -2862,6 +2862,18 @@ export function addCumshot(prompt) {
             }
         }
     }
+    // On her face, when she's into it: tongue out, head tilted up, one eye squeezed shut where it lands and the other
+    // open on him (the user's call; two of two read right). Upset or annoyed, her face stays as the writer gave it
+    const facial = kept.some(tag => /^(?:facial|cum on face)$/i.test(tag));
+    const unwilling = kept.some(tag => /^(?:frown|annoyed|angry|disgust|disgusted|crying|tears|sad|upset|scared|glaring|grimace)$/i.test(tag));
+    if (facial && !unwilling) {
+        for (let i = kept.length - 1; i >= 0; i--) {
+            if (/^(?:closed eyes|eyes closed|closed mouth)$/i.test(kept[i])) {
+                kept.splice(i, 1);
+            }
+        }
+        kept.push(...['one eye closed', 'tongue out', 'open mouth', 'looking up', 'head tilt'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    }
     // ...and hard in the sentence too ("his half-soft slick cock" bent it)
     const sentence = (start < 0 ? [] : all.slice(start)).map(piece => piece.replace(/\b(?:half-soft|half soft|half-hard|softening|soft|limp|spent)\s+(?=(?:[\w-]+\s+){0,2}(?:cock|dick|penis|shaft)\b)/gi, 'hard '));
     if (!busy) {
@@ -2869,6 +2881,9 @@ export function addCumshot(prompt) {
     }
     if (pov && !low) {
         sentence.push('His cock comes in from the bottom edge of the frame, from him, its tip pressed right where it lands, short thick spurts.');
+    }
+    if (facial && !unwilling) {
+        sentence.push('She tilts her head up to him with her tongue out, one eye squeezed shut where it lands and the other open, looking up at him.');
     }
     return [...kept, ...sentence].join(', ');
 }
