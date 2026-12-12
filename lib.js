@@ -1815,7 +1815,8 @@ export function getMarkGuards(prompt) {
     // His finish on her: one rope at a time, thick and opaque, not a spray of streams or watery splashes, and his cock
     // clean (the user's call)
     if (/\b(?:facial|cum on (?:face|breasts?|chest|stomach|belly|body|tongue|hair)|cum in mouth)\b/i.test(text)) {
-        guards.push('cum splatter', 'spray', 'multiple streams', 'watery', 'translucent', 'droplets', 'projectile cum');
+        // (not "translucent" or "droplets": its thin edges are see-through and its drips hang in drops)
+        guards.push('cum splatter', 'spray', 'multiple streams', 'watery', 'projectile cum');
         if (!/\b(?:pulling out|cum on penis|used condom|ctrail_a|cum in pussy|cum in ass|fellatio|deepthroat|cum in mouth)\b/i.test(text)) {
             guards.push('cum on penis');
         }
@@ -2876,7 +2877,9 @@ const ONE_ROPE = 'a single thick rope of cum shooting from his tip as one solid 
  * user's call: "globs" piled into one waxy blob, plain "lines" went thin and watery; six of six right like this)
  * @param {string} where
  */
-const cumVolume = (/** @type {string} */ where) => `Three or four thick, opaque white ropes of cum lie in long separate lines across ${where} where each one landed, each rope as thick as a finger, creamy and glossy, standing up off her skin, the ends beading and sliding down her sides; spread out in lines, not one pile in one spot, not thin, watery or see-through. His cock itself stays clean and skin-coloured.`;
+// (and like real cum, solid white down the middle thinning to a see-through film at the edges, with gradients between
+// and drips: the user's reference; flat opaque tubes before)
+const cumVolume = (/** @type {string} */ where) => `Three or four thick ropes of cum lie in long separate lines across ${where} where each one landed, each rope as thick as a finger: solid creamy white down the middle, shading off to a glossy see-through film at its edges and where it has thinned out, with soft gradients between, heavy drips running down off the ropes with drops hanging at their ends; spread out in lines, not one pile in one spot, not a spray. His cock itself stays clean and skin-coloured.`;
 
 /** His cum on her body or face, or in her mouth: his finish */
 const HIS_CUM_ON_HER = /^(?:cum on (?:stomach|belly|breasts?|chest|face|body|upper body|lower body|back|ass|butt|hair|tongue|thighs?|feet|glasses|hands?)|facial|cum in mouth|cum on tongue|bukkake)$/i;
