@@ -2096,7 +2096,9 @@ export function addSexHeat(prompt) {
     // Her wetness only where her pussy is in it: a facial doesn't bring it into view
     const pussy = tags.some(tag => HEAT_ACT.test(tag) || /\bpussy\b|^spread legs$/i.test(tag));
     const anal = !pussy || (tags.some(tag => /^anal$/i.test(tag)) && !tags.some(tag => /^(?:vaginal|pussy|cum in pussy)$/i.test(tag)));
-    const sweat = { soft: ['sweat'], hot: ['sweat', 'sweaty', 'glistening skin', 'heavy breathing'], peak: ['sweat', 'very sweaty', 'glistening skin', 'heavy breathing', 'trembling'] }[level];
+    // (trembling only with her orgasm: at his finish it drew manga squiggles round her head)
+    const coming = tags.some(tag => /^(?:orgasm|female orgasm|squirting|ahegao|trembling)$/i.test(tag));
+    const sweat = { soft: ['sweat'], hot: ['sweat', 'sweaty', 'glistening skin', 'heavy breathing'], peak: ['sweat', 'very sweaty', 'glistening skin', 'heavy breathing', ...(coming ? ['trembling'] : [])] }[level];
     const wet = anal ? [] : { soft: ['pussy juice'], hot: ['pussy juice', 'wet pussy'], peak: ['pussy juice', 'wet pussy', 'pussy juice drip'] }[level];
     // (no motion lines: they drew white spark marks on her belly, 2026-12-12)
     const moving = [];
@@ -2864,15 +2866,27 @@ export function addCumshot(prompt) {
     }
     // On her face, when she's into it: tongue out, head tilted up, one eye squeezed shut where it lands and the other
     // open on him (the user's call; two of two read right). Upset or annoyed, her face stays as the writer gave it
+    // Her mood gives the face: shy, she squeezes her eyes shut and blushes; smug, she smirks and licks her lips; dazed
+    // after a hard round, half-lidded with her tongue out, drooling; otherwise, into it, the face above
     const facial = kept.some(tag => /^(?:facial|cum on face)$/i.test(tag));
     const unwilling = kept.some(tag => /^(?:frown|annoyed|angry|disgust|disgusted|crying|tears|sad|upset|scared|glaring|grimace)$/i.test(tag));
+    const mood = kept.some(tag => /^(?:shy|embarrassed|nervous|flustered|averting eyes|looking away)$/i.test(tag)) ? 'shy'
+        : kept.some(tag => /^(?:smug|smirk|teasing|naughty face|seductive smile|evil smile)$/i.test(tag)) ? 'smug'
+            : kept.some(tag => /^(?:ahegao|dazed|exhausted|fucked silly|rolling eyes|half-closed eyes|empty eyes|drooling)$/i.test(tag)) ? 'dazed' : 'into it';
+    const FACES = {
+        'into it': { tags: ['one eye closed', 'tongue out', 'open mouth', 'looking up', 'head tilt'], said: 'She tilts her head up to him with her tongue out, one eye squeezed shut where it lands and the other open, looking up at him.' },
+        shy: { tags: ['closed eyes', 'heavy blush', 'embarrassed', 'open mouth'], said: 'She squeezes her eyes shut as it lands, blushing hard, mouth a little open.' },
+        smug: { tags: ['one eye closed', 'smirk', 'licking lips', 'looking up'], said: 'She looks up at him with one eye open and a smirk, licking it from her lips.' },
+        dazed: { tags: ['half-closed eyes', 'tongue out', 'drooling', 'open mouth', 'looking up'], said: 'She looks up at him half-lidded and dazed, tongue out, drooling.' },
+    };
+    const face = FACES[mood];
     if (facial && !unwilling) {
         for (let i = kept.length - 1; i >= 0; i--) {
-            if (/^(?:closed eyes|eyes closed|closed mouth)$/i.test(kept[i])) {
+            if (/^(?:closed eyes|eyes closed|closed mouth|one eye closed|smile|grin)$/i.test(kept[i]) && !face.tags.includes(kept[i].toLowerCase())) {
                 kept.splice(i, 1);
             }
         }
-        kept.push(...['one eye closed', 'tongue out', 'open mouth', 'looking up', 'head tilt'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+        kept.push(...face.tags.filter(tag => !kept.some(own => own.toLowerCase() === tag)));
     }
     // ...and hard in the sentence too ("his half-soft slick cock" bent it)
     const sentence = (start < 0 ? [] : all.slice(start)).map(piece => piece.replace(/\b(?:half-soft|half soft|half-hard|softening|soft|limp|spent)\s+(?=(?:[\w-]+\s+){0,2}(?:cock|dick|penis|shaft)\b)/gi, 'hard '));
@@ -2883,7 +2897,7 @@ export function addCumshot(prompt) {
         sentence.push('His cock comes in from the bottom edge of the frame, from him, its tip pressed right where it lands, short thick spurts.');
     }
     if (facial && !unwilling) {
-        sentence.push('She tilts her head up to him with her tongue out, one eye squeezed shut where it lands and the other open, looking up at him.');
+        sentence.push(face.said);
     }
     return [...kept, ...sentence].join(', ');
 }
