@@ -1586,7 +1586,9 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
                 framing[base.avatar] = reply.framing[base.name];
             }
             // A frame, or any still from a video: no one is out of it as the one filming, the sender least of all
-            if ((marker.kind === 'frame' || isVideoStill(marker)) && framing[base.avatar] === 'out' && base.avatar === character?.avatar) {
+            // ...and her own selfie, or a photo that names her, never leaves her out either
+            if ((marker.kind === 'frame' || marker.kind === 'selfie' || isVideoStill(marker) || isAboutCharacter(marker, String(character?.name ?? '')))
+                && !speaksAsSender(marker.description) && framing[base.avatar] === 'out' && base.avatar === character?.avatar) {
                 framing[base.avatar] = '';
             }
         }
@@ -1721,6 +1723,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         // A condom on him when the recent messages put one on him, or her card's rules make it the rule with a lover
         if (await wearsCondom(marker, message, character, bases)) {
             body = addCondom(body);
+            avoid.push('pink condom', 'colored condom', 'condom wrapper');
         }
         // Love bites, not wounds
         avoid.push(...markGuards(body));

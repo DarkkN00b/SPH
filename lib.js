@@ -2019,7 +2019,8 @@ export function addCondom(prompt) {
     }
     const out = tags.some(tag => /^(?:pulling out|pulling out penis)$/i.test(tag));
     const kept = tags.filter(tag => !/^(?:cum in pussy|creampie|cumdrip|cum drip|cum string|after vaginal)$/i.test(tag));
-    kept.push(...(out ? ['used condom on penis', 'condom'] : ['condom on penis', 'condom']));
+    // ("condom on penis" alone: a plain "condom" drew a big pink balloon of one)
+    kept.push(out ? 'used condom on penis' : 'condom on penis');
     return [...kept, ...(start < 0 ? [] : all.slice(start))].join(', ');
 }
 
