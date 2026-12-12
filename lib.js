@@ -2811,7 +2811,10 @@ export function addCumshot(prompt) {
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const him = tags.some(tag => /^(?:\d\+?boys?|pov|male pov|faceless male)$/i.test(tag));
-    if (!him || !tags.some(tag => HIS_CUM_ON_HER.test(tag)) || tags.some(tag => IN_THE_CONDOM.test(tag))) {
+    // (not through her own eyes looking down at herself: his cock below her pointed the shot at his own chest, Ayla's and
+    // Valentina's tests)
+    const hers = tags.some(tag => /^female pov$/i.test(tag));
+    if (!him || hers || !tags.some(tag => HIS_CUM_ON_HER.test(tag)) || tags.some(tag => IN_THE_CONDOM.test(tag))) {
         return String(prompt ?? '');
     }
     const kept = tags.filter(tag => !/^(?:after sex|condom on penis|condom|flaccid|soft penis|half-erect penis)$/i.test(tag));
