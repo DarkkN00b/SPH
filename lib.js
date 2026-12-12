@@ -2029,8 +2029,24 @@ export function addCondom(prompt) {
     const out = tags.some(tag => /^(?:pulling out|pulling out penis)$/i.test(tag));
     const kept = tags.filter(tag => !/^(?:cum in pussy|creampie|cumdrip|cum drip|cum string|after vaginal)$/i.test(tag));
     // ("condom on penis" alone: a plain "condom" drew a big pink balloon of one)
-    kept.push(out ? 'used condom on penis' : 'condom on penis');
+    kept.push(...(out ? ['used condom on penis'] : ['condom on penis', 'transparent condom']));
     return [...kept, ...(start < 0 ? [] : all.slice(start))].join(', ');
+}
+
+/**
+ * A condom on him that shows as one: "condom on penis" alone was drawn skin-coloured, barely there; with
+ * transparent condom it's clear latex with a rim (two of two).
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function clearCondom(prompt) {
+    const tags = splitTags(prompt);
+    if (!tags.some(tag => /^condom on penis$/i.test(tag)) || tags.some(tag => /^transparent condom$/i.test(tag))) {
+        return String(prompt ?? '');
+    }
+    const at = tags.findIndex(tag => /^condom on penis$/i.test(tag));
+    tags.splice(at + 1, 0, 'transparent condom');
+    return tags.join(', ');
 }
 
 /**
@@ -2820,18 +2836,40 @@ const NIPPLE_WORDS = /^(?:(?:pink|dark|brown|light brown|puffy|hard|erect|invert
  * @param {string} prompt
  * @returns {{ prompt: string, negative: string[] }}
  */
-export function breastsFromBehind(prompt) {
+export function breastsFromBehind(prompt, description = '') {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const pov = tags.some(tag => /^(?:pov|male pov)$/i.test(tag)) && !tags.some(tag => /^female pov$/i.test(tag));
     const back = tags.some(tag => BACK_VIEW.test(tag)) || (pov && tags.some(tag => BACK_TO_HIM.test(tag)));
-    if (!back || tags.some(tag => FRONT_SHOWS.test(tag)) || !tags.some(tag => NIPPLE_WORDS.test(tag))) {
+    if (!back || tags.some(tag => FRONT_SHOWS.test(tag))) {
         return { prompt: String(prompt ?? ''), negative: [] };
     }
-    const kept = tags.filter(tag => !NIPPLE_WORDS.test(tag));
-    return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start))].join(', '), negative: ['nipples', 'areolae'] };
+    const negative = [];
+    let kept = tags;
+    if (kept.some(tag => NIPPLE_WORDS.test(tag))) {
+        kept = kept.filter(tag => !NIPPLE_WORDS.test(tag));
+        negative.push('nipples', 'areolae');
+    }
+    // Looking into the camera with her back to it, the model twisted her shoulders round: she may turn her head
+    // (looking back), not her body
+    if (kept.some(tag => /^looking at viewer$/i.test(tag))) {
+        kept = kept.filter(tag => !/^looking at viewer$/i.test(tag));
+        negative.push('looking at viewer');
+    }
+    negative.push('twisted torso');
+    // Down on her forearms with her cheek on the bed, as the description says, not up on all fours
+    if (FOREARMS.test(String(description ?? '')) && !kept.some(tag => /^(?:top-down bottom-up|face down)$/i.test(tag))) {
+        kept = kept.flatMap(tag => (/^(?:all fours|on all fours)$/i.test(tag) ? ['top-down bottom-up', 'face down', 'head on bed'] : [tag]));
+        if (!kept.includes('top-down bottom-up')) {
+            kept.push('top-down bottom-up', 'face down');
+        }
+    }
+    return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start))].join(', '), negative };
 }
+
+/** Her head down on the bed, in the description ("on her forearms and cheek", "face down in the pillow") */
+const FOREARMS = /\b(?:on (?:her|my) (?:forearms|elbows)|(?:cheek|face) (?:down )?(?:on|in|against|pressed (?:into|to)) the (?:bed|pillow|sheets?|mattress)|face(?:-| )down (?:in|on|into)|head down (?:on|in))\b/i;
 
 /** Doggystyle words that lift her onto her knees in prone bone */
 const NOT_PRONE = /^(?:sex from behind|grabbing another's hips|hands on another's hips|hand on another's hip|grabbing another's waist|ass up|top-down bottom-up|all fours|on all fours|bent over)$/i;

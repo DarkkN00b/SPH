@@ -81,6 +81,7 @@ import {
     fixProneBone,
     addCumshot,
     breastsFromBehind,
+    clearCondom,
     wholeInFrame,
     fixOverEdgeView,
     asFrame,
@@ -1758,7 +1759,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         // His finish caught as it happens: his cock and the ejaculation in it, the condom off for it
         body = addCumshot(body);
         // Her breasts from behind hang under her: no nipples twisted round into view
-        const behind = breastsFromBehind(body);
+        body = clearCondom(body);
+        const behind = breastsFromBehind(body, marker.description);
         body = behind.prompt;
         avoid.push(...behind.negative);
         // Love bites, not wounds
