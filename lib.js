@@ -4221,6 +4221,38 @@ export function isAboutCharacter(marker, characterName) {
     return marker.kind === 'selfie' || mentionsName(marker.description, characterName);
 }
 
+/** Her body, after her name's possessive ("Gina's thighs"): she's in it */
+const HER_PART = /^(?:face|body|hair|back|breasts?|chest|legs?|hands?|arms?|ass|arse|bum|thighs?|hips?|stomach|belly|eyes?|mouth|lips|neck|shoulders?|feet|foot|skin|cheeks?|knees?|waist|nipples?|pussy|reflection|silhouette|own)\b/i;
+
+/**
+ * Whether a photo shows her, not only names her: "Gina's black wrap dress draped over a bedpost" in an empty room
+ * is her dress, not her (her body and the Female POV LoRA's breasts went into an empty-room shot). Her own selfie
+ * shows her; so does her name as someone in it, or her name with a part of her ("Gina's thighs").
+ * @param {{ kind: string, description: string }} marker
+ * @param {string} characterName
+ * @returns {boolean}
+ */
+export function showsCharacter(marker, characterName) {
+    const text = String(marker?.description ?? '');
+    if (marker?.kind === 'selfie') {
+        return true;
+    }
+    if (/\b(?:no one|nobody|no people|empty room|no one in (?:the )?frame|nobody in (?:the )?frame)\b/i.test(text)) {
+        return false;
+    }
+    const name = String(characterName ?? '').trim().split(/\s+/)[0];
+    if (!name) {
+        return false;
+    }
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    for (const match of text.matchAll(new RegExp(`\\b${escaped}\\b('s|’s)?\\s*([\\w-]+)?`, 'gi'))) {
+        if (!match[1] || HER_PART.test(match[2] ?? '')) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /** A persona in shorthand ("28, adult man, clean-shaven") has no pronouns: what it calls them, and their body */
 const GENDER_WORDS = {
     female: /\b(?:female|woman|girl|lady|pussy|vagina|vulva|breasts?|boobs?|cleavage)\b/i,

@@ -47,6 +47,7 @@ import {
     fixBodysuit,
     fixPovScene,
     looseHair,
+    showsCharacter,
     glassesOff,
     takeSentenceLine,
     endWithSentence,
@@ -1599,7 +1600,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             }
             // A frame, or any still from a video: no one is out of it as the one filming, the sender least of all
             // ...and her own selfie, or a photo that names her, never leaves her out either
-            if ((marker.kind === 'frame' || marker.kind === 'selfie' || isVideoStill(marker) || isAboutCharacter(marker, String(character?.name ?? '')))
+            if ((marker.kind === 'frame' || marker.kind === 'selfie' || isVideoStill(marker) || showsCharacter(marker, String(character?.name ?? '')))
                 && !speaksAsSender(marker.description) && framing[base.avatar] === 'out' && base.avatar === character?.avatar) {
                 framing[base.avatar] = '';
             }
