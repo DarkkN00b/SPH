@@ -4276,13 +4276,16 @@ export const LORA_PRESETS = [
         add: 'ctrail_a, pulling out penis, penis, cum string; cum in pussy, cumdrip = vtp_a, after sex; cum in ass = atp_a, after anal; cum in mouth = mtp_a, after oral',
         strength: 0.9 },
     // Her wetness (civitai.com/models/540855, v1.0 anima): the tag alone barely showed; with it her pussy glistened and
-    // flushed (two scenes, two seeds, 2026-12-12). About 1, as its page recommends. Not "Pussy Juice Extraction", another upload
+    // flushed (two scenes, two seeds, 2026-12-12). Not "Pussy Juice Extraction", another upload. It also blows her
+    // breasts up, even at 0.35 (Ayla and Sofia riding him, two seeds each), so only where her pussy is the picture
     { label: 'Pussy Juice', match: /^p(?:ussy)?[\s_-]*juice(?![\s_-]*extraction)/i, architecture: 'anima',
-        when: 'pussy juice drip, pussy juice trail = 0.85; wet pussy = 0.7; pussy juice = 0.5', add: 'pussy juice', strength: 0.7 },
+        when: 'spread pussy, pussy focus', add: 'pussy juice', strength: 0.6, was: [1, 0.7],
+        wasWhen: ['pussy juice, wet pussy, pussy juice trail, pussy juice drip', 'pussy juice drip, pussy juice trail = 0.85; wet pussy = 0.7; pussy juice = 0.5'] },
     // Sweat (civitai.com/models/1335716, v8.0 Anima): a real sheen over her whole body in sex, which the tags alone
     // barely gave (the same test); its trigger is @sweat. Not a sweater
     { label: 'Sweat', match: /\bsweat(?!er)|steamy|musky/i, architecture: 'anima',
-        when: 'very sweaty = 0.8; sweaty = 0.6; sweat = 0.35', add: '@sweat; sweaty = sweaty; very sweaty = very sweaty', strength: 0.6 },
+        when: 'very sweaty = 0.8; sweaty = 0.6; sweat = 0.35', add: '@sweat; sweaty = sweaty; very sweaty = very sweaty', strength: 0.6,
+        was: [0.8], wasWhen: ['very sweaty = 1; sweat, sweaty, glistening skin'], wasAdd: ['@sweat, sweaty'] },
     // The used condom still on his cock as he pulls out (civitai.com/models/2238596): without it condoms lay around the bed
     { label: 'Used Condom', match: /used[\s_-]*condom/i, architecture: 'anima',
         when: 'used condom on penis, condom on penis + used condom', add: 'used condom on penis', strength: 0.8 },
@@ -4465,11 +4468,12 @@ export function updatePresetLoras(added) {
         const old = Number(lora?.strength);
         const stronger = preset?.was?.includes(old) && old !== preset.strength;
         const when = preset?.wasWhen?.includes(String(lora?.when ?? '').trim());
-        if (!preset || !(stronger || when)) {
+        const add = preset?.wasAdd?.includes(String(lora?.add ?? '').trim());
+        if (!preset || !(stronger || when || add)) {
             return lora;
         }
         updated.push(lora.name);
-        return { ...lora, ...(stronger ? { strength: preset.strength } : {}), ...(when ? { when: preset.when } : {}) };
+        return { ...lora, ...(stronger ? { strength: preset.strength } : {}), ...(when ? { when: preset.when } : {}), ...(add ? { add: preset.add } : {}) };
     });
     return { loras, updated };
 }
