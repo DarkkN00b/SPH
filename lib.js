@@ -2820,6 +2820,24 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
     return { prompt: [...new Set(tags), ...sentence].join(', '), negative };
 }
 
+/**
+ * Her mouth on his cock: his shaft wet with her spit, strings of it between her lips and him (the user's call; dry before,
+ * four of four glistening with it)
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function wetWithSpit(prompt) {
+    const all = splitTags(prompt);
+    const start = all.findIndex(piece => piece.split(/\s+/).length > 6 || /\.\s*$/.test(piece) || /^\p{Lu}\p{Ll}*\s+\p{Ll}/u.test(piece));
+    const tags = start < 0 ? all : all.slice(0, start);
+    const sentence = start < 0 ? [] : all.slice(start);
+    if (!tags.some(tag => /^(?:fellatio|deepthroat|irrumatio|licking penis|blowjob)$/i.test(tag))) {
+        return String(prompt ?? '');
+    }
+    const add = ['saliva', 'saliva trail'].filter(tag => !tags.some(own => own.toLowerCase() === tag));
+    return [...tags, ...add, ...sentence, 'His shaft glistens wet with her spit, strings of saliva stretching between her lips and his cock.'].join(', ');
+}
+
 /** Her hands already doing something in a blowjob, or held: then they stay as the writer gave them */
 const HER_HANDS_GIVEN = /^(?:irrumatio|handjob|penis grab|holding penis|paizuri|titjob|hands behind back|arms behind back|no hands|bound|bound wrists|restrained|hands on own face|hands on own cheeks|v|peace sign|hand on another's (?:thigh|knee|hip|stomach|leg)|hands on another's (?:thighs|knees|hips|legs)|holding phone|selfie)$/i;
 
