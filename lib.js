@@ -3670,7 +3670,8 @@ export function buildNudge(frequency, { characterName, userName, recentPhoto }) 
     return `[Photos: ${when} A photo ${characterName} sends is written as [📷 Selfie: description] when ${characterName} takes it of themself (in a mirror too), `
         + 'or [📷 Photo: description] otherwise, right where it\'s sent, describing only what can be seen: clothes, place, pose, expression, framing. '
         + `A still from a video ${characterName} recorded with the camera set down (a tripod, an action camera, the phone propped up) is [🎬 Frame: description] (the word Frame, a colon, the description, all inside the brackets, never a time) only when it's a far shot of the whole scene from a camera set down across the room; a close still from a video is a [📷 Photo: …]. `
-        + 'A photo during sex is taken while it happens and shows it: the position, him in it (no face needed), and whether he wears a condom; not her alone a moment before. Never only tell of sending a photo: write its marker.]';
+        + 'A photo during sex is taken while it happens and shows it: the position, him in it (no face needed), and whether he wears a condom; not her alone a moment before. '
+        + `What ${userName} says he has done has already happened when ${characterName} answers (if he's already inside her, he's inside her in the photo); never replay it or move it later. Never only tell of sending a photo: write its marker.]`;
 }
 
 /**
