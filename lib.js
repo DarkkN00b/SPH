@@ -2881,6 +2881,8 @@ const ONE_ROPE = 'a single thick rope of cum shooting from his tip as one solid 
 // and drips: the user's reference; flat opaque tubes before)
 const cumVolume = (/** @type {string} */ where) => `Three or four thick ropes of cum lie in long separate lines across ${where} where each one landed, each rope as thick as a finger: solid creamy white down the middle, shading off to a glossy see-through film at its edges and where it has thinned out, with soft gradients between, heavy drips running down off the ropes with drops hanging at their ends; spread out in lines, not one pile in one spot, not a spray. His cock itself stays clean and skin-coloured.`;
 
+const FACE_CUM = 'The cum on her face is solid creamy white where it is thick, shading off to a glossy see-through film at the edges and where it has thinned out, with soft gradients between, drips running down her cheeks and chin with drops hanging off.';
+
 /** His cum on her body or face, or in her mouth: his finish */
 const HIS_CUM_ON_HER = /^(?:cum on (?:stomach|belly|breasts?|chest|face|body|upper body|lower body|back|ass|butt|hair|tongue|thighs?|feet|glasses|hands?)|facial|cum in mouth|cum on tongue|bukkake)$/i;
 /** The full condom instead: his finish is in it */
@@ -3035,6 +3037,11 @@ export function addCumshot(prompt) {
     }
     if (facial && !unwilling) {
         sentence.push(face.said);
+    }
+    // ...and on her face the same real look, white where it's thick, a see-through film where it thinned (his cock
+    // stayed pink, six of six)
+    if (facial) {
+        sentence.push(FACE_CUM);
     }
     // (on her body only: with her face or mouth in it, the words coated his cock in cum instead, two of two)
     if (!kept.some(tag => /^(?:facial|cum on face|cum in mouth|cum on tongue)$/i.test(tag))) {
