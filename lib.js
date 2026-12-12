@@ -1842,10 +1842,17 @@ const OVER_UNDERWEAR = [
 ];
 const MOVED = /\b(?:aside|pull|pulled|down|torn|lift|lifted|around|off|removed|no)\b/i;
 
+/** Panties pulled aside, as the writer gives it: drawn, they stayed on her with his cock going in below them */
+const PANTIES_ASIDE = /^(?:(?:[\w-]+ )*(?:panties|underwear|thong|knickers|g-string) (?:pulled )?aside|panties aside)$/i;
+/** Panties already off her pussy, hanging off one leg */
+const ON_ONE_LEG = /^(?:[\w-]+ )*(?:panties|underwear|thong|knickers|g-string) around (?:one )?(?:leg|ankle|thigh)$/i;
+
 /**
  * Her panties out of the way of the act: still listed in sex, facesitting or his mouth on her, they stayed on with her
- * pussy drawn bare below them. They go aside; what's aside or off already stays. (Her trousers come off in
- * mergeBasePrompts, on her own clothes: a bare "pants pull" pulled his down.)
+ * pussy drawn bare below them, and "panties aside" drew the same (Tsubame's clothed sex, every way it was put, two
+ * seeds each). Hanging off one leg reads right (four of four, her own colour kept), so they go there, and the plain
+ * tag goes, or a second pair stayed on her. Pulled down or torn stays. (Her trousers come off in mergeBasePrompts, on
+ * her own clothes: a bare "pants pull" pulled his down.)
  * @param {string} prompt
  * @returns {string}
  */
@@ -1853,18 +1860,27 @@ export function bareForAct(prompt) {
     const tags = splitTags(prompt);
     const start = sentenceStart(tags);
     const own = start < 0 ? tags : tags.slice(0, start);
-    if (!own.some(tag => BARE_ACT.test(tag)) || own.some(tag => /^(?:bottomless|no panties)$/i.test(tag) && !own.some(other => OVER_UNDERWEAR.some(([wear]) => wear.test(other))))) {
+    // (wetness alone can be through her panties: wet panties stay on)
+    if (!own.some(tag => BARE_ACT.test(tag) && !/^pussy juice$/i.test(tag)) || own.some(tag => /^(?:bottomless|no panties)$/i.test(tag) && !own.some(other => OVER_UNDERWEAR.some(([wear]) => wear.test(other))))) {
         return String(prompt ?? '');
     }
-    const add = [];
-    if (own.some(tag => UNDERWEAR.test(tag) && !MOVED.test(tag)) && !own.some(tag => /^(?:panties aside|panty pull|clothing aside|no panties)$/i.test(tag) || (UNDERWEAR.test(tag) && MOVED.test(tag)))) {
-        add.push('panties aside');
-    }
-    if (!add.length) {
+    const plain = own.filter(tag => UNDERWEAR.test(tag) && !MOVED.test(tag));
+    const aside = own.filter(tag => PANTIES_ASIDE.test(tag));
+    const leg = own.find(tag => ON_ONE_LEG.test(tag));
+    // Pulled down, torn or off another way already: leave it (only a plain pair beside one on her leg goes)
+    if (!leg && !aside.length && (!plain.length || own.some(tag => /^(?:panty pull|clothing aside)$/i.test(tag) || (UNDERWEAR.test(tag) && MOVED.test(tag))))) {
         return String(prompt ?? '');
     }
-    tags.splice(start < 0 ? tags.length : start, 0, ...add);
-    return tags.join(', ');
+    if (!leg && !plain.length && !aside.length) {
+        return String(prompt ?? '');
+    }
+    const gone = new Set([...plain, ...aside]);
+    // (their colour goes with them: a plain pair beside a bare "panties around one leg" lends it its own)
+    const kept = own.filter(tag => !gone.has(tag)).map(tag => (tag === leg && /^panties around/i.test(tag) && plain.length ? `${plain[0]} ${tag.replace(/^panties /i, '')}` : tag));
+    if (!leg) {
+        kept.push(plain.length ? `${plain[0]} around one leg` : 'panties around one leg');
+    }
+    return [...kept, ...(start < 0 ? [] : tags.slice(start))].join(', ');
 }
 
 /**
@@ -3107,6 +3123,9 @@ const BACK_VIEW = /^(?:from behind|back|back view|facing away|from below behind)
 const BACK_TO_HIM = /^(?:doggystyle|sex from behind|all fours|on all fours|prone bone|bent over|top-down bottom-up|lying on stomach|on stomach|reverse cowgirl position|reverse cowgirl|reverse upright straddle)$/i;
 /** Upright on him facing away: her breasts don't hang under her there */
 const RIDING_AWAY = /^(?:reverse cowgirl position|reverse cowgirl|reverse upright straddle|girl on top|straddling)$/i;
+/** Standing up against a wall or window: her breasts press there or stay up, they don't hang (a standing window
+ * shot got hanging breasts and its LoRA, and one swung out past her back) */
+const STANDING_UP = /^(?:standing sex|standing|against wall|against glass|against window|breasts on glass|breast press|breasts against glass)$/i;
 /** Turned so her front shows anyway */
 const FRONT_SHOWS = /^(?:from side|side view|profile|twisted torso|turning around|upper body twisted|from front|from below|mirror|reflection)$/i;
 /** Her nipples and bare-breast words */
@@ -3161,7 +3180,8 @@ export function breastsFromBehind(prompt, description = '') {
         }
         negative.push('hanging breasts');
     } else if (kept.some(tag => /^(?:all fours|on all fours|doggystyle|sex from behind|bent over|kneeling)$/i.test(tag))
-        && !kept.some(tag => RIDING_AWAY.test(tag)) && kept.some(tag => /^(?:medium|large|huge|gigantic) breasts$/i.test(tag))) {
+        && !kept.some(tag => RIDING_AWAY.test(tag)) && !(kept.some(tag => STANDING_UP.test(tag)) && !kept.some(tag => /^(?:bent over|all fours|on all fours)$/i.test(tag)))
+        && kept.some(tag => /^(?:medium|large|huge|gigantic) breasts$/i.test(tag))) {
         // Up on all fours from behind: they hang under her with their weight, not round at her sides (Tsubame's test:
         // the Hanging Breasts LoRA, without sideboob, gave them their weight)
         if (!kept.some(tag => /^hanging breasts$/i.test(tag))) {
@@ -3747,7 +3767,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + 'never one rope from his penis to her mouth: no cum string or cum in mouth for a facial, and the tip isn\'t at her lips. '
         + 'For cum on her face or breasts, even as it happens, tag where it landed and her reaction (flinching, one eye closed, laughing), '
         + 'not ejaculation, which every model draws as that rope; ejaculation stays for him coming inside her or on her stomach. '
-        + 'When the act needs her bare between the legs, what she still wears there is out of the way: panties aside, pants pull, shorts pull, skirt lift. '
+        + 'When the act needs her bare between the legs, what she still wears there is out of the way: panties around one leg (panties aside draws them still on her), pants pull, shorts pull, skirt lift. '
         + 'His cock just pulled out of her after he came inside is pulling out, penis, cum in pussy, cum string; with the condom still on it, used condom on penis. '
         + 'His hand up under her top on her breast is hand under clothes and breast grab; her sitting on his face is facesitting; her hand guiding his cock into her is guided penetration. '
         + 'Reverse cowgirl seen from in front of her is reverse cowgirl position, sex from behind, spread legs, never straddling, on back or lying (those are his, and turn her round); '
@@ -3808,7 +3828,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
             + 'from the photo description first, then their hair in the scene notes, then the latest messages; otherwise as it was, or as their card usually has it.',
         'Clothes, place, time of day, lighting, pose and what\'s happening come from the photo description first, then the scene notes and latest messages.',
         'Dress everyone in the picture exactly as they are dressed right now: the photo description first, then their clothing in the scene notes, then the latest messages. '
-            + 'Name every piece that shows in the frame with its colour and how it\'s worn (black dress, dress pulled up, open shirt, oversized shirt, off shoulder, bra pull, panties aside, '
+            + 'Name every piece that shows in the frame with its colour and how it\'s worn (black dress, dress pulled up, open shirt, oversized shirt, off shoulder, bra pull, panties around one leg, '
             + 'thighhighs, high heels), and what\'s off when it shows (no bra, topless, bottomless, naked shirt, nude). Never add, remove or change clothes the notes and description don\'t.',
         (format === 'natural'
             ? 'A tease shows just what the description says: a bit of stomach is only her midriff (the top not lifted to her breasts); a glimpse of panties above the jeans '
