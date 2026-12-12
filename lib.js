@@ -1328,6 +1328,8 @@ function wearsWords(tags) {
     }).map(tag => (PLURAL_CLOTHES.test(tag) && !/\b(?:dress|sundress|minidress)$/i.test(tag) ? tag : `${/^[aeiou]/i.test(tag) ? 'an' : 'a'} ${tag}`));
     return pieces.length > 1 ? `${pieces.slice(0, -1).join(', ')} and ${pieces.at(-1)}` : pieces[0] ?? '';
 }
+/** GARMENTS on the upper body (the rest are below the waist): dress, bra, shirt, sweater, hoodie, top, jacket, bodysuit, robe, towel */
+const UPPER_PIECES = [0, 1, 8, 9, 10, 11, 12, 13, 14, 15];
 /** A bare body, in view when someone looks down at themselves */
 const WORN_IN_VIEW = /^(?:(?:completely )?nude|naked|topless|bottomless)$/i;
 /** Clothes that lie somewhere ("green dress on floor") or that no one wears */
@@ -3072,8 +3074,17 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
             // model, and the LoRA for this view, give her a large one otherwise
             const down = gender === 'female' && tags.some(tag => /^(?:looking down|from above)$/i.test(tag));
             const chest = tag => CHEST_TAG.test(tag) && (upper || (down && /^(?:flat|small|medium)/i.test(tag)));
+            // What she wears where she looks, when she's alone in it: her outfit went entirely, so looking down at
+            // her lap in a taxi she came out half-naked (the skirt only in the sentence, shrunk to a strip). With
+            // someone else in it her clothes stay out of the tags, or he got her skirt
+            const legs = lower || down || tags.some(tag => /\b(?:lap|thighs?|knees?|legs?|feet)\b/i.test(tag));
+            const worn = gender !== 'female' || given.length > 1 ? [] : splitTags(base.outfit ?? '').filter((tag) => {
+                const piece = GARMENTS.findIndex(garment => garment.test(tag));
+                return piece >= 0 && !LAID_DOWN.test(tag) && (UPPER_PIECES.includes(piece) ? upper || down : legs);
+            });
             return [
                 ...(gender === 'female' && given.length > 1 ? splitTags(base.outfit ?? '').filter(tag => WORN_IN_VIEW.test(tag)) : []),
+                ...worn,
                 ...splitTags(base.looks).filter(tag => (HAND_LOOK.test(tag) || chest(tag)) && !undressedPart(tag)).map(ownSkin),
                 ...showUndressedLooks(base.undressed ?? '', own, tags, allow).filter((tag) => {
                     const part = undressedPart(tag);
