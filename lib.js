@@ -2770,6 +2770,31 @@ export function wholeInFrame(prompt) {
     return String(prompt ?? '').replace(FROM_THE_EDGE, '').replace(ONLY_HIS_HAND, '').replace(/,\s*,/g, ',');
 }
 
+/** His cum on her body or face, or in her mouth: his finish */
+const HIS_CUM_ON_HER = /^(?:cum on (?:stomach|belly|breasts?|chest|face|body|upper body|lower body|back|ass|butt|hair|tongue|thighs?|feet|glasses|hands?)|facial|cum in mouth|cum on tongue|bukkake)$/i;
+/** The full condom instead: his finish is in it */
+const IN_THE_CONDOM = /^(?:used condom|used condom on penis|holding condom|holding used condom|filled condom)$/i;
+
+/**
+ * His finish caught as it happens: with his cum on her and him in the picture (or his own view), his cock and the
+ * ejaculation are in it, not her alone afterwards. The condom came off for it. Two of two showed him coming on her
+ * stomach; without these, she lay there with it on her and him beside her (the user's picture).
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function addCumshot(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const him = tags.some(tag => /^(?:\d\+?boys?|pov|male pov|faceless male)$/i.test(tag));
+    if (!him || !tags.some(tag => HIS_CUM_ON_HER.test(tag)) || tags.some(tag => IN_THE_CONDOM.test(tag))) {
+        return String(prompt ?? '');
+    }
+    const kept = tags.filter(tag => !/^(?:after sex|condom on penis|condom)$/i.test(tag));
+    kept.push(...['penis', 'ejaculation', 'cum'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    return [...kept, ...(start < 0 ? [] : all.slice(start))].join(', ');
+}
+
 /** Doggystyle words that lift her onto her knees in prone bone */
 const NOT_PRONE = /^(?:sex from behind|grabbing another's hips|hands on another's hips|hand on another's hip|grabbing another's waist|ass up|top-down bottom-up|all fours|on all fours|bent over)$/i;
 
@@ -3693,6 +3718,7 @@ export function buildNudge(frequency, { characterName, userName, recentPhoto }) 
         + 'or [📷 Photo: description] otherwise, right where it\'s sent, describing only what can be seen: clothes, place, pose, expression, framing. '
         + `A still from a video ${characterName} recorded with the camera set down (a tripod, an action camera, the phone propped up) is [🎬 Frame: description] (the word Frame, a colon, the description, all inside the brackets, never a time) only when it's a far shot of the whole scene from a camera set down across the room; a close still from a video is a [📷 Photo: …]. `
         + 'A photo during sex is taken while it happens and shows it: the position, him in it (no face needed), and whether he wears a condom; not her alone a moment before. '
+        + 'A photo of his finish catches him coming: his cock in it and his cum landing on her (face, breasts, stomach, back, or in her mouth), not her alone afterwards. '
         + `What ${userName} says he has done has already happened when ${characterName} answers (if he's already inside her, he's inside her in the photo); never replay it or move it later. Never only tell of sending a photo: write its marker.]`;
 }
 
