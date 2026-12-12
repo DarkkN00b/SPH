@@ -446,6 +446,9 @@ function rateTag(tag, nudeLevel = 3) {
     return level;
 }
 
+/** Sex told in a description's words, for a picture without the writer's rating */
+const SEX_TOLD = /\b(?:riding (?:him|his|on (?:him|his|top of him)|the man)|rides him|on top of him|inside (?:her|me)|in her mouth|his (?:cock|dick|length|shaft)|fucking|fucked|having sex|thrust\w*|pounding|making love|(?:a|the) man(?:'s)? (?:\w+ ){0,3}(?:under|behind|inside) her)\b/i;
+
 /**
  * Rates a picture: the stronger of what its tags show and what the prompt writer said, so a missing
  * explicit can't make a nude picture come out tame. Takes any rating tags out of the prompt, since the
@@ -473,7 +476,10 @@ export function ratePicture(prompt, { style, rating = '' }) {
     const writer = readRating(rating);
     const hidden = view.some(tag => OUT_OF_VIEW.lower.test(tag)) && !view.some(tag => BRINGS_INTO_VIEW.lower.test(tag));
     const nudeLevel = hidden ? (writer < 0 ? 2 : Math.min(Math.max(writer, 1), 2)) : 3;
-    const level = Math.max(writer, rateTags(rated, nudeLevel), ...own);
+    // Without the writer's rating, the description is all there is: a sex scene told in words ("riding him on the
+    // bench", "his cock in her mouth") was guessed safe, and safe put nsfw in the negative
+    const told = !rating && SEX_TOLD.test(rest) ? 3 : 0;
+    const level = Math.max(writer, rateTags(rated, nudeLevel), told, ...own);
     const name = RATINGS[level];
     const nude = view.some(tag => NUDE_SIGN.test(tag));
     // What the framing keeps out stays out

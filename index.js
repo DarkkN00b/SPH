@@ -640,10 +640,12 @@ function askPromptModel(systemPrompt, prompt, maxTokens, options = {}) {
     return run;
 }
 
+/** Why the prompt writer gave no prompt for the latest picture ('' when it did): kept on the picture */
+let lastWriterTrouble = '';
 /** The prompt model's requests, one after another */
 let modelQueue = Promise.resolve();
 /** Waits before asking again when the model is still busy with another reply, in ms */
-const BUSY_WAITS = [5000, 10000, 20000];
+const BUSY_WAITS = [5000, 10000, 20000, 30000, 45000, 60000];
 
 /**
  * @param {number} ms
@@ -867,6 +869,7 @@ function getPhotoMoment(marker, message, messageId) {
  *   who holds the camera and how (see readCamera), '' when it didn't say; place: where it is, as tags
  */
 async function writePrompt(marker, message, style, bases = [], place = '', lastShot = '') {
+    lastWriterTrouble = '';
     const scene = await getScene(marker, message);
     const request = buildWriterRequest({
         marker, photographer: scene.characterName, sheets: scene.sheets, tracker: scene.tracker, trackerWhen: scene.trackerWhen,
@@ -902,6 +905,7 @@ async function writePrompt(marker, message, style, bases = [], place = '', lastS
             prompt = endWithSentence(prompt, closing.sentence, marker);
         }
         if (!prompt) {
+            lastWriterTrouble = `no usable prompt: ${String(reply ?? '').replace(/\s+/g, ' ').slice(0, 300)}`;
             console.warn(LOG_PREFIX, 'The prompt model wrote no usable prompt, using the description instead:', reply);
             // Its other lines still count: the outfit, place and camera it did write go with the description
             prompt = hasWriterLines(reply) ? describeInSentence(marker) : '';
@@ -922,6 +926,7 @@ async function writePrompt(marker, message, style, bases = [], place = '', lastS
         }
         return { prompt: prompt ?? '', outfits: cleanOutfits, framing, rating: rated.rating, intent: why.intent, camera: held.camera, place: where.place };
     } catch (error) {
+        lastWriterTrouble = `failed: ${String(error?.cause?.message || error?.message || error).slice(0, 300)}`;
         console.warn(LOG_PREFIX, 'The prompt model could not write the prompt, using the description instead', error);
         warnOnce('writer-failed', `The prompt model failed (${error?.cause?.message || error?.message || error}), so the description was used as the prompt.`);
         return { prompt: '', outfits: {}, framing: {}, rating: '', intent: '', camera: '', place: '' };
@@ -1658,6 +1663,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             outfits[base.avatar] = outfit;
         }
     }
+    // Why the writer wrote nothing, kept on the picture
+    const writerTrouble = !body && settings.promptWriter ? lastWriterTrouble || 'no prompt' : '';
     if (!body) {
         body = buildFallbackPrompt(marker, { kindTags, style });
     }
@@ -1761,7 +1768,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         body = [...bases.map(base => base.prompt), body].join(' ');
     }
     // A phone set down somewhere takes the room in: the picture lies on its side
-    return { ...finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating), outfits, avoid, intent, place), ...(cameraMode === 'propped' ? { propped: true } : {}), ...(sideView ? { sideView: true } : {}) };
+    return { ...finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating), outfits, avoid, intent, place), ...(cameraMode === 'propped' ? { propped: true } : {}), ...(sideView ? { sideView: true } : {}), ...(writerTrouble ? { writerTrouble } : {}) };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -2099,7 +2106,7 @@ async function requestPicture(marker, message, options = {}) {
     const character = findCharacter(message)?.character;
     // A POV on one of your messages goes to the character's gallery too
     const characterName = message.is_user ? character?.name || context.name2 : message.name || context.name2;
-    const { prompt, negative: written, style, outfits, intent, place, propped, sideView } = await preparePicture(marker, message, { ...options, onStage });
+    const { prompt, negative: written, style, outfits, intent, place, propped, sideView, writerTrouble } = await preparePicture(marker, message, { ...options, onStage });
     const orientation = settings.autoOrientation ? (propped || sideView ? 'landscape' : chooseOrientation(asFrame(marker))) : '';
     const size = orientation ? getDimensions(orientation, settings.size) : null;
     const model = await pickModel(character);
@@ -2141,7 +2148,7 @@ async function requestPicture(marker, message, options = {}) {
         onStage('Drawing the picture…');
         url = await makeWithImageGeneration({ command, prompt, negative, model, size });
     }
-    return url ? { url, prompt: sent, negative, style, model, ...(loras.length ? { loras } : {}), ...(outfits ? { outfits } : {}), ...(intent ? { intent } : {}), ...(place ? { place } : {}) } : null;
+    return url ? { url, prompt: sent, negative, style, model, ...(loras.length ? { loras } : {}), ...(outfits ? { outfits } : {}), ...(intent ? { intent } : {}), ...(place ? { place } : {}), ...(writerTrouble ? { writerTrouble } : {}) } : null;
 }
 
 /**
