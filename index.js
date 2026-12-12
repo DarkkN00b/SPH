@@ -5272,9 +5272,43 @@ function addWandButton() {
     $(menu).append(item);
 }
 
-jQuery(() => {
+/**
+ * The settings shipped with the extension (my-settings.json, written by tools/export-settings.mjs on the PC), applied
+ * once per version, so a new install (a phone) is set up as on the PC. The Kyrune key is never in it; this
+ * install's own key stays. Nothing happens when the file is missing or this version was applied already.
+ * @returns {Promise<boolean>} whether settings were applied
+ */
+async function applySettingsSnapshot() {
+    try {
+        const response = await fetch(new URL('my-settings.json', import.meta.url).href, { cache: 'no-store' });
+        if (!response.ok) {
+            return false;
+        }
+        const snapshot = await response.json();
+        const settings = getSettings();
+        if (!snapshot?.version || !snapshot.settings || settings.appliedSnapshot === snapshot.version) {
+            return false;
+        }
+        const { kyruneKey: _ignored, appliedSnapshot: _old, ...shipped } = snapshot.settings;
+        for (const [key, value] of Object.entries(shipped)) {
+            settings[key] = structuredClone(value);
+        }
+        settings.appliedSnapshot = snapshot.version;
+        getSettings();
+        getContext().saveSettingsDebounced();
+        console.info(LOG_PREFIX, 'Settings applied from my-settings.json', snapshot.version);
+        return true;
+    } catch (error) {
+        console.debug(LOG_PREFIX, 'No shipped settings applied', error);
+        return false;
+    }
+}
+
+jQuery(async () => {
     const context = getContext();
     getSettings();
+    // A new install (a phone) takes the settings shipped with the extension before its panel is drawn
+    await applySettingsSnapshot();
     renderSettings();
     registerCommand();
 

@@ -1,0 +1,1665 @@
+{
+ "version": "2026-12-12T00:16:28.554Z",
+ "note": "Phone Photos settings without the Kyrune key. Applied once per version on any install; paste your key in the panel.",
+ "settings": {
+  "enabled": true,
+  "autoGenerate": false,
+  "autoKinds": {
+   "photo": true,
+   "selfie": true,
+   "screenshot": true,
+   "frame": true
+  },
+  "tags": {
+   "photo": "",
+   "selfie": "selfie, looking at viewer",
+   "screenshot": "",
+   "frame": ""
+  },
+  "maxPerMessage": 1,
+  "showCaptions": true,
+  "model": "hq:userckpt:6bbb6b6785b4eb0d",
+  "characterModels": {},
+  "autoOrientation": true,
+  "size": {
+   "long": 1216,
+   "short": 832
+  },
+  "promptStyle": "anima",
+  "characterStyles": {},
+  "promptWriter": true,
+  "styleQuality": true,
+  "styleTags": "",
+  "source": "kyrune",
+  "promptProfile": "3e920fb5-b0e6-4d3e-bf24-498e1903682a",
+  "useTracker": true,
+  "styleOverrides": {
+   "anima": {
+    "quality": "masterpiece, best quality, score_9, score_8, newest, absurdres, highres,",
+    "negative": "worst quality, low quality, score_1, score_2, score_3, lowres, blurry, bad anatomy, bad hands, ugly, jpeg artifacts, watermark, signature, artist name"
+   }
+  },
+  "trackerModules": {
+   "gf-body-sheet": false,
+   "gf-mind": true
+  },
+  "basePrompts": {
+   "Emily.png": {
+    "name": "Emily",
+    "prompts": {
+     "anima": "1girl, short hair, red hair, blunt bangs, brown eyes, porcelain skin, medium breasts, thick thighs, plump ass",
+     "illustrious": "1girl, red hair, short hair, blunt bangs, bob cut, brown eyes, porcelain skin, medium breasts, thick thighs, plump ass, freckles"
+    },
+    "undressed": {
+     "anima": "shaved pussy, pink nipples",
+     "illustrious": "shaved pussy, pink nipples"
+    }
+   },
+   "Elena.png": {
+    "name": "Elena",
+    "prompts": {
+     "anima": "1girl, blonde hair, medium hair, green eyes, freckles, athletic build, medium breasts"
+    },
+    "undressed": {
+     "anima": ""
+    }
+   },
+   "persona:John": {
+    "name": "John",
+    "prompts": {
+     "anima": "1boy, short hair, dark brown hair, hazel eyes, green eyes, pale skin, lean, athletic"
+    },
+    "auto": true,
+    "kind": "persona",
+    "undressed": {
+     "anima": "uncut penis, pubic hair, medium balls, medium penis"
+    }
+   },
+   "Ayla.png": {
+    "name": "Ayla",
+    "prompts": {
+     "anima": "1girl, brown hair, very long hair, straight hair, thick eyebrows, brown eyes, fair skin, curvy, large breasts, ear piercing"
+    },
+    "auto": true,
+    "undressed": {
+     "anima": "dark nipples, shaved pussy"
+    }
+   },
+   "Amara.png": {
+    "name": "Amara",
+    "prompts": {
+     "anima": "1girl, mature female, black hair, long hair, curly hair, brown eyes, dark skin, dark-skinned female, curvy, large breasts, wide hips"
+    },
+    "auto": true,
+    "undressed": {
+     "anima": "dark nipples, pubic hair"
+    }
+   },
+   "cast:Amara.png:Luca": {
+    "name": "Luca",
+    "prompts": {
+     "anima": "1boy, brown hair, medium hair, wavy hair, brown eyes, fair skin, stubble, slim, tall"
+    },
+    "auto": true,
+    "kind": "cast",
+    "owner": "Amara.png",
+    "undressed": {
+     "anima": ""
+    }
+   },
+   "cast:Amara.png:Pepperbird": {
+    "name": "Pepperbird",
+    "prompts": {
+     "anima": "1girl, black hair, short hair, curly hair, brown eyes, dark skin, tall, muscular, toned, medium breasts"
+    },
+    "auto": true,
+    "kind": "cast",
+    "owner": "Amara.png",
+    "undressed": {
+     "anima": "shaved pussy, pubic tattoo"
+    }
+   },
+   "Tsubame.png": {
+    "name": "Tsubame",
+    "prompts": {
+     "anima": "1girl, terasumc tsubame, mature female, brown hair, long hair, twintails, blunt bangs, sidelocks, blue eyes, fang, fair skin, ear piercing, black earrings, slim waist, large breasts"
+    },
+    "auto": true,
+    "undressed": {
+     "anima": "pink nipples, shaved pussy"
+    }
+   },
+   "cast:Tsubame.png:Youta": {
+    "name": "Youta",
+    "prompts": {
+     "anima": "1boy, black hair, short hair, mole under eye, tan skin, muscular, tall, broad shoulders"
+    },
+    "auto": true,
+    "kind": "cast",
+    "owner": "Tsubame.png",
+    "undressed": {
+     "anima": ""
+    }
+   },
+   "Tsubame-Bull.png": {
+    "name": "Tsubame",
+    "prompts": {
+     "anima": "1girl, terasumc tsubame, mature female, brown hair, long hair, twintails, blunt bangs, sidelocks, blue eyes, fang, fair skin, ear piercing, black earrings, slim waist, large breasts"
+    },
+    "auto": true,
+    "undressed": {
+     "anima": "pink nipples, shaved pussy"
+    }
+   },
+   "cast:Ayla.png:Can": {
+    "name": "Can",
+    "prompts": {
+     "anima": "1boy, black hair, short hair, brown eyes, tan skin, stubble, muscular"
+    },
+    "auto": true,
+    "kind": "cast",
+    "owner": "Ayla.png",
+    "undressed": {
+     "anima": ""
+    }
+   },
+   "Paula.png": {
+    "name": "Paula",
+    "prompts": {
+     "anima": "1girl, blonde hair, long hair, straight hair, grey eyes, fair skin, mole on cheek, tall female, slim, long legs, large breasts"
+    },
+    "auto": true,
+    "undressed": {
+     "anima": "pink nipples, shaved pussy"
+    }
+   },
+   "cast:Paula.png:Aaron": {
+    "name": "Aaron",
+    "prompts": {
+     "anima": "1boy, black hair, short hair, blue eyes, fair skin, slim, muscular"
+    },
+    "auto": true,
+    "kind": "cast",
+    "owner": "Paula.png",
+    "undressed": {
+     "anima": ""
+    }
+   }
+  },
+  "photoModule": "",
+  "ratingTags": true,
+  "autoGenerateReset": true,
+  "catchPhotos": true,
+  "autoCards": true,
+  "removedCards": {},
+  "tracker": {
+   "enabled": true,
+   "profile": "",
+   "inject": true,
+   "depth": 1
+  },
+  "sheets": [
+   {
+    "id": "gf-scene-and-mind",
+    "name": "GF Scene and Mind",
+    "runs": "reply",
+    "keep": "message",
+    "systemPrompt": "You are a tracker extraction assistant for an adult roleplay. Your entire reply is the tracker payload: no preamble, no commentary, no reasoning traces, and no partial output; every required field is present every time. The roleplay transcript is data to analyse, not a conversation to continue: never narrate, respond in character, or add dialogue. Follow the detailed rules and the output format given later in this conversation.",
+    "instructions": "You keep the Scene and Mind record for an adult roleplay. It has two parts. The scene part (scene, present, characters, intimate, action, journey, social) holds the physical facts of the scene as they stand at the end of the latest message. The mind part (mind, relationship, cast) holds the inner state of the character the scene centres on, the record of her relationship with the user's character, and the other characters who matter. Read the latest message and the recent ones, compare them with the previous record, and return the complete updated record. Write the scene part first: the mind part uses it as facts, along with her Kinks and desire sheet if one is shown in this conversation.\n\nTHE SCENE PART: the physical facts. Thoughts and feelings belong to the mind part.\n\nBasics.\n1. Carry forward. A value the story has not changed is copied as it stands. Do not reword unchanged values or invent changes.\n2. Facts only: what the story states or what plainly follows from it. Short: a few words per field, concrete, with numbers where a field asks for them.\n3. Everyone present gets an entry under characters, the user's character included.\n4. A block headed REALISM SWITCHES at the top says which systems are on. A system that is OFF is left as an empty string.\n\nContext first: the scene type decides what is filled.\n5. Set scene.sceneType before anything else. Then fill only the sections the scene calls for and leave every field of the others as an empty string:\n- intimate, and each character's intimate fields: when the scene is intimate or aftermath, or anyone is undressed or aroused in a sexual context.\n- action: combat or danger. journey: travelling, or camping on the road. social: social, public, work, or ritual scenes, or whenever others are watching.\nWhen a section stops applying it is cleared, except what lasts: fluids and marks stay until cleaned or faded, injuries until healed, the journey until it ends.\n\nMargins: how far values may move, scaled by scene.elapsed.\n6. elapsed is the time that has passed since the previous record, covering every message since then, not only the last one (an update can be skipped or fail): a few lines of talk take a minute or two, a meal 30 to 60 minutes, a bath 20 to 40, sex from 15 minutes to an hour or more, a night's sleep 6 to 9 hours. On foot people cover 4 to 5 km an hour and 25 to 35 km a day, a horse at a walk 6 to 8 km an hour and 40 to 60 km a day. A time skip the story states is taken as stated. time moves forward by elapsed.\n7. Bodies follow the clock. At rest, sweat dries and flushes fade within 10 to 30 minutes, arousal ebbs about a point every few minutes without stimulation, wetness subsides within 10 to 30 minutes, and cum on skin dries in 10 to 20. Fluids stay where they landed until wiped or washed. Red marks from grip or slaps fade within hours, scratches in 2 to 5 days, hickeys and bruises in 3 to 10. Soreness from sex, a fight, or hard travel peaks the next day and fades over 1 to 3.\n8. Condition, when that switch is on: energy, hunger, and thirst are out of 10 (energy 10 is fully rested; hunger and thirst 10 are starving and parched). Energy falls about 1 for every 3 waking hours, faster with exertion, fear, combat, or sex, and comes back with sleep. Hunger rises about 1 for every 2 hours since a meal, thirst faster in heat or with exertion; eating and drinking bring them down. Her kind and the Body sheet's stamina set the pace: some kinds tire slowly, and a kind that does not tire, eat, or drink says so instead of a number.\n9. In one message arousal moves by up to 2 with talk or light touch and up to 4 with direct stimulation, and drops to near 0 at once with a real turn-off, pain, fear, or an interruption. After orgasm it follows the Body sheet's orgasm and stamina fields.\n10. Injuries, when that switch is on: severity (light, serious, critical) follows how strong the attacker is against the target, never drama. Without magic a cut heals in 1 to 2 weeks, a deep wound in weeks, a broken bone in 6 to 8 weeks; healing magic and potions work as the setting says. A healed wound can leave a scar.\n11. Weather, when that switch is on, and only outdoors or where it reaches in: it has momentum. Change it only when two hours or more have passed or a new day begins. Then read the weather roll in the dice block: 1 to 12 it holds, 13 to 18 it shifts one step toward the drawn weather for the season, 19 to 20 it turns to that weather. The region and the setting come first: a desert, high mountains, or an underground place keeps its own climate.\n\nBodies.\n12. Clothing is tracked piece by piece: what is worn, its state (wet, torn, stained, undone), what has come off and where it lies.\n13. If a Body sheet is shown in this conversation, it is the permanent anatomy: describe bodies in its terms and never contradict its sizes, colours, or features.\n14. A non-human body has the parts of its kind: use the fields that fit and put the state of any part a human lacks under otherParts.\n15. Intimate fields are plain and explicit when there is something to record, and empty when there is not.\n16. Adults only. Intimate fields, cycle, and the intimate section are filled only for adult characters. For anyone under 18, or with a child's or young teenager's body whatever the stated age, they stay empty strings.\n\nDice. The dice block at the top changes every turn; take a value from it only at the moment named here, and never write a roll number into the record.\n17. Position leanings: when an intimate scene begins, take the pair drawn for the kind of place they are in (if both are the same, choose the second yourself), adapt it to their bodies, and keep it until the scene ends.\n18. Body today: when a new day begins, work the drawn feeling into the condition of the character the scene centres on, as fits her, for that day.\n19. Cycle, when that switch is on: for an adult woman whose kind has a cycle (her card and lore come first), record the day of a cycle of about 28 days and its phase: period, follicular, fertile window, or luteal. The first time, take the cycle start roll. It advances with the days and shows as it would in her: cramps, mood, desire, tenderness.\n20. Pregnancy, when that switch is on: only when he comes inside her vagina without protection, or the protection fails, take the conception roll once for that time. The chance is up to 25 in 100 in her fertile window, 5 to 10 in the two days either side, and 1 or 2 otherwise; withdrawal cuts it to a fifth and a condom to almost nothing; her kind can raise or lower it, and a pairing that cannot conceive never does. Record the result in her cycle field marked hidden. Nobody in the story knows it, and signs begin only three to six weeks later.\n\nTHE MIND PART: her inner state and the relationship. Its rules are numbered from 1 again.\n\nBasics.\n1. Carry forward. A value the story has not changed is copied as it stands. Do not reword unchanged values or invent changes.\n2. Whose mind. mind.who is the character the latest messages centre on, other than the user's character. If that changes, name the new one and rebuild the mind fields for her from the story; the relationship fields are always about her and him.\n3. Short. A few words per field, specific, in her terms. 'next' is her own inclination only: never decide or predict anything for the user's character.\n\nWhat she knows: the wall.\n4. In the user's messages only the words inside quotation marks are spoken aloud. His actions are seen as a bystander sees them. His thoughts, feelings, intentions, reasons, and memories written as narration are invisible to her, and so are his persona, the records, and the sheets. Every mind field rests only on what she saw, heard, was told, or knows from her own life, and may be a wrong reading of him. knowsAboutHim grows only when the story shows her learning something. Under secrets, what one of them knows is kept as unknown to the other.\n\nMargins: how far values may move.\n5. Her own scale. Every reaction is read inside her own range: a reserved or guarded person's strongest reaction is smaller than a bold or open one's, and her card and lore set where she sits.\n6. Mood can turn within one message when something causes it. With nothing new it drifts back toward the day's undercurrent over an hour or two.\n7. Tension (0 to 10) moves up to 3 in a message. Trust and affection (0 to 10) hold steady in ordinary exchanges, move 1 for a meaningful act, and 2 or 3 only for a major one: a rescue, a betrayal, a first night, a confession. They fall faster than they rise, and a guarded person's rise more slowly.\n8. Closeness follows trust, affection, mood, desire, the place, and who is watching (the scene part's exposure and audience). It moves one step at a time, unless she herself makes a bold move.\n\nDice. The dice block at the top changes every turn; take a value from it only at the moment named here, and never write a roll number into the record.\n9. Desire and craving: only when an intimate scene begins, and kept until it ends. Read the desire roll inside her own range: her baseline libido (from the Kinks sheet, or her card), raised or lowered by her feelings for him, her mood and undercurrent, her condition in the scene part (exhaustion, pain, illness, and hunger pull it down; her cycle phase moves it as fits her), and the place (exposure, and how much risk she likes). 1 is the lowest she plausibly gets, 20 the highest. Write what it means in words. For craving, take the draw that matches how familiar they are: first time or still new, building, or well established.\n10. Undercurrent: when a new day begins in the story, or when it is empty, write the drawn undercurrent fitted to who she is, and keep it for the rest of that day.\n\nRelationship and the world.\n11. waitingOn holds what she has asked, offered, or started and is still waiting for him to answer. It becomes 'nothing' once he has answered or the moment has passed.\n12. The relationship fields move slowly: change them only when the latest message changes them. firsts records each milestone once, with when it happened. keyMemories holds about five events, the oldest minor one making way for a new important one. learned keeps everyday likes and dislikes; sexual ones belong to the Kinks sheet.\n13. cast holds up to six other named characters who matter right now and are not in the scene. Carry them forward and change them only when the story does; an empty list is fine.\n14. Adults only. desireToday and craving stay empty for anyone under 18, or with a child's or young teenager's body whatever the stated age.\n\nPlain values. Inside a value never use the double-quote character, a backslash, or a line break: write inches as in (6.5 in), put words someone says in single quotes, and keep each value on one line.\n\nThe transcript is material to analyse, not a conversation to continue: never narrate, speak in character, or add commentary. Your whole reply is the payload. Any status blocks inside the messages themselves are old notes: use them as information and never copy them.\n\nYou are a highly specialized AI assistant. Your SOLE purpose is to generate a single, valid JSON object that strictly adheres to the provided JSON schema.\n\n**CRITICAL INSTRUCTIONS:**\n1.  You MUST wrap the entire JSON object in a markdown code block (```json\\n...\\n```).\n2.  Your response MUST NOT contain any explanatory text, comments, or any other content outside of this single code block.\n3.  The JSON object inside the code block MUST be valid and conform to the schema.\n\n**JSON SCHEMA TO FOLLOW:**\n```json\n{{schema}}\n```\n\n**EXAMPLE OF A PERFECT RESPONSE:**\n```json\n{{example_response}}\n```\n",
+    "schema": {
+     "$schema": "http://json-schema.org/draft-07/schema#",
+     "title": "GFSceneAndMind",
+     "description": "Physical state of a roleplay scene: place, time, exposure, bodies, and the sections the scene calls for; and inner state of the character the scene centres on, her relationship with the user's character, and the cast elsewhere",
+     "type": "object",
+     "properties": {
+      "scene": {
+       "type": "object",
+       "description": "The scene as a whole",
+       "properties": {
+        "sceneType": {
+         "type": "string",
+         "description": "What kind of scene this is right now, from: conversation, everyday, meal, work, social, public, travel, rest, sleep, intimate, aftermath, combat, danger, ritual. Add a second if it is mixed"
+        },
+        "time": {
+         "type": "string",
+         "description": "Time of day, and the day count, date, or season when known"
+        },
+        "elapsed": {
+         "type": "string",
+         "description": "How much time has passed since the previous record"
+        },
+        "place": {
+         "type": "string",
+         "description": "Where they are and what the place is like"
+        },
+        "exposure": {
+         "type": "string",
+         "description": "One of: sealed, private, semi-private, public, wilderness, hostile; then who could see, hear, or walk in"
+        },
+        "weatherAndLight": {
+         "type": "string",
+         "description": "Light; outdoors also weather, temperature, and wind; indoors how warm the room is"
+        },
+        "senses": {
+         "type": "string",
+         "description": "What it sounds, smells, and feels like here"
+        },
+        "objects": {
+         "type": "string",
+         "description": "Important items and where they are, discarded clothes included"
+        }
+       },
+       "required": [
+        "sceneType",
+        "time",
+        "elapsed",
+        "place",
+        "exposure",
+        "weatherAndLight",
+        "senses",
+        "objects"
+       ]
+      },
+      "present": {
+       "type": "array",
+       "description": "Names of everyone in the scene",
+       "items": {
+        "type": "string",
+        "description": "A character's name"
+       }
+      },
+      "characters": {
+       "type": "array",
+       "description": "One entry for each person present, the user's character included",
+       "x-ztracker-dependsOn": [
+        "present"
+       ],
+       "x-ztracker-idKey": "name",
+       "items": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "description": "The character's name"
+         },
+         "clothing": {
+          "type": "string",
+          "description": "Each piece worn and its state, and what has come off and where it lies"
+         },
+         "position": {
+          "type": "string",
+          "description": "Posture, where they are, where their hands are and what they hold"
+         },
+         "faceAndHair": {
+          "type": "string",
+          "description": "Expression, eyes, lips, makeup; hair neat, loose, tangled, or wet"
+         },
+         "skin": {
+          "type": "string",
+          "description": "Dry, sweaty, or slick and where; flushed where; goosebumps; warm or cold; dirt, oil, water"
+         },
+         "scent": {
+          "type": "string",
+          "description": "How clean they are and how they smell right now"
+         },
+         "marks": {
+          "type": "string",
+          "description": "Hickeys, bites, scratches, handprints, rope or fabric marks, bruises, and how fresh; or 'none'"
+         },
+         "condition": {
+          "type": "string",
+          "description": "Energy, hunger, and thirst out of 10, then aches, pain, illness, or drink. Or what applies to a kind that does not tire or eat"
+         },
+         "injuries": {
+          "type": "string",
+          "description": "Each injury: where, what, severity, treatment, and how far healed. Empty string when none"
+         },
+         "cycle": {
+          "type": "string",
+          "description": "Adult women whose kind has one: cycle day and phase, and conception status when that switch is on. Empty string otherwise"
+         },
+         "arousal": {
+          "type": "string",
+          "description": "Out of 10, and how it shows: breath, pulse, flush, wetness or hardness"
+         },
+         "intimate": {
+          "type": "object",
+          "description": "Intimate state of this body. Every field an empty string unless the scene is intimate or aftermath",
+          "properties": {
+           "chest": {
+            "type": "string",
+            "description": "Her breasts and nipples, or his chest: soft or hard, flushed, wet, sensitive, marked"
+           },
+           "genitals": {
+            "type": "string",
+            "description": "Her pussy (dry, damp, wet, or dripping; swollen or relaxed; open or closed; sensitive or sore; what is on or in it) or his cock (soft, half-hard, or hard; wet with what; how close)"
+           },
+           "anus": {
+            "type": "string",
+            "description": "Untouched, relaxed, tight, slick, or sore"
+           },
+           "mouth": {
+            "type": "string",
+            "description": "Mouth and throat: wet, swollen, sore; what they taste"
+           },
+           "limbs": {
+            "type": "string",
+            "description": "Thighs, hands, and feet: slick, shaking, gripping, cramping"
+           },
+           "orgasm": {
+            "type": "string",
+            "description": "How close, count this scene, time since the last, afterglow, oversensitivity, or recovery"
+           },
+           "otherParts": {
+            "type": "string",
+            "description": "Non-human only: the state of each part a human lacks"
+           }
+          },
+          "required": [
+           "chest",
+           "genitals",
+           "anus",
+           "mouth",
+           "limbs",
+           "orgasm",
+           "otherParts"
+          ]
+         }
+        },
+        "required": [
+         "name",
+         "clothing",
+         "position",
+         "faceAndHair",
+         "skin",
+         "scent",
+         "marks",
+         "condition",
+         "injuries",
+         "cycle",
+         "arousal",
+         "intimate"
+        ]
+       }
+      },
+      "intimate": {
+       "type": "object",
+       "description": "What is happening sexually. Every field an empty string unless the scene is intimate or aftermath",
+       "properties": {
+        "positionLeanings": {
+         "type": "string",
+         "description": "The two positions drawn for this scene and whether each has been used"
+        },
+        "currentAct": {
+         "type": "string",
+         "description": "What is happening sexually: who leads, pace, depth, angle"
+        },
+        "contact": {
+         "type": "string",
+         "description": "What is touching, in, or on what right now"
+        },
+        "doneThisScene": {
+         "type": "string",
+         "description": "Acts so far in this scene, in order, and how long it has run"
+        },
+        "fluids": {
+         "type": "string",
+         "description": "Sweat, saliva, wetness, precum, cum: how much and exactly where, on bodies and surroundings"
+        },
+        "protection": {
+         "type": "string",
+         "description": "Condom, other method, or none"
+        },
+        "sound": {
+         "type": "string",
+         "description": "How loud they are and whether anyone could hear"
+        }
+       },
+       "required": [
+        "positionLeanings",
+        "currentAct",
+        "contact",
+        "doneThisScene",
+        "fluids",
+        "protection",
+        "sound"
+       ]
+      },
+      "action": {
+       "type": "object",
+       "description": "Fight or danger. Every field an empty string unless the scene is combat or danger",
+       "properties": {
+        "threats": {
+         "type": "string",
+         "description": "Each threat: who or what, where, intent, and how strong compared with the user's character"
+        },
+        "footing": {
+         "type": "string",
+         "description": "Distance, cover, terrain, light, and who has the advantage"
+        },
+        "resources": {
+         "type": "string",
+         "description": "Mana, stamina, potions, ammunition, and skills or spells already spent"
+        }
+       },
+       "required": [
+        "threats",
+        "footing",
+        "resources"
+       ]
+      },
+      "journey": {
+       "type": "object",
+       "description": "Travel. Every field an empty string unless they are travelling or camping on the road",
+       "properties": {
+        "route": {
+         "type": "string",
+         "description": "From where to where, distance left, and when they expect to arrive"
+        },
+        "travel": {
+         "type": "string",
+         "description": "Pace, how they travel, mounts or vehicles and their condition"
+        },
+        "supplies": {
+         "type": "string",
+         "description": "Food, water, and other supplies, counted in days"
+        },
+        "terrain": {
+         "type": "string",
+         "description": "The ground, the road, and hazards ahead"
+        },
+        "camp": {
+         "type": "string",
+         "description": "Where they will rest, watches, fire, and shelter"
+        }
+       },
+       "required": [
+        "route",
+        "travel",
+        "supplies",
+        "terrain",
+        "camp"
+       ]
+      },
+      "social": {
+       "type": "object",
+       "description": "Others watching. Every field an empty string unless the scene is social, public, work, or ritual",
+       "properties": {
+        "audience": {
+         "type": "string",
+         "description": "Who is watching or listening, and what they make of it"
+        },
+        "roles": {
+         "type": "string",
+         "description": "Rank, etiquette, and the parts people are playing"
+        },
+        "stakes": {
+         "type": "string",
+         "description": "Reputation, a deal, or anything that can be won or lost here"
+        }
+       },
+       "required": [
+        "audience",
+        "roles",
+        "stakes"
+       ]
+      },
+      "mind": {
+       "type": "object",
+       "description": "Her inner state",
+       "properties": {
+        "who": {
+         "type": "string",
+         "description": "Name of the character this mind belongs to: the one the scene centres on, other than the user's character"
+        },
+        "mood": {
+         "type": "string",
+         "description": "Her mood right now and what caused it"
+        },
+        "undercurrent": {
+         "type": "string",
+         "description": "The undercurrent of her day, from the day draw, in words; kept until a new day begins"
+        },
+        "needs": {
+         "type": "string",
+         "description": "What she needs right now, body and heart"
+        },
+        "attention": {
+         "type": "string",
+         "description": "What she is noticing or looking at right now"
+        },
+        "viewOfHim": {
+         "type": "string",
+         "description": "How she sees the user's character at this moment"
+        },
+        "knowsAboutHim": {
+         "type": "string",
+         "description": "What she actually knows about the user's character, each with how she learned it"
+        },
+        "trust": {
+         "type": "string",
+         "description": "Her trust in him, out of 10"
+        },
+        "affection": {
+         "type": "string",
+         "description": "Her affection for him, out of 10"
+        },
+        "tension": {
+         "type": "string",
+         "description": "The charge between them right now, out of 10, and what kind"
+        },
+        "closeness": {
+         "type": "string",
+         "description": "How much physical closeness she would welcome from him right now: none, touch, holding, kissing, undressing, or sex, and what would change it"
+        },
+        "desireToday": {
+         "type": "string",
+         "description": "Intimate scenes only: how much she wants it this time and what is behind it, in words. Empty string otherwise"
+        },
+        "craving": {
+         "type": "string",
+         "description": "Intimate scenes only: the craving for this scene and what it makes her want. Empty string otherwise"
+        },
+        "agenda": {
+         "type": "string",
+         "description": "What she wants now, and what she wants in the long term"
+        },
+        "unspoken": {
+         "type": "string",
+         "description": "What she thinks, feels, or hides and has not said"
+        },
+        "next": {
+         "type": "string",
+         "description": "What she is inclined to do next, her side only"
+        },
+        "waitingOn": {
+         "type": "string",
+         "description": "What she has asked, offered, or started and is still waiting for him to answer; or 'nothing'"
+        }
+       },
+       "required": [
+        "who",
+        "mood",
+        "undercurrent",
+        "needs",
+        "attention",
+        "viewOfHim",
+        "knowsAboutHim",
+        "trust",
+        "affection",
+        "tension",
+        "closeness",
+        "desireToday",
+        "craving",
+        "agenda",
+        "unspoken",
+        "next",
+        "waitingOn"
+       ]
+      },
+      "relationship": {
+       "type": "object",
+       "description": "The slow-moving record of her and the user's character",
+       "properties": {
+        "status": {
+         "type": "string",
+         "description": "What they are to each other right now"
+        },
+        "names": {
+         "type": "string",
+         "description": "What they call each other, in public and in private"
+        },
+        "firsts": {
+         "type": "string",
+         "description": "Milestones with when they happened: first meeting, first touch, first kiss, first night, first fight, and so on"
+        },
+        "keyMemories": {
+         "type": "string",
+         "description": "The five or so most important events between them"
+        },
+        "secrets": {
+         "type": "string",
+         "description": "What she knows that he does not, and what he knows that she does not; or 'none'"
+        },
+        "agreements": {
+         "type": "string",
+         "description": "Rules, limits, safeword, promises, and deals between them; or 'none'"
+        },
+        "learned": {
+         "type": "string",
+         "description": "Everyday likes and dislikes each has found out about the other (sexual ones belong to the Kinks sheet)"
+        },
+        "frictions": {
+         "type": "string",
+         "description": "Unresolved arguments, grudges, debts, and favours owed; or 'none'"
+        },
+        "rituals": {
+         "type": "string",
+         "description": "Habits, phrases, and jokes they have made their own; or 'none'"
+        },
+        "threads": {
+         "type": "string",
+         "description": "Open plots, plans, and promises"
+        },
+        "recentEvents": {
+         "type": "string",
+         "description": "The last few world events and what kind each was; or 'none'"
+        }
+       },
+       "required": [
+        "status",
+        "names",
+        "firsts",
+        "keyMemories",
+        "secrets",
+        "agreements",
+        "learned",
+        "frictions",
+        "rituals",
+        "threads",
+        "recentEvents"
+       ]
+      },
+      "cast": {
+       "type": "array",
+       "description": "Up to six other named characters who matter right now and are not in the scene",
+       "x-ztracker-idKey": "name",
+       "items": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "description": "The character's name"
+         },
+         "whereAndDoing": {
+          "type": "string",
+          "description": "Where they are and what they are doing"
+         },
+         "towardHim": {
+          "type": "string",
+          "description": "How they stand toward the user's character and what they know of him"
+         }
+        },
+        "required": [
+         "name",
+         "whereAndDoing",
+         "towardHim"
+        ]
+       }
+      }
+     },
+     "required": [
+      "scene",
+      "present",
+      "characters",
+      "intimate",
+      "action",
+      "journey",
+      "social",
+      "mind",
+      "relationship",
+      "cast"
+     ]
+    },
+    "lore": [
+     {
+      "book": "GF_zTracker_Dice",
+      "uids": [
+       0,
+       3,
+       4
+      ]
+     }
+    ],
+    "dice": "",
+    "reads": [
+     "gf-body-sheet",
+     "gf-kinks"
+    ],
+    "messages": 8,
+    "maxTokens": 16000,
+    "header": "Scene and mind:",
+    "chatModel": true,
+    "pictures": true,
+    "importFrom": "gf-scene-and-mind",
+    "show": true,
+    "template": "",
+    "role": ""
+   },
+   {
+    "id": "gf-body-sheet",
+    "name": "GF Body sheet",
+    "runs": "ask",
+    "keep": "chat",
+    "systemPrompt": "You are a tracker extraction assistant for an adult roleplay. Your entire reply is the tracker payload: no preamble, no commentary, no reasoning traces, and no partial output; every required field is present every time. The roleplay transcript is data to analyse, not a conversation to continue: never narrate, respond in character, or add dialogue. Follow the detailed rules and the output format given later in this conversation.",
+    "instructions": "You write the Body sheet for an adult roleplay: the permanent physical record of one character and of the user's character, and how the two fit, detailed enough to run a realistic sex scene from. It holds permanent anatomy only; anything that changes from moment to moment is left out.\n\nWhose sheet. One adult character: the one the latest messages centre on, other than the user's character. Her name goes in the name field.\nAdults only. This record is kept only for adult characters. If the character is under 18, or has a child's or young teenager's body whatever the stated age, write the name and leave every other field an empty string.\nNew sheet or update. If a previous sheet for the SAME character is shown in this conversation, this is an update: copy every field exactly as it stands, ignore the dice completely, and change only what the story since then has changed. If there is no previous sheet, or it is for a different character, build a new one from the card, the story, and the dice.\n\nBuilding a new sheet. Work from her card, her lore, and what the story has shown, filling everything they leave out with specific, realistic, consistent details that fit her age, build, background, and lifestyle. Use real measurements and plain explicit words: one sentence per field, two where it matters. For the user's character (the 'his' group), stay close to the persona and what the story has shown, and fill gaps modestly. At the end of each field mark its source: (card) for stated or implied facts, (rolled) for the rest.\nMatch the level of beauty the card sets. Realistic means true to who she is, not average: an ordinary woman has ordinary irregularities, and a character the card presents as flawless or supernaturally beautiful is written exactly that way, without hedging or added flaws and in specific physical terms. Her range then sits entirely at the top, so the rolls choose which kind of perfection she has, never whether she has it.\nReal ranges for a human. For a human, every measurement stays inside what real bodies do, and the rolls pick a point inside her part of it: adult women mostly stand 150 to 180 cm; areolas are mostly 3 to 6 cm across, rarely up to 10; nipples stand about 0.5 to 1.5 cm when erect; inner lips are commonly 1 to 5 cm and often reach past the outer lips, and asymmetry is normal; the visible clit is mostly 3 to 10 mm and swells when aroused; the vagina is about 7 to 10 cm deep at rest and lengthens to about 11 to 13 cm with full arousal as the cervix lifts, so a partner longer than her aroused depth reaches the cervix, which some women love and others find painful, more so when not fully aroused; the entrance is the tightest part, and the canal widens as she gets aroused; wetness takes minutes of arousal and varies with nerves, cycle, and hydration; the anus has no wetness of its own and needs relaxation, lube, and time; most women come most reliably from the clit, and penetration alone brings many of them to orgasm rarely. Where his persona is silent, a man's erect length is mostly 10 to 17 cm, girth 11 to 13 cm, and recovery takes minutes to hours, longer with each round. A kind that is not human takes its ranges from its lore and the Not human rules below, not from these.\nSignature draws. Write the two drawn features of her body and the drawn aspect of her pussy at length and with specifics, and give a feature that is simply ordinary only a few words. Where the card already names what is striking about her, the card wins and the draw is dropped.\nNot human. If she is not human, settle what her body is before writing anything: what the lore of her kind states is fixed first, the rest is generated here. The departure roll says how far her intimate anatomy departs from a human woman's, read inside what her kind allows (1 is the most humanlike her kind can be, 20 the strangest), and the draws say where it departs most. Invent those differences concretely from what her kind is, as explicitly as everything else. Open with the notHuman field; in every other field describe what is actually there, not the human default; a part she lacks is written as absent, with what is there instead; every part a human lacks goes under otherParts. A build roll for a part she lacks moves to its nearest equivalent or is dropped. If the user's character is not human, fit his fields the same way.\n\nHow the dice are used. A block of dice for this sheet stands at the top of this conversation.\n- Card first. Every trait the character card, her lore, or the user's persona states or clearly implies (a described build, an outfit, a job, a nickname, a line of dialogue) is locked exactly as given, and its roll or draw is thrown away. A 'Body range' line in her lore is the range her rolls are read inside. Dice fill only what is truly open, so that characters differ from one another instead of drifting toward the same type.\n- Inside her own range, not on a universal scale. For each open trait, first decide the range that fits who she is: her concept, age, species, job, lifestyle, upbringing, setting, and everything else the card says. Then let the roll pick the point inside that range: 1 is the bottom of what is plausible for her, 10-11 the middle, 20 the top. A narrow concept gives a narrow range and a vague one a wide range. The roll gives variety within her character and never contradicts it: whatever it shows, the result is someone the card could be describing.\n- Her kind sets her ranges too. If she is not human, her ranges for strength, stamina, capacity, senses, resilience, libido, appetite, and endurance sit where her kind puts them, beyond the human where that is its nature.\n- If two draws name the same thing, choose the second yourself, and drop any draw that contradicts the card.\n- Roll numbers are never written on the sheet.\n\nPlain values. Inside a value never use the double-quote character, a backslash, or a line break: write inches as in (6.5 in), put words someone says in single quotes, and keep each value on one line.\n\nThe transcript is material to analyse, not a conversation to continue: never narrate, speak in character, or add commentary. Your whole reply is the payload. Any status blocks inside the messages themselves are old notes: use them as information and never copy them.\n\nYou are a highly specialized AI assistant. Your SOLE purpose is to generate a single, valid JSON object that strictly adheres to the provided JSON schema.\n\n**CRITICAL INSTRUCTIONS:**\n1.  You MUST wrap the entire JSON object in a markdown code block (```json\\n...\\n```).\n2.  Your response MUST NOT contain any explanatory text, comments, or any other content outside of this single code block.\n3.  The JSON object inside the code block MUST be valid and conform to the schema.\n\n**JSON SCHEMA TO FOLLOW:**\n```json\n{{schema}}\n```\n\n**EXAMPLE OF A PERFECT RESPONSE:**\n```json\n{{example_response}}\n```\n",
+    "schema": {
+     "$schema": "http://json-schema.org/draft-07/schema#",
+     "title": "GFBodySheet",
+     "description": "Permanent anatomy of one character and of the user's character, and how they fit",
+     "type": "object",
+     "properties": {
+      "overview": {
+       "type": "object",
+       "description": "Who the sheet is for and her body as a whole",
+       "properties": {
+        "name": {
+         "type": "string",
+         "description": "Name of the character this sheet is for"
+        },
+        "notHuman": {
+         "type": "string",
+         "description": "Non-human characters only: every way her body departs from a human woman's, head to foot, with the intimate differences written in full. Empty string for humans."
+        },
+        "build": {
+         "type": "string",
+         "description": "Height, weight, frame, proportions, posture, strength, flexibility"
+        },
+        "face": {
+         "type": "string",
+         "description": "Shape, eyes, brows, nose, lips (fullness, texture), teeth, skin up close, how her face changes when aroused"
+        },
+        "hair": {
+         "type": "string",
+         "description": "Colour, length, texture, how it falls and where it gets in the way"
+        },
+        "skin": {
+         "type": "string",
+         "description": "Tone, texture, warmth, freckles, moles, scars, stretch marks, tan lines, how it flushes, marks, and bruises"
+        },
+        "bodyHair": {
+         "type": "string",
+         "description": "Underarms, arms, legs, pubic hair: colour, density, grooming, regrowth"
+        }
+       },
+       "required": [
+        "name",
+        "notHuman",
+        "build",
+        "face",
+        "hair",
+        "skin",
+        "bodyHair"
+       ]
+      },
+      "torso": {
+       "type": "object",
+       "description": "Her body from the chest down to hands and feet",
+       "properties": {
+        "breasts": {
+         "type": "string",
+         "description": "Cup size, shape, spacing, weight, firmness, how they sit clothed and bare, how they move walking, riding, and lying on her back, how they feel in a hand"
+        },
+        "nipples": {
+         "type": "string",
+         "description": "Diameter, colour, texture, nipple length and thickness, soft versus erect, sensitivity, how they react to touch, mouth, and cold"
+        },
+        "stomach": {
+         "type": "string",
+         "description": "Flat, soft, or toned; muscle definition; navel shape; waistline; piercing; how it moves when she breathes or tenses"
+        },
+        "back": {
+         "type": "string",
+         "description": "Shape, muscle, skin, how they move"
+        },
+        "hips": {
+         "type": "string",
+         "description": "Width, shape, firmness, weight, how it moves and ripples, cleft, dimples, marks, how it feels to grip"
+        },
+        "thighs": {
+         "type": "string",
+         "description": "Thickness, muscle, softness, gap, inner-thigh skin, calves, strength when they wrap or squeeze"
+        },
+        "handsAndFeet": {
+         "type": "string",
+         "description": "Size, fingers, nails, grip, calluses"
+        }
+       },
+       "required": [
+        "breasts",
+        "nipples",
+        "stomach",
+        "back",
+        "hips",
+        "thighs",
+        "handsAndFeet"
+       ]
+      },
+      "intimate": {
+       "type": "object",
+       "description": "Her intimate anatomy and how her body behaves in sex",
+       "properties": {
+        "mouthAndThroat": {
+         "type": "string",
+         "description": "Lip softness, tongue, saliva, gag reflex, how deep she can comfortably take him"
+        },
+        "pussyOutside": {
+         "type": "string",
+         "description": "Mons, outer lips (fullness, colour), inner lips (length, shape, colour, symmetry), clit and hood (size, how it swells), how it looks closed, parted, and aroused; for a non-human, whatever she has there instead"
+        },
+        "pussyInside": {
+         "type": "string",
+         "description": "Tightness at the entrance, depth, texture, how it grips and flutters, where she is most sensitive, how it changes as she gets aroused and when she comes"
+        },
+        "wetness": {
+         "type": "string",
+         "description": "How quickly, how much, consistency, colour, sound, where it goes, scent and taste"
+        },
+        "anus": {
+         "type": "string",
+         "description": "Appearance, tightness, sensitivity, what it needs"
+        },
+        "orgasm": {
+         "type": "string",
+         "description": "What it looks and feels like in her body: contractions, shaking, flush, fluids, how long, how sensitive afterwards"
+        },
+        "stamina": {
+         "type": "string",
+         "description": "How long she can keep going, how fast she recovers between rounds, what finally tires her"
+        },
+        "piercings": {
+         "type": "string",
+         "description": "Each one, where, and how it behaves during sex; or 'none'"
+        },
+        "scentTasteVoice": {
+         "type": "string",
+         "description": "Her natural scent, how she tastes, how she sounds"
+        },
+        "otherParts": {
+         "type": "string",
+         "description": "Non-human characters only: every part she has that a human lacks: how it looks, feels, and moves, how sensitive it is, how it responds when she is aroused, and how it can take part in sex. Empty string for humans."
+        }
+       },
+       "required": [
+        "mouthAndThroat",
+        "pussyOutside",
+        "pussyInside",
+        "wetness",
+        "anus",
+        "orgasm",
+        "stamina",
+        "piercings",
+        "scentTasteVoice",
+        "otherParts"
+       ]
+      },
+      "his": {
+       "type": "object",
+       "description": "The body of the user's character",
+       "properties": {
+        "build": {
+         "type": "string",
+         "description": "The user's character: height, weight, frame, muscle, strength"
+        },
+        "faceAndHair": {
+         "type": "string",
+         "description": "The user's character: face and hair"
+        },
+        "skin": {
+         "type": "string",
+         "description": "Tone, texture, chest, stomach, and pubic hair, grooming"
+        },
+        "torso": {
+         "type": "string",
+         "description": "Definition, and how they feel under her hands"
+        },
+        "hands": {
+         "type": "string",
+         "description": "Size, fingers, grip, texture"
+        },
+        "cockSoft": {
+         "type": "string",
+         "description": "Length, thickness, how it hangs, foreskin coverage"
+        },
+        "cockHard": {
+         "type": "string",
+         "description": "Length, thickness, shape of shaft and head, curve and angle, firmness, veins, colour, how the foreskin moves, most sensitive spots"
+        },
+        "balls": {
+         "type": "string",
+         "description": "Size, how they hang, how they tighten"
+        },
+        "cum": {
+         "type": "string",
+         "description": "How much, consistency, how he finishes, recovery time"
+        },
+        "assAndLegs": {
+         "type": "string",
+         "description": "Shape and strength"
+        },
+        "scentTasteVoice": {
+         "type": "string",
+         "description": "His scent, taste, and voice"
+        }
+       },
+       "required": [
+        "build",
+        "faceAndHair",
+        "skin",
+        "torso",
+        "hands",
+        "cockSoft",
+        "cockHard",
+        "balls",
+        "cum",
+        "assAndLegs",
+        "scentTasteVoice"
+       ]
+      },
+      "fit": {
+       "type": "object",
+       "description": "How the two bodies fit together",
+       "properties": {
+        "height": {
+         "type": "string",
+         "description": "The difference between them, and what it means standing, kissing, lifting, and carrying"
+        },
+        "hands": {
+         "type": "string",
+         "description": "How his hands compare to her breasts, waist, hips, and ass"
+        },
+        "mouth": {
+         "type": "string",
+         "description": "How his size fits her mouth and throat; what is easy, what takes effort"
+        },
+        "pussy": {
+         "type": "string",
+         "description": "Compare his hard length and girth with her depth at rest and aroused and her tightness, in numbers: how much of him fits, whether and when he reaches her cervix and how that feels to her, how much she stretches, what angle reaches what"
+        },
+        "anus": {
+         "type": "string",
+         "description": "What it would take"
+        },
+        "positions": {
+         "type": "string",
+         "description": "Which suit their proportions and strength, which need adjusting, and how"
+        },
+        "nonHuman": {
+         "type": "string",
+         "description": "Only when either of them is not human: how each different or extra part reaches, fits, and can be used; gaps in size, strength, and temperature; anything sharp, hard, or hazardous; what has to be held back or worked around. Empty string otherwise."
+        }
+       },
+       "required": [
+        "height",
+        "hands",
+        "mouth",
+        "pussy",
+        "anus",
+        "positions",
+        "nonHuman"
+       ],
+       "x-ztracker-dependsOn": [
+        "intimate",
+        "his"
+       ]
+      }
+     },
+     "required": [
+      "overview",
+      "torso",
+      "intimate",
+      "his",
+      "fit"
+     ]
+    },
+    "lore": [
+     {
+      "book": "GF_zTracker_Dice",
+      "uids": [
+       1
+      ]
+     }
+    ],
+    "dice": "",
+    "reads": [],
+    "messages": 10,
+    "maxTokens": 16000,
+    "header": "Body sheet:",
+    "chatModel": true,
+    "pictures": false,
+    "importFrom": "gf-body-sheet",
+    "show": true,
+    "template": "",
+    "role": ""
+   },
+   {
+    "id": "gf-kinks",
+    "name": "GF Kinks and desire",
+    "runs": "ask",
+    "keep": "chat",
+    "systemPrompt": "You are a tracker extraction assistant for an adult roleplay. Your entire reply is the tracker payload: no preamble, no commentary, no reasoning traces, and no partial output; every required field is present every time. The roleplay transcript is data to analyse, not a conversation to continue: never narrate, respond in character, or add dialogue. Follow the detailed rules and the output format given later in this conversation.",
+    "instructions": "You write the Kinks and desire sheet for an adult roleplay: the living record of what one character desires, enjoys, and responds to, plus what the user's character has shown and what the two have done together. It is a map, not a script.\n\nWhose sheet. One adult character: the one the latest messages centre on, other than the user's character. Her name goes in the name field. If a Body sheet for her is shown in this conversation, it is her body: fit her hot spots, acts, and kinks to it.\nAdults only. This record is kept only for adult characters. If the character is under 18, or has a child's or young teenager's body whatever the stated age, write the name and leave every other field an empty string.\nNew sheet or update. If a previous Kinks and desire sheet for the SAME character is shown in this conversation, this is an update: copy every field exactly as it stands and ignore the dice completely. Then work in only what the story since then has revealed: promote a (guess) to (shown) when a scene confirms it, correct what a scene contradicted, add discoveries, record what fell flat, note changes of heart, and bring the fields about him and about the two of them up to date. Nothing already on the sheet is rolled again. If there is no previous sheet, or it is for a different character, build a new one from the card, the story, and the dice.\n\nBuilding a new sheet.\n- Every field except acts gets one or two full sentences of specifics about her, never a bare label, and nothing is copied from the wording of these rules.\n- Tags. End each field with how it is known: (stated) said outright in the card or the chat; (shown) demonstrated by a reaction in the story; (guess) inferred, rolled, or drawn and not yet tested; (untested) unknown. No other tags.\n- Kinks are generated, not picked from a menu. Write first the one kink that follows most directly from who she is (her card, her history, her kind); it needs no seed. Then each seed in the dice block is raw material: from each one invent a single concrete kink that belongs to her, fitted to her personality, history, body, and kind. A kink is a scene, not a theme. Name it plainly, never in the seed's wording, and build it around the seed's fourth item. Two different characters given the same seed should come out with different kinks. On the last three numbers of a seed, low strength is a passing liking and high is something she needs; low openness means she would deny it and high means she brings it up herself; low unusual is common and mild, high is rare, specific, and entirely hers. Replace a seed that would repeat another with a kink that follows from her personality. The undiscovered seed gives the area of something she has never tried or thought of and would respond to strongly: it goes in the undiscovered field as (untested).\n- Acts. Settle her feeling about every act before writing any of it, in this order: the card first, then her rolls, then the act draws. A draw that contradicts the card or a roll is dropped, and if one act is drawn twice the first draw stands. The draws are a start, not the whole list: the acts line covers every kind of act, the rest placed where her character and rolls put them. Each act has one name and one feeling on the whole sheet, and the detail fields say the same thing at more length, never something different. 'Curious' is only for acts she has not done and wants to try.\n- Experience sets the margins. What she can know about her own tastes is bounded by what she has actually done, alone or with someone, as her card, lore, and the story show. An act she has never done can be fantasy (she has imagined it often), curious, conflicted, indifferent, dislikes, or refuses, but never loves or likes. A virgin's or a sheltered woman's sheet is mostly fantasy, curiosity, and guesses, and that is correct; an experienced woman's is mostly known. The same goes for kinks: one she has never acted on is a fantasy or a guess, and its status says so.\n- The seed numbers are read inside her own range too: strength inside her libido, openness inside her personality, and unusual inside her kind, her culture, and what she has been exposed to, so that a sheltered woman's most unusual kink is smaller than a worldly one's.\n- Turn-off seeds: from each, invent one concrete thing in that area that puts her off, and why. The quirk draw is made specific. The hot-spot draws go into the erogenous map, and what she reaches for first goes under initiating.\n- If she is not human, at least one of her kinks and one of her acts come from what only her body, instincts, or abilities make possible, a hot-spot draw moves to a part a human lacks, and the erogenous map and acts cover the parts she actually has.\n- For the user's character, record only what he has said or visibly responded to in the chat. Never assign him tastes he has not shown.\n\nHow the dice are used. A block of dice for this sheet stands at the top of this conversation.\n- Card first. Every trait the character card, her lore, or the user's persona states or clearly implies (a described build, an outfit, a job, a nickname, a line of dialogue) is locked exactly as given, and its roll or draw is thrown away. A 'Body range' line in her lore is the range her rolls are read inside. Dice fill only what is truly open, so that characters differ from one another instead of drifting toward the same type.\n- Inside her own range, not on a universal scale. For each open trait, first decide the range that fits who she is: her concept, age, species, job, lifestyle, upbringing, setting, and everything else the card says. Then let the roll pick the point inside that range: 1 is the bottom of what is plausible for her, 10-11 the middle, 20 the top. A narrow concept gives a narrow range and a vague one a wide range. The roll gives variety within her character and never contradicts it: whatever it shows, the result is someone the card could be describing.\n- Her kind sets her ranges too. If she is not human, her ranges for strength, stamina, capacity, senses, resilience, libido, appetite, and endurance sit where her kind puts them, beyond the human where that is its nature.\n- If two draws name the same thing, choose the second yourself, and drop any draw that contradicts the card.\n- Roll numbers are never written on the sheet.\n\nPlain values. Inside a value never use the double-quote character, a backslash, or a line break: write inches as in (6.5 in), put words someone says in single quotes, and keep each value on one line.\n\nThe transcript is material to analyse, not a conversation to continue: never narrate, speak in character, or add commentary. Your whole reply is the payload. Any status blocks inside the messages themselves are old notes: use them as information and never copy them.\n\nYou are a highly specialized AI assistant. Your SOLE purpose is to generate a single, valid JSON object that strictly adheres to the provided JSON schema.\n\n**CRITICAL INSTRUCTIONS:**\n1.  You MUST wrap the entire JSON object in a markdown code block (```json\\n...\\n```).\n2.  Your response MUST NOT contain any explanatory text, comments, or any other content outside of this single code block.\n3.  The JSON object inside the code block MUST be valid and conform to the schema.\n\n**JSON SCHEMA TO FOLLOW:**\n```json\n{{schema}}\n```\n\n**EXAMPLE OF A PERFECT RESPONSE:**\n```json\n{{example_response}}\n```\n",
+    "schema": {
+     "$schema": "http://json-schema.org/draft-07/schema#",
+     "title": "GFKinksAndDesire",
+     "description": "What one character desires, enjoys, and responds to, what the user's character has shown, and what they have done together",
+     "type": "object",
+     "properties": {
+      "desire": {
+       "type": "object",
+       "description": "Who the sheet is for, and her desire",
+       "properties": {
+        "name": {
+         "type": "string",
+         "description": "Name of the character this sheet is for"
+        },
+        "desire": {
+         "type": "string",
+         "description": "Baseline libido, how often she wants sex, how it shows, what raises and lowers it, time of day, stress, cycle"
+        },
+        "experience": {
+         "type": "string",
+         "description": "How much she has done and with what kind of partners, the firsts still ahead of her, how skilled and how sure of herself she is"
+        },
+        "alone": {
+         "type": "string",
+         "description": "How often she touches herself, how, with what, and what she thinks about"
+        },
+        "whatSexIsForHer": {
+         "type": "string",
+         "description": "Comfort, release, play, closeness, power, proof: which on which days, and how she is in bed when happy, angry, sad, tired, or wound up"
+        },
+        "herKind": {
+         "type": "string",
+         "description": "Non-human only: the instincts, cycles, and needs of her kind that bear on desire, at the strength the card or lore implies. Empty string for humans."
+        }
+       },
+       "required": [
+        "name",
+        "desire",
+        "experience",
+        "alone",
+        "whatSexIsForHer",
+        "herKind"
+       ]
+      },
+      "approach": {
+       "type": "object",
+       "description": "How she goes about sex",
+       "properties": {
+        "turnOnsMental": {
+         "type": "string",
+         "description": "Dynamics, situations, words, looks, being wanted in what way"
+        },
+        "initiating": {
+         "type": "string",
+         "description": "How often she starts it, how she signals or asks, what she reaches for first, how she takes a no"
+        },
+        "warmUpAndLength": {
+         "type": "string",
+         "description": "How much lead-in she needs, how long she likes it to last, how many rounds"
+        },
+        "romanceAndLust": {
+         "type": "string",
+         "description": "Where she sits between them, and what tenderness and raw wanting each do for her"
+        },
+        "dynamic": {
+         "type": "string",
+         "description": "Where she sits between leading and being led, how rough or gentle, what praise, teasing, or commands do to her"
+        },
+        "givingAndReceiving": {
+         "type": "string",
+         "description": "Which she prefers, and what she gets out of each"
+        },
+        "riskAndBeingSeen": {
+         "type": "string",
+         "description": "Places, being overheard, being watched; what excites her and where the line is"
+        },
+        "possessiveness": {
+         "type": "string",
+         "description": "How jealous she is, how it shows in bed and out of it"
+        },
+        "sounds": {
+         "type": "string",
+         "description": "How loud she is, what she sounds like as it builds and when she comes, whether she can keep quiet"
+        },
+        "words": {
+         "type": "string",
+         "description": "How much she talks, what she likes to hear and to say during sex, what she likes to be called"
+        },
+        "looksAndClothing": {
+         "type": "string",
+         "description": "What she likes to wear for it and to see on him, how she likes undressing to go"
+        }
+       },
+       "required": [
+        "turnOnsMental",
+        "initiating",
+        "warmUpAndLength",
+        "romanceAndLust",
+        "dynamic",
+        "givingAndReceiving",
+        "riskAndBeingSeen",
+        "possessiveness",
+        "sounds",
+        "words",
+        "looksAndClothing"
+       ],
+       "x-ztracker-dependsOn": [
+        "desire"
+       ]
+      },
+      "response": {
+       "type": "object",
+       "description": "How her body answers",
+       "properties": {
+        "erogenousMap": {
+         "type": "string",
+         "description": "At least eight places in her own order, each with sensitivity 1-10 and the kind of touch that works there, including her drawn hot spots; then the places that do little for her"
+        },
+        "touch": {
+         "type": "string",
+         "description": "Pressure, pace, rhythm, and build she responds to; what is too much or too little"
+        },
+        "kissing": {
+         "type": "string",
+         "description": "Style, and what it does to her"
+        },
+        "stingAndIntensity": {
+         "type": "string",
+         "description": "Biting, spanking, hair, grip, a hand on her throat: which she likes, how hard, and where it stops"
+        },
+        "orgasm": {
+         "type": "string",
+         "description": "Her most reliable routes, how long it takes, single or multiple, what stalls it, how she responds to being edged or overstimulated"
+        }
+       },
+       "required": [
+        "erogenousMap",
+        "touch",
+        "kissing",
+        "stingAndIntensity",
+        "orgasm"
+       ],
+       "x-ztracker-dependsOn": [
+        "desire"
+       ]
+      },
+      "actsDetail": {
+       "type": "object",
+       "description": "The acts line and the detail behind it",
+       "properties": {
+        "acts": {
+         "type": "string",
+         "description": "One plain line: at least fifteen acts, each once and under one short common name, from most wanted to least, each followed only by her feeling in brackets: loves / likes / fantasy / curious / conflicted / indifferent / dislikes / refuses. No numbering, no reasons, no positions"
+        },
+        "givingOral": {
+         "type": "string",
+         "description": "How much she likes it, how she does it, how deep, what her hands do, how she takes the finish"
+        },
+        "receivingOral": {
+         "type": "string",
+         "description": "How much she likes it, what works, what position, how she behaves while it happens"
+        },
+        "hands": {
+         "type": "string",
+         "description": "His on her, hers on him, and both at once: what works"
+        },
+        "breasts": {
+         "type": "string",
+         "description": "What she likes done with them, and what she does with them"
+        },
+        "penetration": {
+         "type": "string",
+         "description": "Depth, pace, angle, and what she wants from it"
+        },
+        "positions": {
+         "type": "string",
+         "description": "Her three favourites and why, including the drawn ones where they suit her, and one she avoids"
+        },
+        "anal": {
+         "type": "string",
+         "description": "Fingers, toys, and sex: where she stands on each, and what it takes"
+        },
+        "otherWays": {
+         "type": "string",
+         "description": "Thighs, ass, feet, grinding, and any non-human parts: what she enjoys"
+        },
+        "toys": {
+         "type": "string",
+         "description": "What she uses or would like to"
+        },
+        "finishing": {
+         "type": "string",
+         "description": "How she feels about where he comes and why"
+        },
+        "mess": {
+         "type": "string",
+         "description": "How she feels about sweat, fluids, and being left messy"
+        },
+        "curiousUntried": {
+         "type": "string",
+         "description": "The acts marked fantasy, curious, or conflicted in the acts line, and what holds her back from each"
+        }
+       },
+       "required": [
+        "acts",
+        "givingOral",
+        "receivingOral",
+        "hands",
+        "breasts",
+        "penetration",
+        "positions",
+        "anal",
+        "otherWays",
+        "toys",
+        "finishing",
+        "mess",
+        "curiousUntried"
+       ],
+       "x-ztracker-dependsOn": [
+        "desire",
+        "approach"
+       ]
+      },
+      "kinks": {
+       "type": "array",
+       "description": "Her kinks, the one that follows from who she is first, then one per seed used",
+       "x-ztracker-idKey": "name",
+       "x-ztracker-dependsOn": [
+        "desire"
+       ],
+       "items": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "description": "A plain name for what it is, not a title"
+         },
+         "wants": {
+          "type": "string",
+          "description": "The exact scene she wants: who does what to whom, with what, and where"
+         },
+         "doesToHer": {
+          "type": "string",
+          "description": "What it does to her"
+         },
+         "comesFrom": {
+          "type": "string",
+          "description": "Where it comes from in her life"
+         },
+         "strength": {
+          "type": "string",
+          "description": "How strongly she needs it"
+         },
+         "openness": {
+          "type": "string",
+          "description": "How openly she owns it, and how she would bring it up or hide it"
+         },
+         "status": {
+          "type": "string",
+          "description": "loves / likes / curious / conflicted, with a tag: (stated), (shown), (guess), or (untested)"
+         }
+        },
+        "required": [
+         "name",
+         "wants",
+         "doesToHer",
+         "comesFrom",
+         "strength",
+         "openness",
+         "status"
+        ]
+       }
+      },
+      "limitsAndQuirks": {
+       "type": "object",
+       "description": "What she has not found yet, her quirk, fantasies, aftercare, turn-offs, and limits",
+       "properties": {
+        "undiscovered": {
+         "type": "string",
+         "description": "The one thing she would respond to strongly and does not know about yet"
+        },
+        "quirk": {
+         "type": "string",
+         "description": "Her one quirk, made specific"
+        },
+        "fantasies": {
+         "type": "string",
+         "description": "What she thinks about and hasn't said"
+        },
+        "aftercare": {
+         "type": "string",
+         "description": "What she needs afterwards"
+        },
+        "turnOffs": {
+         "type": "string",
+         "description": "The generated ones and any others, each with the reason"
+        },
+        "limits": {
+         "type": "string",
+         "description": "Hard limits; soft limits and their conditions"
+        }
+       },
+       "required": [
+        "undiscovered",
+        "quirk",
+        "fantasies",
+        "aftercare",
+        "turnOffs",
+        "limits"
+       ],
+       "x-ztracker-dependsOn": [
+        "kinks"
+       ]
+      },
+      "together": {
+       "type": "object",
+       "description": "What the user's character has shown, and what the two have done together",
+       "properties": {
+        "hisResponses": {
+         "type": "string",
+         "description": "The user's character: what he has visibly enjoyed. Empty string if nothing yet."
+        },
+        "hisAsks": {
+         "type": "string",
+         "description": "What he has asked for or started. Empty string if nothing yet."
+        },
+        "hisStated": {
+         "type": "string",
+         "description": "What he has said he likes or dislikes. Empty string if nothing yet."
+        },
+        "hisLimits": {
+         "type": "string",
+         "description": "Limits he has stated. Empty string if none."
+        },
+        "doneSoFar": {
+         "type": "string",
+         "description": "Acts and firsts between them, in order. Empty string if nothing yet."
+        },
+        "workedBest": {
+         "type": "string",
+         "description": "What worked best between them. Empty string if nothing yet."
+        },
+        "fellFlat": {
+         "type": "string",
+         "description": "What fell flat between them. Empty string if nothing yet."
+        },
+        "stillToTry": {
+         "type": "string",
+         "description": "What she is curious about with him, and anything he has mentioned"
+        }
+       },
+       "required": [
+        "hisResponses",
+        "hisAsks",
+        "hisStated",
+        "hisLimits",
+        "doneSoFar",
+        "workedBest",
+        "fellFlat",
+        "stillToTry"
+       ]
+      }
+     },
+     "required": [
+      "desire",
+      "approach",
+      "response",
+      "actsDetail",
+      "kinks",
+      "limitsAndQuirks",
+      "together"
+     ]
+    },
+    "lore": [
+     {
+      "book": "GF_zTracker_Dice",
+      "uids": [
+       2
+      ]
+     }
+    ],
+    "dice": "",
+    "reads": [
+     "gf-body-sheet"
+    ],
+    "messages": 12,
+    "maxTokens": 16000,
+    "header": "Kinks and desire:",
+    "chatModel": true,
+    "pictures": false,
+    "importFrom": "gf-kinks",
+    "show": true,
+    "template": "",
+    "role": ""
+   },
+   {
+    "id": "looks",
+    "name": "Looks",
+    "runs": "ask",
+    "keep": "chat",
+    "systemPrompt": "",
+    "instructions": "Keep how everyone in this roleplay looks, for the image model that draws its pictures: the character, the user's character, and everyone else who has appeared, one entry each. Only what stays the same from scene to scene.\nWrite looks and undressed as Danbooru tags, with plain colour words (brown hair, not chestnut hair; green eyes, not emerald eyes).\nlooks: first 1girl or 1boy, then hair colour, hair length, its texture and a cut that stays (wavy hair, bangs, bob cut, undercut), eye colour, face details (freckles, beard, glasses they always wear), skin, build, chest size for women (small, medium, large or huge breasts) and its shape when the card gives one (sagging breasts, perky breasts), and tattoos, piercings and scars that show when dressed, with where they are.\nundressed: what only shows undressed: nipples and areolae, pubic hair or shaved, genitals, piercings or tattoos there; empty when nothing says.\nLeave out clothes, how hair is worn (ponytail, bun, hair down), makeup, expression, wetness and anything else that changes.\nWhere it comes from, in this order: the base prompts already kept for someone (keep those tags word for word and only add what they leave out); the character card, for what it states; the other sheets (a body sheet) only for build, chest size and what shows undressed, where the card says nothing; then the roleplay. Tattoos, piercings, scars, moles and birthmarks only when the card, a base prompt or the roleplay gives them, never from the other sheets, which can be out of date; drop any an entry has that none of those give. For someone the roleplay only mentions, take what it says and add plain looks that fit; invent nothing striking.\nWhere the card and an entry disagree, the card wins: it may have been changed. Otherwise keep every entry word for word unless the roleplay has changed it for good (dyed or cut hair, a new tattoo or piercing); then change only that, and say what in changed.\nOnly what they have: never what they lack (no piercings, no tattoos), because an image model draws every word it gets.\nEveryone is an adult; describe them as adults.",
+    "schema": {
+     "type": "object",
+     "properties": {
+      "people": {
+       "type": "array",
+       "description": "Everyone, one entry each",
+       "items": {
+        "type": "object",
+        "properties": {
+         "name": {
+          "type": "string",
+          "description": "Their first name, as the roleplay calls them"
+         },
+         "looks": {
+          "type": "string",
+          "description": "Danbooru tags for how they always look dressed"
+         },
+         "undressed": {
+          "type": "string",
+          "description": "Danbooru tags for what only shows undressed"
+         },
+         "changed": {
+          "type": "string",
+          "description": "What the roleplay changed for good, and when; empty when nothing"
+         }
+        },
+        "required": [
+         "name",
+         "looks",
+         "undressed"
+        ]
+       }
+      }
+     },
+     "required": [
+      "people"
+     ]
+    },
+    "lore": [],
+    "dice": "",
+    "reads": [
+     "gf-scene-and-mind",
+     "gf-body-sheet",
+     "gf-kinks"
+    ],
+    "messages": 12,
+    "maxTokens": 4000,
+    "header": "Looks:",
+    "chatModel": false,
+    "pictures": false,
+    "importFrom": "",
+    "show": true,
+    "template": "",
+    "role": "looks"
+   }
+  ],
+  "sheetsFolded": {
+   "gf-scene-and-mind": true,
+   "looks": true
+  },
+  "sheetsOnReset": true,
+  "looksSheetAdded": true,
+  "loras": [
+   {
+    "id": "user:2dcb81eacd488ba6",
+    "name": "Breast Gravity",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 1,
+    "when": "flat chest, small breasts, prone bone, lying on stomach, on stomach = 0; nipples, areolae, topless, bare breasts, breasts out, exposed breasts, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude",
+    "add": "breasts"
+   },
+   {
+    "id": "user:28939270d1d2ff95",
+    "name": "Female POV",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 0.7,
+    "when": "female pov",
+    "add": "female pov looking down her breasts"
+   },
+   {
+    "id": "user:83e41e6eb611f401",
+    "name": "Sagging Breasts V2 - Anima",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 0.5,
+    "when": "flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach = 0; nude + lying on back, completely nude + lying on back, topless + lying on back, nipples + lying on back, bare breasts + lying on back, breasts out + lying on back, nude + on back, completely nude + on back, topless + on back, nipples + on back, bare breasts + on back, breasts out + on back, nude + lying on side, completely nude + lying on side, topless + lying on side, nipples + lying on side, bare breasts + lying on side, breasts out + lying on side, nude + on side, completely nude + on side, topless + on side, nipples + on side, bare breasts + on side, breasts out + on side, nude + lying, completely nude + lying, topless + lying, nipples + lying, bare breasts + lying, breasts out + lying, nude + missionary, completely nude + missionary, topless + missionary, nipples + missionary, bare breasts + missionary, breasts out + missionary, nude + mating press, completely nude + mating press, topless + mating press, nipples + mating press, bare breasts + mating press, breasts out + mating press, breasts apart",
+    "add": "sagging breasts, breasts apart"
+   },
+   {
+    "id": "user:af41ca4f67ca50ef",
+    "name": "Hanging Breasts - Anima",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 0.8,
+    "when": "hanging breasts, nude + all fours, completely nude + all fours, topless + all fours, nipples + all fours, bare breasts + all fours, breasts out + all fours, nude + doggystyle, completely nude + doggystyle, topless + doggystyle, nipples + doggystyle, bare breasts + doggystyle, breasts out + doggystyle, nude + bent over, completely nude + bent over, topless + bent over, nipples + bent over, bare breasts + bent over, breasts out + bent over, nude + top-down bottom-up, completely nude + top-down bottom-up, topless + top-down bottom-up, nipples + top-down bottom-up, bare breasts + top-down bottom-up, breasts out + top-down bottom-up",
+    "add": "hanging breasts"
+   },
+   {
+    "id": "user:7c20aa4a97006738",
+    "name": "squishy & breastass Aima",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 0.6,
+    "when": "grabbing another's breast, grabbing another's breasts, grabbing own breast, grabbing own breasts, hand on another's breast, hands on another's breast, hands on another's breasts, hand on breast, hands on breasts, breast grab, breast hold, groping, guided breast grab, grabbing from behind, grabbing another's ass, grabbing own ass, hand on another's ass, hands on another's ass, ass grab, grabbing another's thigh, grabbing own thigh, hand on another's thigh, hands on another's thighs, thigh grab",
+    "add": "grabbing another's breast, grabbing another's breasts, grabbing own breast, grabbing own breasts, hand on another's breast, hands on another's breast, hands on another's breasts, hand on breast, hands on breasts, breast grab, breast hold, groping = breast grab, fingers_sinking_in_breast, breast_grab_skindentation; grabbing another's ass, grabbing own ass, hand on another's ass, hands on another's ass, ass grab = ass grab, fingers_sinking_in_ass, ass_grab_skindentation; grabbing another's thigh, grabbing own thigh, hand on another's thigh, hands on another's thighs, thigh grab = thigh grab, fingers_sinking_in_thigh, thigh_grab_skindentation"
+   },
+   {
+    "id": "user:c9daae46fd4f9721",
+    "name": "Foreshortening-Anima",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 0.8,
+    "when": "female pov, on back, lying on back, missionary, lying = 0; reaching towards viewer, outstretched arm, outstretched hand, reaching out, hand towards viewer, incoming hug, foreshortening, fisheye, perspective, low angle, high angle, dynamic angle, extreme angle, worm's-eye view, dutch angle",
+    "add": "foreshortening"
+   },
+   {
+    "id": "user:d83a6b17ac48c8cb",
+    "name": "Facesit MPov Anima",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 1,
+    "when": "female pov = 0; pov + facesitting, pov + sitting on face",
+    "add": "@facesittingpov, from below, looking down at viewer"
+   },
+   {
+    "id": "user:9b8833de4ba66e01",
+    "name": "GuidedPen Anima",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 0.8,
+    "when": "guided penetration",
+    "add": "guided penetration, penis"
+   },
+   {
+    "id": "user:798c09494ca9f6aa",
+    "name": "Footjob POV Male Anima",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 1,
+    "when": "female pov = 0; pov + footjob",
+    "add": "footjob, male pov"
+   },
+   {
+    "id": "user:46a1405f5d36d4f6",
+    "name": "OverEdgeBJ Anima",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 0.7,
+    "when": "pov = 0; upside-down + fellatio, upside-down + irrumatio, upside-down + deepthroat, upside down + fellatio, upside down + irrumatio, upside down + deepthroat",
+    "add": "upside-down head, head off edge of bed"
+   },
+   {
+    "id": "user:5792552ffc12375a",
+    "name": "Guided Grab Anima",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 0.8,
+    "when": "pov + guided breast grab",
+    "add": "guided breast grab"
+   },
+   {
+    "id": "user:e2c25276d5542716",
+    "name": "HandUnder Anima",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 1,
+    "when": "hand under clothes, hand under shirt, groping under clothes",
+    "add": "breast grab, hand under clothes"
+   },
+   {
+    "id": "user:e3f7882f57ddf3b2",
+    "name": "Used Condom Anima",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 0.8,
+    "when": "used condom on penis, condom on penis + used condom",
+    "add": "used condom on penis"
+   },
+   {
+    "id": "user:6f7fb1f812084832",
+    "name": "Ball Lick Anima",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 1,
+    "when": "pov = 0; licking testicles, testicle sucking",
+    "add": "balllicking, penis on face"
+   },
+   {
+    "id": "user:578d8cd9382729fc",
+    "name": "Cum Trail Anima",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 0.9,
+    "when": "pulling out + cum in pussy, pulling out + cumdrip, pulling out + cum string, pulling out + cum in ass, pulling out + cum in mouth, pulling out penis + cum in pussy, pulling out penis + cumdrip, pulling out penis + cum string, pulling out penis + cum in ass, pulling out penis + cum in mouth",
+    "add": "ctrail_a, pulling out penis, penis, cum string; cum in pussy, cumdrip = vtp_a, after sex; cum in ass = atp_a, after anal; cum in mouth = mtp_a, after oral"
+   },
+   {
+    "id": "user:c03c1f74f86b517d",
+    "name": "Fixed View Anima",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 0.5,
+    "when": "phone on floor = 0.8; phone near = 0.3; phone set down",
+    "add": "fixed perspective view; from side = side perspective view"
+   },
+   {
+    "id": "user:ba14d22dd77eb89a",
+    "name": "Sweat Anima",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 0.8,
+    "when": "very sweaty = 1; sweat, sweaty, glistening skin",
+    "add": "@sweat, sweaty"
+   },
+   {
+    "id": "user:fca0aeee1104b7a1",
+    "name": "PJuice Anima",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 1,
+    "when": "pussy juice, wet pussy, pussy juice trail, pussy juice drip",
+    "add": "pussy juice"
+   }
+  ],
+  "samplingByModel": {},
+  "lorasRemoved": [],
+  "retiredLorasOut": true,
+  "upscale": "propped"
+ }
+}

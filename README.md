@@ -288,6 +288,10 @@ The picture is shown under the message, with the notes when you hover it. The me
 
 In SillyTavern, open **Extensions → Install extension** and paste this repository's URL. Then, under **Extensions → Phone Photos**, either choose **Kyrune** and paste your key, or turn on **Image Generation** with a working source. Connection Manager is optional, and so is zTracker: sheets do its job.
 
+## Your settings on another device
+
+`my-settings.json` carries this install's settings (model, sampling, sizes, the LoRA list, base prompts, sheets, every switch), without the Kyrune key. A new install of the extension (a phone) applies it once, before its panel is drawn, so it's set up as on the PC; paste your Kyrune key in the panel there. To ship new settings after changing them on the PC, run `node tools/export-settings.mjs` in the extension folder, commit and push; each install applies a new version once.
+
 ## Settings
 
 Under **Extensions → Phone Photos**:
