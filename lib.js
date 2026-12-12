@@ -4264,6 +4264,11 @@ export function chooseLoras(prompt, loras, { architecture = '', max = KYRUNE_MAX
         const strength = loraUse(lora, tags);
         return strength === null ? [] : [{ ...lora, strength }];
     });
+    // Her body's LoRAs need a woman in it: Owen alone in bed got Sagging Breasts, and breasts with it
+    const woman = tags.some(tag => /^(?:\d\+?girls?|female pov|multiple girls|yuri)$/.test(tag));
+    if (!woman) {
+        chosen = chosen.filter(lora => !HERS_ONLY.has(findLoraPreset(lora?.name, lora?.architecture)?.label ?? ''));
+    }
     // A LoRA for the scene leads: with one in it, the built-in ones for body details run at half strength. Stacked at full
     // strength they drew Elena's medium breasts large and round in every scene; at half her shape stayed nearer her own,
     // and the scene held either way (four scenes, two seeds, 2026-12-11)
@@ -4502,6 +4507,9 @@ export const LORA_PRESETS = [
 ];
 
 /** What each built-in LoRA does: sets the scene (an act, a moment), or shapes a body detail */
+/** Built-in LoRAs for a woman's body, left out of a picture with no woman in it */
+const HERS_ONLY = new Set(['Breast Gravity', 'Sagging Breasts', 'Hanging Breasts', 'Pussy Juice', 'Female POV', 'Breast size slider', 'Nipple', 'Pubic hair slider']);
+
 const LORA_ROLES = {
     'Cum Trail': 'scene', 'Used Condom': 'scene', 'Footjob POV': 'scene', 'Hand Under': 'scene', 'Facesit POV': 'scene', 'Guided Grab': 'scene',
     'Over the Edge': 'scene', 'Ball Lick': 'scene', 'Guided Pen': 'scene',
