@@ -3092,7 +3092,12 @@ export function fixOverEdgeView(prompt) {
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const his = tags.some(tag => /^(?:male )?pov$/i.test(tag)) && !tags.some(tag => /^female pov$/i.test(tag));
-    if (!his || !tags.some(tag => OVER_EDGE.test(tag)) || !tags.some(tag => /^(?:fellatio|irrumatio|deepthroat)$/i.test(tag))) {
+    const overEdge = tags.some(tag => OVER_EDGE.test(tag)) && tags.some(tag => /^(?:fellatio|irrumatio|deepthroat)$/i.test(tag));
+    // ...and standing sex, her held up against the wall: from his eyes she came out seated on him every time (Mina's,
+    // Yui's and Kiki's tests, the Suspended Congress POV LoRA too); from the side it read right
+    const standing = tags.some(tag => /^(?:standing sex|suspended congress)$/i.test(tag))
+        || (tags.some(tag => /^against wall$/i.test(tag)) && tags.some(tag => /^(?:leg lock|legs around waist|legs wrapped around)$/i.test(tag)));
+    if (!his || !(overEdge || standing)) {
         return { prompt: text, side: false };
     }
     const kept = tags.filter(tag => !VIEW_FROM_ABOVE.test(tag));
