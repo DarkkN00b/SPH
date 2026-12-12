@@ -2899,6 +2899,7 @@ const ONE_ROPE = 'a single thick rope of cum shooting from his tip as one solid 
 // and drips: the user's reference; flat opaque tubes before)
 const cumVolume = (/** @type {string} */ where) => `Three or four thick ropes of cum lie in long separate lines across ${where} where each one landed, each rope as thick as a finger: solid creamy white down the middle, shading off to a glossy see-through film at its edges and where it has thinned out, with soft gradients between, heavy drips running down off the ropes with drops hanging at their ends; spread out in lines, not one pile in one spot, not a spray. His cock itself stays clean and skin-coloured.`;
 
+const MOUTH_CUM = 'Her mouth is full of thick, gooey white cum pooling on her tongue and spilling over her lips, long sticky strands hanging from her tongue and chin, sticky strings stretching between the tip of his cock and her lips; creamy white, see-through where it thins.';
 const FACE_CUM = 'The cum on her face is solid creamy white where it is thick, shading off to a glossy see-through film at the edges and where it has thinned out, with soft gradients between, drips running down her cheeks and chin with drops hanging off.';
 
 /** His cum on her body or face, or in her mouth: his finish */
@@ -3060,6 +3061,12 @@ export function addCumshot(prompt) {
     // stayed pink, six of six)
     if (facial) {
         sentence.push(FACE_CUM);
+    }
+    // Into her mouth: it fills her mouth and spills over, strands hanging from her tongue and chin and strings from his
+    // tip to her lips (the user's examples; only a dab on her tongue before, five of five like this)
+    if (kept.some(tag => /^(?:cum in mouth|cum on tongue)$/i.test(tag))) {
+        kept.push(...['cum string', 'drooling'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+        sentence.push(MOUTH_CUM);
     }
     // (on her body only: with her face or mouth in it, the words coated his cock in cum instead, two of two)
     if (!kept.some(tag => /^(?:facial|cum on face|cum in mouth|cum on tongue)$/i.test(tag))) {
