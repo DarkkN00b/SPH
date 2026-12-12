@@ -2618,8 +2618,12 @@ const SEAT_TAG = /\b(?:couch|sofa|armchair|chair|stool|bench)(?:es|s)?\b/i;
 const BED_TAG = /\b(?:bed|beds|bed sheets?|bedsheets?|bedspreads?|bedding|duvets?|comforters?|quilts?|blankets?|pillows?|headboard|mattress)\b/i;
 const ON_HIM = /^(?:girl on top|(?:reverse )?cowgirl position|straddling|upright straddle|sitting on (?:lap|person)|lap sitting)$/i;
 const BEFORE_HIM = /^(?:kneeling|on knees|squatting|between legs)$/i;
+/** Her hand on his cock, in the writer's words */
+const HER_HAND_ON_IT = /^(?:one |her )?hands? (?:on|around|wrapped around) (?:another's |his )?(?:cock|penis|shaft)$/i;
+/** His cock against her face, in the writer's words */
+const ON_HER_FACE = /^(?:holding )?(?:penis|cock) (?:against|on|pressed (?:to|against)) (?:her |own )?(?:cheek|face|lips)$|^holding (?:penis|cock) (?:against|to) (?:her |own )?(?:cheek|face|lips)$/i;
 /** Her mouth or hands on his cock */
-const ORAL_BEFORE_HIM = /^(?:fellatio|deepthroat|irrumatio|licking penis|penis on face|penis on cheek|holding penis|handjob|paizuri|cum in mouth|facial)$/i;
+const ORAL_BEFORE_HIM = /^(?:fellatio|deepthroat|irrumatio|oral|licking penis|penis on face|penis on cheek|holding penis|handjob|paizuri|cum in mouth|facial)$|^(?:one |her )?hands? (?:on|around|wrapped around) (?:another's |his )?(?:cock|penis|shaft)$|^(?:holding )?(?:penis|cock) (?:against|on|pressed (?:to|against)) (?:her |own )?(?:cheek|face|lips)$|^holding (?:penis|cock) (?:against|to) (?:her |own )?(?:cheek|face|lips)$/i;
 /** Her kneeling on what he sits on */
 const KNEELS_UP_THERE = /\bkneel\w*\s+(?:\w+\s+){0,3}?on\s+(?:the |our |his |her |my )?(?:couch|sofa|bed|chair|mattress)\b/i;
 
@@ -2712,8 +2716,22 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
             negative.push('bed', 'pillow');
         }
     }
-    // Her mouth or hands on him as she kneels in front of him: with her whole body in it his cock rose from between
-    // her thighs as if it were hers (three seeds of four); her upper body only, it came from him (four of four)
+    // Her mouth or hands on him as she kneels in front of him, in the writer's own words too ("holding penis against
+    // cheek", "one hand on another's cock"): as plain tags. "Cheek press" drew a hand at her jaw, her hand on his
+    // thigh brought in the thigh-grab LoRA (a hand squeezing her throat), and his own pose (sitting, hands at sides) is
+    // out of his view
+    if (has(BEFORE_HIM) && has(ORAL_BEFORE_HIM)) {
+        tags = [...new Set(tags.flatMap((tag) => {
+            if (HER_HAND_ON_IT.test(tag)) return ['holding penis'];
+            if (ON_HER_FACE.test(tag)) return ['holding penis', 'penis on face'];
+            if (/^cheek press$/i.test(tag)) return [];
+            if (/^(?:hand|hands) on another's thighs?$|^grabbing another's thigh$/i.test(tag)) return ['hand on another\'s knee'];
+            if (/^(?:sitting|hands at sides|arms at sides|hands on hips)$/i.test(tag)) return [];
+            return [tag];
+        }))];
+    }
+    // Then her whole body in it made his cock rise from between her thighs as if it were hers (three seeds of four);
+    // her upper body only, it came from him (four of four)
     if (has(BEFORE_HIM) && has(ORAL_BEFORE_HIM) && !has(/^(?:full body|cowboy shot|wide shot|feet)$/i)) {
         tags = tags.filter(tag => !/^(?:pussy|shaved pussy|pubic hair|female pubic hair|cleft of venus)$/i.test(tag));
         if (!has(/^(?:upper body|portrait|close-up)$/i)) {
