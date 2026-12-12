@@ -3102,8 +3102,11 @@ export function addCumshot(prompt) {
 
 /** Seen from behind her: the camera at her back */
 const BACK_VIEW = /^(?:from behind|back|back view|facing away|from below behind)$/i;
-/** Her back to him in his own view */
-const BACK_TO_HIM = /^(?:doggystyle|sex from behind|all fours|on all fours|prone bone|bent over|top-down bottom-up|lying on stomach|on stomach)$/i;
+/** Her back to him in his own view (riding him facing away too: with her nipples in, the model swung a breast out
+ * sideways past her back, Tsubame and Ayla, two seeds each; without them they stayed in front of her, four of four) */
+const BACK_TO_HIM = /^(?:doggystyle|sex from behind|all fours|on all fours|prone bone|bent over|top-down bottom-up|lying on stomach|on stomach|reverse cowgirl position|reverse cowgirl|reverse upright straddle)$/i;
+/** Upright on him facing away: her breasts don't hang under her there */
+const RIDING_AWAY = /^(?:reverse cowgirl position|reverse cowgirl|reverse upright straddle|girl on top|straddling)$/i;
 /** Turned so her front shows anyway */
 const FRONT_SHOWS = /^(?:from side|side view|profile|twisted torso|turning around|upper body twisted|from front|from below|mirror|reflection)$/i;
 /** Her nipples and bare-breast words */
@@ -3158,7 +3161,7 @@ export function breastsFromBehind(prompt, description = '') {
         }
         negative.push('hanging breasts');
     } else if (kept.some(tag => /^(?:all fours|on all fours|doggystyle|sex from behind|bent over|kneeling)$/i.test(tag))
-        && kept.some(tag => /^(?:medium|large|huge|gigantic) breasts$/i.test(tag))) {
+        && !kept.some(tag => RIDING_AWAY.test(tag)) && kept.some(tag => /^(?:medium|large|huge|gigantic) breasts$/i.test(tag))) {
         // Up on all fours from behind: they hang under her with their weight, not round at her sides (Tsubame's test:
         // the Hanging Breasts LoRA, without sideboob, gave them their weight)
         if (!kept.some(tag => /^hanging breasts$/i.test(tag))) {
