@@ -2819,8 +2819,23 @@ export function addCumshot(prompt) {
     }
     const kept = tags.filter(tag => !/^(?:after sex|condom on penis|condom|flaccid|soft penis|half-erect penis)$/i.test(tag));
     kept.push(...['penis', 'erection', 'ejaculation', 'cum'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    // A hand on it as he comes, or it shoots from a cock hanging in the air (the user's call): hers when she faces him,
+    // his own fist when she's turned away from him
+    const away = kept.some(tag => /^(?:from behind|doggystyle|sex from behind|all fours|on all fours|bent over|top-down bottom-up|lying on stomach|on stomach|prone bone)$/i.test(tag));
+    const busy = kept.some(tag => /^(?:handjob|holding penis|male masturbation|penis grab|fellatio|paizuri|titjob|deepthroat|irrumatio)$/i.test(tag));
+    // (through his own eyes, his own hand: her hand from her back didn't reach it, Tsubame's test)
+    const his = away || kept.some(tag => /^(?:pov|male pov)$/i.test(tag));
+    if (!busy) {
+        kept.push(...(his ? ['holding penis', 'male masturbation'] : ['handjob']));
+        if (his && kept.some(tag => /^(?:pov|male pov)$/i.test(tag)) && !kept.some(tag => /^pov hands$/i.test(tag))) {
+            kept.push('pov hands');
+        }
+    }
     // ...and hard in the sentence too ("his half-soft slick cock" bent it)
     const sentence = (start < 0 ? [] : all.slice(start)).map(piece => piece.replace(/\b(?:half-soft|half soft|half-hard|softening|soft|limp|spent)\s+(?=(?:[\w-]+\s+){0,2}(?:cock|dick|penis|shaft)\b)/gi, 'hard '));
+    if (!busy) {
+        sentence.push(his ? 'His fist strokes his cock as he comes on her.' : 'Her hand strokes his cock as he comes on her.');
+    }
     return [...kept, ...sentence].join(', ');
 }
 
