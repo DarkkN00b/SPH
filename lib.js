@@ -3165,7 +3165,8 @@ export function creampieLook(prompt) {
     if (!has(/^(?:cum in pussy|creampie|cumdrip|cum drip|after vaginal|cum overflow)$/i) || has(/^(?:pulling out|pulling out penis|condom on penis|used condom|used condom on penis)$/i)) {
         return String(prompt ?? '');
     }
-    const inside = has(/^penis$/i) && has(/^(?:sex|vaginal|missionary|cowgirl position|doggystyle|sex from behind|mating press|prone bone)$/i);
+    // (any sex act, from the one list of them: its own copy left out reverse cowgirl, standing sex, girl on top...)
+    const inside = has(/^penis$/i) && isSexAct(tags) && !has(/^anal$/i);
     const behind = has(/^(?:from behind|all fours|on all fours|doggystyle|bent over|top-down bottom-up|ass focus)$/i);
     const said = inside ? CREAMPIE_INSIDE : behind ? CREAMPIE_BEHIND : '';
     return said ? `${String(prompt ?? '')}, ${said}` : String(prompt ?? '');
