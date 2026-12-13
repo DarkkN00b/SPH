@@ -317,6 +317,16 @@ function isSentence(tag) {
 }
 
 /**
+ * Tags only, lower-cased: a capital is how a prompt's closing sentence is told from its tags, and "Brown hair" or
+ * "Black lace bra" (a typed look, the writer's outfit) took everything after it for the sentence. A long piece stays.
+ * @param {string} text
+ * @returns {string}
+ */
+export function lowerTags(text) {
+    return splitTags(text).map(tag => (tag.split(/\s+/).length > 6 || /\.\s*$/.test(tag) ? tag : tag.toLowerCase())).join(', ');
+}
+
+/**
  * Where a prompt's closing sentence starts, or -1: at its first long piece, or at the name it opens with. Split at its
  * commas, "Jade, a pink-haired woman, lies on her back…" starts with two short pieces, and the place's tags went in
  * between them and the rest.
@@ -727,7 +737,7 @@ export function fixTimeOfDay(tags, hour, description = '') {
 export function addPlace(prompt, place) {
     const tags = splitTags(prompt);
     const seen = new Set(tags.map(tag => tag.toLowerCase()));
-    const missing = splitTags(place).filter(tag => !seen.has(tag.toLowerCase()));
+    const missing = splitTags(lowerTags(place)).filter(tag => !seen.has(tag));
     const sentence = sentenceStart(tags);
     tags.splice(sentence < 0 ? tags.length : sentence, 0, ...missing);
     return tags.join(', ');
@@ -1349,9 +1359,9 @@ export function withoutLooseClothes(place) {
 }
 
 /** The notes say a piece is off her: pulled off, dropped, on the floor */
-const TAKEN_OFF = /\boff\b|\b(?:discarded|dropped|removed|gone|shed|tossed|abandoned|missing)\b|\b(?:on|across|over|beside|under) the (?:\w+ )?(?:floor|carpet|rug|chair|sofa|couch|bed|lamp|counter|armrest|tiles)\b/i;
+const TAKEN_OFF = /\boff\b(?![-‑])|\b(?:discarded|dropped|removed|gone|shed|tossed|abandoned|missing)\b|\b(?:on|across|over|beside|under) the (?:\w+ )?(?:floor|carpet|rug|chair|sofa|couch|bed|lamp|counter|armrest|tiles)\b/i;
 /** ...unless it only hangs that way, or is still on */
-const STILL_WORN = /\boff (?:one |her |his |the |a |both )*(?:shoulders?|hips?|arm)\b|\b(?:half|partly|partially|nearly|almost|hanging|not|coming|sliding|slipping) (?:\w+ )?off\b|\bstill (?:on|worn|wearing)\b|\b(?:put|pulled|back) (?:\w+ )?on\b/i;
+const STILL_WORN = /\boff (?:one |her |his |the |a |both )*(?:shoulders?|hips?|arm)\b|\b(?:half|partly|partially|nearly|almost|hanging|not|coming|sliding|slipping) (?:\w+ )?off\b|\bstill (?:on|worn|wearing)\b|\b(?:put|pulled|back) (?:\w+ )?on\b|\b(?:a)?round (?:her|him)\b|\b(?:bunched|hiked up|riding up|rucked up)\b/i;
 /** The notes say someone wears nothing */
 const WEARS_NOTHING = /^\W*(?:(?:completely|fully|entirely|totally|stark|now)\s+)*(?:nude|naked|nothing(?: (?:at all|on|left))?|none|bare)\W*$/i;
 
@@ -1898,8 +1908,10 @@ export function seatedRide(prompt) {
     if (!seat || has(/^(?:pov|female pov)$/i) || !has(/^(?:cowgirl position|straddling)$/i) || has(/^(?:reverse cowgirl position|reverse cowgirl|on back|lying|lying on back)$/i)) {
         return { prompt: String(prompt ?? ''), negative: [] };
     }
+    const riding = has(/^cowgirl position$/i);
     const kept = tags.filter(tag => !/^cowgirl position$/i.test(tag));
-    kept.push(...['sitting on lap', 'upright straddle'].filter(tag => !kept.includes(tag)));
+    // (still sex without "cowgirl position": with no other act tag the condom went, Elena on the bench)
+    kept.push(...['sitting on lap', 'upright straddle', ...(riding && !has(SEX_SHOWN) ? ['sex'] : [])].filter(tag => !kept.includes(tag)));
     const said = `He sits upright on the ${seat.replace(/^park /i, '')} with his back against it, and she straddles his lap facing him.`;
     return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start)), said].join(', '), negative: [`lying on ${seat.replace(/^park /i, '')}`, 'lying'] };
 }
@@ -1974,6 +1986,8 @@ export function shirtHem(prompt) {
 /** A top she has on, and what bares her breasts anyway */
 const TOP_WORN = /^(?:[\w-]+ )*(?:shirt|t-shirt|tee|tshirt|oversized shirt|hoodie|sweater|blouse|tank top|crop top|camisole|dress|sundress|nightgown|nightie|pajamas|pyjamas|cardigan|jersey|turtleneck|uniform|school uniform|serafuku|sweatshirt)$/i;
 const TOP_OPENED = /^(?:breasts out|topless|shirt lift|clothes lift|shirt pull|clothes pull|open shirt|open clothes|unbuttoned|partially unbuttoned|undressing|off shoulder|bra pull|bra lift|naked shirt|shirt pulled up|dress pulled down|dress pulled up over breasts|breasts outside|one breast out|nipple slip|lifted by self|no shirt|shirt removed|topless female|downblouse|see-through|wet shirt|paizuri|titjob|titfuck|breast sucking|nipple sucking|licking nipple|nipple licking|nipple tweak|nipple pinch|cum on breasts|breast grab under clothes|grabbing own breast under clothes)$/i;
+/** A top opened, said in the garment's own tag */
+const OPENED_WORDS = /\b(?:open|opened|unbuttoned|unzipped|undone|pulled (?:up|down|open|aside)|lifted|rucked up|hiked up|off[- ]shoulder|falling open|slipping off)\b/i;
 const BARE_BREAST_TAG = /^(?:bare breasts|nipples|(?:[\w-]+ )+nipples|areolae|(?:[\w-]+ )+areolae|exposed breasts)$/i;
 const BREASTS_BARED_SAID = /\b(?:breasts?|tits?|boobs?|nipples?|chest)\b[^.]{0,40}\b(?:bare|out|exposed|spill(?:ing|s)?|free|naked|uncovered)\b|\b(?:shirt|tee|t-shirt|top|dress|hoodie|sweater|blouse|nightie|nightgown)\b[^.]{0,30}\b(?:pulled|rucked|hiked|lifted|shoved|bunched|up over|off|open|unbuttoned|down)\b|\b(?:topless|naked|nude|bare-chested)\b/i;
 
@@ -1986,13 +2000,17 @@ const BREASTS_BARED_SAID = /\b(?:breasts?|tits?|boobs?|nipples?|chest)\b[^.]{0,4
  * @param {string} [description] the picture's own description
  * @returns {{ prompt: string, negative: string[] }}
  */
-export function coveredByTop(prompt, description = '') {
+export function coveredByTop(prompt, description = '', herOutfit = null) {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const rest = start < 0 ? [] : all.slice(start);
     const has = (/** @type {RegExp} */ re) => tags.some(tag => re.test(tag));
-    if (!has(TOP_WORN) || !has(BARE_BREAST_TAG) || has(TOP_OPENED) || has(/^(?:nude|completely nude|naked)$/i)
+    // Her own top, when her outfit is known: his t-shirt over her open bathrobe covered her too
+    const tops = herOutfit === null ? tags : splitTags(herOutfit);
+    // ...and a top opened in its own words: "unbuttoned white shirt", "blouse pulled open"
+    const opened = [...tags, ...tops].some(tag => TOP_OPENED.test(tag) || OPENED_WORDS.test(tag));
+    if (!tops.some(tag => TOP_WORN.test(tag)) || !has(BARE_BREAST_TAG) || opened || has(/^(?:nude|completely nude|naked)$/i)
         || BREASTS_BARED_SAID.test(String(description ?? '')) || rest.some(piece => BREASTS_BARED_SAID.test(piece))) {
         return { prompt: String(prompt ?? ''), negative: [] };
     }
@@ -2021,6 +2039,10 @@ export function showPussy(prompt) {
     const tags = start < 0 ? all : all.slice(0, start);
     const has = (/** @type {RegExp} */ re) => tags.some(tag => re.test(tag));
     if (!has(/^(?:nude|completely nude|naked|bottomless|no panties)$/i) && !has(ON_ONE_LEG)) {
+        return String(prompt ?? '');
+    }
+    // (a man alone, nude, got one)
+    if (has(/^(?:1boy|2boys|3boys|multiple boys|male focus|solo male)$/i) && !has(/^(?:\d\+?girls?|1girl|multiple girls|female|futanari)$/i)) {
         return String(prompt ?? '');
     }
     if (has(PUSSY_SHOWN) || has(PUSSY_HIDDEN) || (has(BACK_VIEW) && !has(/^(?:all fours|on all fours|bent over|spread legs|doggystyle)$/i))) {
@@ -2195,15 +2217,22 @@ export function withoutComicEffects(prompt) {
         .replace(/\bstripes\s+of\s+(?:his\s+)?(cum|come|semen)\b/gi, 'streaks of $1')
         .replace(/\bstripe\s+of\s+(?:his\s+)?(cum|come|semen)\b/gi, 'streak of $1')
         .replace(/\b(cum|come|semen)\s+stripes?\b/gi, '$1 streaks'));
-    const orgasm = tags.some(tag => /^(?:orgasm|female orgasm|ahegao)$/i.test(tag));
+    const orgasm = tags.some(tag => /^(?:orgasm|female orgasm|ahegao|squirting)$/i.test(tag));
     const kept = dropTags(tags, tag => COMIC_EFFECT.test(tag) && !(orgasm && ORGASM_EFFECT.test(tag)));
     return { prompt: kept.join(', '), negative: orgasm ? ['emphasis lines'] : ['emphasis lines', 'motion lines'] };
 }
 
 /** A condom in what she wrote: on him, put on, "condom." */
-const CONDOM_WORD = /\b(?:condoms?|rubbers?|johnny|johnnies|protection)\b/i;
+const CONDOM_WORD = /\b(?:condoms?|rubbers?|protection)\b/i;
 /** ...or not: none, off, forgotten, bare */
-const NO_CONDOM = /\b(?:no|without|forgot|forgotten|didn'?t|did not|never|took (?:it|the \w+) off|pulled (?:it|the \w+) off|off|bare(?:back)?|raw|skipped)\b/i;
+// (next to the condom: "rolled the condom on without a word" and "grabbed a condom off the nightstand" have one on him)
+const NO_CONDOM = new RegExp([
+    String.raw`\b(?:no|without|forgot|forgotten|forget|never|didn'?t|did not|don'?t|skipped|skip)\b(?:\s+[\w'’]+){0,2}?\s+(?:condoms?|rubbers?|protection)\b`,
+    String.raw`\b(?:condoms?|rubbers?)\b(?:\s+(?:came|comes|slid|slips|slipped|is|was))?\s+off\b(?!\s+(?:the|a|an|her|his|my|their|of)\b)`,
+    String.raw`\b(?:took|takes|take|pulled|pulls|pull|peeled|peels|tugged|tugs|rolled)\s+(?:it|the \w+|his \w+)\s+off\b(?!\s+(?:the|a|an|her|his|my|their|of)\b)`,
+    String.raw`\bbareback\b|\b(?:go|goes|went|going|fuck(?:s|ed|ing)?|take|takes|took|taking|ride|rides|rode|riding)\s+(?:him\s+|her\s+|me\s+)?raw\b|\braw ?dog`,
+    String.raw`\b(?:condom|rubber) (?:broke|split|tore)\b`,
+].join('|'), 'i');
 
 /**
  * Whether the story right before a picture has him in a condom: the last sentence before it that mentions one
@@ -2243,7 +2272,7 @@ export function addCondom(prompt) {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
-    if (!tags.some(tag => HEAT_ACT.test(tag)) || tags.some(tag => /condom/i.test(tag))) {
+    if (!isSexAct(tags) || tags.some(tag => /condom/i.test(tag))) {
         return String(prompt ?? '');
     }
     const out = tags.some(tag => /^(?:pulling out|pulling out penis)$/i.test(tag));
@@ -2284,6 +2313,18 @@ export function markGuards(prompt) {
 
 /** Sex in the picture, by the act: it gets sweat, wetness and movement */
 const HEAT_ACT = /^(?:sex|vaginal|anal|sex from behind|doggystyle|missionary|cowgirl position|reverse cowgirl position|girl on top|mating press|prone bone|standing sex|spooning|suspended congress|piledriver \(sex\)|leg lock|full nelson|amazon position|lotus position)$/i;
+/** Poses that are also how a couple cuddles or sleeps: sex only with sex in the picture (clothed spooning got sweat and a condom) */
+const CUDDLE_POSE = /^(?:spooning|girl on top)$/i;
+const SEX_SHOWN = /^(?:sex|vaginal|anal|penis|erection|penetration|imminent penetration|penis in pussy|cum in pussy|cum inside|sex from behind|hetero sex)$/i;
+
+/**
+ * Whether the tags show sex: an act, or a cuddling pose with sex in it.
+ * @param {string[]} tags
+ */
+function isSexAct(tags) {
+    return tags.some(tag => HEAT_ACT.test(tag) && !CUDDLE_POSE.test(tag)) || (tags.some(tag => CUDDLE_POSE.test(tag)) && tags.some(tag => SEX_SHOWN.test(tag)));
+}
+
 /** She's on top or taken from behind, breasts free: they move */
 const BOUNCING = /^(?:cowgirl position|reverse cowgirl position|girl on top|doggystyle|sex from behind|missionary|standing sex|mating press|amazon position)$/i;
 /** Breasts that can't bounce: pressed down, held, covered or flat */
@@ -2309,22 +2350,21 @@ export function addSexHeat(prompt) {
     const tags = start < 0 ? all : all.slice(0, start);
     // Just after, too: his finish on her, or after sex, she's still sweaty and wet (the finish came out dry)
     const finish = tags.some(tag => /^(?:ejaculation|after sex|cum in pussy|cumdrip|facial|cum on (?:stomach|belly|breasts?|chest|body|face|ass|back|thighs?))$/i.test(tag));
-    if (!tags.some(tag => HEAT_ACT.test(tag)) && !finish) {
+    if (!isSexAct(tags) && !finish) {
         return String(prompt ?? '');
     }
     const level = finish || tags.some(tag => HEAT_PEAK.test(tag)) ? 'peak' : tags.some(tag => HEAT_SOFT.test(tag)) ? 'soft' : 'hot';
     // Her wetness only where her pussy is in it: a facial doesn't bring it into view
-    const pussy = tags.some(tag => HEAT_ACT.test(tag) || /\bpussy\b|^spread legs$/i.test(tag));
+    const pussy = isSexAct(tags) || tags.some(tag => /\bpussy\b|^spread legs$/i.test(tag));
     const anal = !pussy || (tags.some(tag => /^anal$/i.test(tag)) && !tags.some(tag => /^(?:vaginal|pussy|cum in pussy)$/i.test(tag)));
     // (trembling only with her orgasm: at his finish it drew manga squiggles round her head)
     const coming = tags.some(tag => /^(?:orgasm|female orgasm|squirting|ahegao|trembling)$/i.test(tag));
     const sweat = { soft: ['sweat'], hot: ['sweat', 'sweaty', 'glistening skin', 'heavy breathing'], peak: ['sweat', 'very sweaty', 'glistening skin', 'heavy breathing', ...(coming ? ['trembling'] : [])] }[level];
     const wet = anal ? [] : { soft: ['pussy juice'], hot: ['pussy juice', 'wet pussy'], peak: ['pussy juice', 'wet pussy', 'pussy juice drip'] }[level];
     // (no motion lines: they drew white spark marks on her belly, 2026-12-12)
-    const moving = [];
     const bounce = level !== 'soft' && tags.some(tag => BOUNCING.test(tag)) && !tags.some(tag => NO_BOUNCE.test(tag))
         && tags.some(tag => /^(?:nude|completely nude|topless|breasts out|nipples|bare breasts|breasts)$/i.test(tag)) ? ['bouncing breasts'] : [];
-    const extra = [...sweat, ...wet, ...moving, ...bounce].filter(tag => !tags.some(own => own.toLowerCase() === tag));
+    const extra = [...sweat, ...wet, ...bounce].filter(tag => !tags.some(own => own.toLowerCase() === tag));
     return [...tags, ...extra, ...(start < 0 ? [] : all.slice(start))].join(', ');
 }
 
@@ -3089,7 +3129,7 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
  */
 export function wetWithSpit(prompt) {
     const all = splitTags(prompt);
-    const start = all.findIndex(piece => piece.split(/\s+/).length > 6 || /\.\s*$/.test(piece) || /^\p{Lu}\p{Ll}*\s+\p{Ll}/u.test(piece));
+    const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const sentence = start < 0 ? [] : all.slice(start);
     if (!tags.some(tag => /^(?:fellatio|deepthroat|irrumatio|licking penis|blowjob)$/i.test(tag))) {
@@ -3108,7 +3148,7 @@ export function wetWithSpit(prompt) {
  */
 export function creampieLook(prompt) {
     const all = splitTags(prompt);
-    const start = all.findIndex(piece => piece.split(/\s+/).length > 6 || /\.\s*$/.test(piece) || /^\p{Lu}\p{Ll}*\s+\p{Ll}/u.test(piece));
+    const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const has = (/** @type {RegExp} */ re) => tags.some(tag => re.test(tag));
     if (!has(/^(?:cum in pussy|creampie|cumdrip|cum drip|after vaginal|cum overflow)$/i) || has(/^(?:pulling out|pulling out penis|condom on penis|used condom|used condom on penis)$/i)) {
@@ -3135,7 +3175,7 @@ const HER_HANDS_GIVEN = /^(?:irrumatio|handjob|penis grab|holding penis|paizuri|
 export function strokesTheBase(prompt) {
     const all = splitTags(prompt);
     // (the sentence starts at "Seen through his eyes" or the first long piece)
-    const start = all.findIndex(piece => piece.split(/\s+/).length > 6 || /\.\s*$/.test(piece) || /^\p{Lu}\p{Ll}*\s+\p{Ll}/u.test(piece));
+    const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const sentence = start < 0 ? [] : all.slice(start);
     const said = sentence.join(' ');
@@ -3769,7 +3809,8 @@ const LOWER_IN_VIEW = /\b(?:sex|vaginal|anal|anus|fellatio|irrumatio|anilingus|f
  * @returns {string}
  */
 export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
-    const given = bases.map(base => (typeof base === 'string' ? { looks: base } : base)).filter(base => base.framing !== 'out');
+    const given = bases.map(base => (typeof base === 'string' ? { looks: base } : base)).filter(base => base.framing !== 'out')
+        .map(base => ({ ...base, looks: lowerTags(base.looks), ...(base.undressed ? { undressed: lowerTags(base.undressed) } : {}), ...(base.outfit ? { outfit: lowerTags(base.outfit) } : {}) }));
     // Someone is in it, a body without the face too: not "no humans", which the writer takes for "no face"
     const peopled = given.some(base => base.framing !== 'hand');
     const tags = splitTags(prompt).filter(tag => !(peopled && /^no humans$/i.test(tag)));
@@ -4311,9 +4352,16 @@ export function parseWriterReply(reply, style) {
             const joined = tag.match(/^([^.]+?)\.\s+(\p{Lu}.*)$/su) ?? tag.match(/^([^—–]+?)\s+(?:[—–]|--?)\s+(\p{Lu}.*)$/su);
             return joined && joined[1].trim().split(/\s+/).length <= 7 ? [joined[1].trim(), joined[2]] : [tag];
         }).flatMap(tag => (/^(?:\d+\+?(?:girls?|boys?|others?)\s+)+\d+\+?(?:girls?|boys?|others?)$/i.test(tag) ? tag.split(/\s+/) : [tag]));
-        // A tag's own full stop goes ("arched back."); the sentence keeps its
-        const sentence = parts.findIndex(part => part.split(/\s+/).length > 6 || (/^\p{Lu}[\p{Ll}\s]/u.test(part) && /\s/.test(part)));
-        text = parts.map((part, i) => (sentence >= 0 && i >= sentence ? part : part.replace(/\.+$/, ''))).join(', ');
+        // A tag's own full stop goes ("arched back."); the sentence keeps its. A short capitalised piece starts the
+        // sentence only with the sentence right after it ("Seen through his eyes, she…"); otherwise it's a tag
+        // ("Black lace bra"), lower-cased so no later step takes it for the sentence
+        const long = part => part.split(/\s+/).length > 6;
+        const capped = part => /^\p{Lu}[\p{Ll}\s]/u.test(part) && /\s/.test(part);
+        const opener = /^(?:a|an|the|she|he|her|his|their|they|it|we|i|seen|through|from|in|on|at|with|as|while|under|over|inside|outside|behind|beside|up|close|here|there|this|that)\b/i;
+        const ends = part => long(part) || /\.\s*$/.test(part);
+        const sentence = parts.findIndex((part, i) => long(part)
+            || (capped(part) && (part.split(/\s+/).length > 3 || /\.\s*$/.test(part) || (opener.test(part) && parts.slice(i + 1, i + 4).some(ends)))));
+        text = parts.map((part, i) => (sentence >= 0 && i >= sentence ? part : capped(part) ? part.replace(/\.+$/, '').toLowerCase() : part.replace(/\.+$/, ''))).join(', ');
     } else {
         text = text.replace(/\s*\n\s*/g, ' ');
     }

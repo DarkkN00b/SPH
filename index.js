@@ -1776,7 +1776,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         const bare = glassesOff(body, marker.description);
         body = bare.prompt;
         avoid.push(...bare.negative);
-        body = ensureTags(body, kindTags.split(',').map(tag => tag.trim()).filter(Boolean));
+        body = ensureTags(body, kindTags.split(',').map(tag => tag.trim().toLowerCase()).filter(Boolean));
         // The writer still slips in words like chestnut hair, which tag models draw orange, and "nothing explicit";
         // and a closing sentence about whoever takes the photo, which draws them in it
         body = withoutCameraTalk(fixLookTags(body));
@@ -1836,7 +1836,9 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         // Nude with her lower body in it, her pussy is drawn, not a blank mound
         body = showPussy(body);
         // Her breasts stay in the top she has on, unless something bares them
-        const covered = coveredByTop(body, marker.description);
+        // (her own outfit, when one of them is a woman: his t-shirt doesn't cover her)
+        const hers = bases.filter(base => framing[base.avatar] !== 'out' && guessGender(base.prompt) === 'female');
+        const covered = coveredByTop(body, marker.description, hers.length ? hers.map(base => wearing[base.avatar] ?? '').join(', ') : null);
         body = covered.prompt;
         // Walking off to another room with her back to the camera: that room ahead of her, the one she leaves behind him
         const heading = towardRoom(body, marker.description, marker.kind === 'pov' ? String(marker.doing ?? '') : '');
@@ -1862,7 +1864,10 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         // A condom on him when the recent messages put one on him, or her card's rules make it the rule with a lover
         if (await wearsCondom(marker, message, character, bases)) {
             body = addCondom(body);
-            avoid.push('pink condom', 'colored condom', 'condom wrapper');
+            // (its guards only with a condom in it: not on a selfie after the story mentions one)
+            if (/\bcondom\b/i.test(body)) {
+                avoid.push('pink condom', 'colored condom', 'condom wrapper');
+            }
         }
         // His finish caught as it happens: his cock and the ejaculation in it, the condom off for it
         body = addCumshot(body, marker.description);
