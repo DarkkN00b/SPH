@@ -1904,6 +1904,49 @@ export function seatedRide(prompt) {
     return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start)), said].join(', '), negative: [`lying on ${seat.replace(/^park /i, '')}`, 'lying'] };
 }
 
+/** Where she's walking to, with her back to the camera, and what that room looks like ahead of her */
+const HEADING_TO = /\b(?:walk(?:s|ing)?|head(?:s|ing)?|go(?:es|ing)?|stumbl\w*|pad(?:s|ding)?|wander\w*|totter\w*|teeter\w*|limp\w*|mak(?:es|ing) (?:her|his) way)\b[^.;]{0,50}?\b(?:to|toward|towards|into|for)\s+(?:the |his |her |their )?(bathroom|shower|kitchen|hallway|hall|living room|lounge|balcony|front door|door|doorway)\b/i;
+const HER_BACK = /^(?:from behind|back|walking away|looking back|looking over shoulder|over shoulder|ass|back to viewer)$/i;
+const ROOM_AHEAD = {
+    bathroom: { tags: ['open door', 'bathroom', 'tile wall', 'tile floor'], said: 'Ahead of her the bathroom door stands open, white tiles and bright light beyond it.' },
+    shower: { tags: ['open door', 'bathroom', 'shower', 'tile wall'], said: 'Ahead of her the bathroom door stands open, the shower and white tiles beyond it.' },
+    kitchen: { tags: ['doorway', 'kitchen'], said: 'Ahead of her is the doorway to the kitchen.' },
+    hallway: { tags: ['doorway', 'hallway'], said: 'Ahead of her is the doorway out to the hallway.' },
+    'living room': { tags: ['doorway', 'living room'], said: 'Ahead of her is the doorway to the living room.' },
+    balcony: { tags: ['balcony door', 'balcony'], said: 'Ahead of her is the door out to the balcony.' },
+    door: { tags: ['door', 'doorway'], said: 'Ahead of her is the door.' },
+};
+const BEHIND_HIM = /^(?:bedroom|bed|on bed|bedspread|[\w-]+ bedspread|bed sheet|[\w-]+ bed sheets?|pillows?|headboard|blanket|[\w -]+ on (?:the )?bed|bedside|nightstand|bedside table)$/i;
+
+/**
+ * Walking away from the camera toward another room, that room is ahead of her and the one she's leaving is behind
+ * him: the place carried over from the bed ("bedroom, bed, pillow, condom on bed") put the bed in front of her, and
+ * she seemed to be walking into the bedroom on her way to the bathroom (the user's catch).
+ * @param {string} prompt
+ * @param {string} [description] the picture's own description
+ * @returns {{ prompt: string, negative: string[] }}
+ */
+export function towardRoom(prompt, description = '') {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const rest = start < 0 ? [] : all.slice(start);
+    const said = `${description ?? ''} ${rest.join(', ')}`;
+    const room = said.match(HEADING_TO)?.[1]?.toLowerCase().replace(/^hall$/, 'hallway').replace(/^lounge$/, 'living room').replace(/^(?:front door|doorway)$/, 'door');
+    const away = tags.some(tag => HER_BACK.test(tag)) || /\b(?:her back to (?:him|me|you|the camera)|walks? away from (?:him|me|you)|from behind)\b/i.test(said);
+    if (!room || !ROOM_AHEAD[room] || !away) {
+        return { prompt: String(prompt ?? ''), negative: [] };
+    }
+    const ahead = ROOM_AHEAD[room];
+    const kept = tags.filter(tag => !BEHIND_HIM.test(tag));
+    kept.push(...ahead.tags.filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    const left = kept.length < tags.length;
+    return {
+        prompt: [...kept, ...rest, `${ahead.said}${left ? ' The bed is behind him, out of view.' : ''}`].join(', '),
+        negative: left ? ['bed', 'pillow', 'bedroom'] : [],
+    };
+}
+
 /** A top she has on, and what bares her breasts anyway */
 const TOP_WORN = /^(?:[\w-]+ )*(?:shirt|t-shirt|tee|tshirt|oversized shirt|hoodie|sweater|blouse|tank top|crop top|camisole|dress|sundress|nightgown|nightie|pajamas|pyjamas|cardigan|jersey|turtleneck|uniform|school uniform|serafuku|sweatshirt)$/i;
 const TOP_OPENED = /^(?:breasts out|topless|shirt lift|clothes lift|shirt pull|clothes pull|open shirt|open clothes|unbuttoned|partially unbuttoned|undressing|off shoulder|bra pull|bra lift|naked shirt|shirt pulled up|dress pulled down|dress pulled up over breasts|breasts outside|one breast out|nipple slip|lifted by self|no shirt|shirt removed|topless female|downblouse|see-through|wet shirt|paizuri|titjob|titfuck|breast sucking|nipple sucking|licking nipple|nipple licking|nipple tweak|nipple pinch|cum on breasts|breast grab under clothes|grabbing own breast under clothes)$/i;
