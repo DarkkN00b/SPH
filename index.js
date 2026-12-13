@@ -5503,7 +5503,13 @@ async function applySettingsSnapshot() {
         if (!snapshot?.version || !snapshot.settings || settings.appliedSnapshot === snapshot.version) {
             return false;
         }
-        const { kyruneKey: _ignored, appliedSnapshot: _old, ...shipped } = snapshot.settings;
+        // The install that wrote it has these settings already, and may have changed some since: it never takes its own
+        if (snapshot.exportedFrom && snapshot.exportedFrom === settings.installId) {
+            settings.appliedSnapshot = snapshot.version;
+            getContext().saveSettingsDebounced();
+            return false;
+        }
+        const { kyruneKey: _ignored, appliedSnapshot: _old, installId: _theirs, ...shipped } = snapshot.settings;
         for (const [key, value] of Object.entries(shipped)) {
             settings[key] = structuredClone(value);
         }
@@ -5520,7 +5526,12 @@ async function applySettingsSnapshot() {
 
 jQuery(async () => {
     const context = getContext();
-    getSettings();
+    const settings = getSettings();
+    // Which install this is, so the one that exports the shipped settings doesn't take them back (tools/export-settings.mjs)
+    if (!settings.installId) {
+        settings.installId = `pp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+        context.saveSettingsDebounced();
+    }
     // A new install (a phone) takes the settings shipped with the extension before its panel is drawn
     await applySettingsSnapshot();
     renderSettings();

@@ -18,9 +18,12 @@ if (settings.promptProfile) {
 if (settings.tracker?.profile) {
     settings.tracker.profileName = nameOf(settings.tracker.profile) || settings.tracker.profileName || '';
 }
-// Never shipped: the key, and which snapshot this install already has
+// Never shipped: the key, which snapshot this install already has, and which install this is (the snapshot names it,
+// so this install doesn't take its own settings back)
+const exportedFrom = settings.installId ?? '';
 delete settings.kyruneKey;
 delete settings.appliedSnapshot;
-const snapshot = { version: new Date().toISOString(), note: 'Phone Photos settings without the Kyrune key. Applied once per version on any install; paste your key in the panel.', settings };
+delete settings.installId;
+const snapshot = { version: new Date().toISOString(), exportedFrom, note: 'Phone Photos settings without the Kyrune key. Applied once per version on any other install; paste your key in the panel.', settings };
 fs.writeFileSync(path.resolve(here, '../my-settings.json'), JSON.stringify(snapshot, null, 1) + '\n');
-console.log(`my-settings.json written (${Object.keys(settings).length} settings, version ${snapshot.version}); the Kyrune key left out`);
+console.log(`my-settings.json written (${Object.keys(settings).length} settings, version ${snapshot.version}); the Kyrune key left out${exportedFrom ? '' : '. This install has no id yet: reload SillyTavern once, then export again, or it will take these settings back'}`);
