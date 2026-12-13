@@ -1944,10 +1944,12 @@ export function towardRoom(prompt, description = '', doing = '') {
     const left = tags.some(tag => BEHIND_HIM.test(tag));
     const kept = tags.filter(tag => !BEHIND_HIM.test(tag));
     kept.push(...ahead.tags.filter(tag => !kept.some(own => own.toLowerCase() === tag)));
-    // Walking after her in his own view: his thighs at the bottom of the frame made him look seated
+    // Walking after her in his own view: his thighs at the bottom of the frame made him look seated. Only in the negative:
+    // a word in the prompt gets drawn ("no lap or thighs of his" drew his knees, "he follows on his feet" drew his leg)
     const walking = tags.some(tag => /^(?:pov|male pov)$/i.test(tag)) && HE_WALKS.test(String(doing ?? ''));
     return {
-        prompt: [...kept, ...rest, `${ahead.said}${left ? ' The bed is behind him, out of view.' : ''}${walking ? ' He walks a step behind her, standing, so no lap or thighs of his are in view.' : ''}`].join(', '),
+        // (naming the bed, even as out of view, drew one in the bathroom: two of three; the negative keeps it out)
+        prompt: [...kept, ...rest, ahead.said].join(', '),
         negative: [...(left ? ['bed', 'pillow', 'bedroom'] : []), ...(walking ? ['sitting', 'male thighs', 'lap'] : [])],
     };
 }
@@ -3459,7 +3461,34 @@ export function breastsFromBehind(prompt, description = '') {
         }
         negative.push('sideboob');
     }
-    return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start))].join(', '), negative };
+    // Upright and walking or standing with her back to the camera, nothing is going on at her front: what's on her front
+    // can't show, and named (one breast out, cum on her breasts, in the tags or the sentence) the model turned her to
+    // face the camera or drew her twice to show it (walking off to the bathroom, the user's chat)
+    let rest = start < 0 ? [] : all.slice(start);
+    const upright = kept.some(tag => /^(?:walking|walking away|standing|staggering|wobbly legs|swaying hips|leaving)$/i.test(tag))
+        && !kept.some(tag => /^(?:all fours|on all fours|doggystyle|sex from behind|bent over|top-down bottom-up|kneeling|lying on stomach|on stomach|prone bone|sex|vaginal|anal|standing sex|against wall|against glass|against window)$/i.test(tag));
+    if (upright) {
+        const frontOnly = /^(?:one breast out|breast out|cleavage|hanging breasts|heavy breasts|breasts apart|bouncing breasts|cum on (?:breasts?|nipples?|chest|collarbone|stomach|belly)|cum on body)$/i;
+        kept = kept.filter(tag => !frontOnly.test(tag));
+        // (and the sentence's words about her breasts, from the clause that brings them in: a word in the prompt gets
+        // drawn; "walks to the door in his tee pulled off one shoulder so one bare breast shows" keeps its walking)
+        const cut = rest.map((piece) => {
+            const at = piece.search(/\b(?:breasts?|nipples?|cleavage|tits?)\b/i);
+            if (at < 0) {
+                return piece;
+            }
+            const before = piece.slice(0, at);
+            const opener = Math.max(...[...before.matchAll(/\s(?:so|with|to bare|baring|and|showing|exposing|revealing|her bare|one bare)\b/gi)].map(m => m.index ?? -1), -1);
+            return opener > 0 ? piece.slice(0, opener).replace(/(?:\s+(?:so|with|and|to|showing|exposing|revealing|baring))+$/i, '') : '';
+        });
+        const ended = /[.!?]$/.test(String(rest[rest.length - 1] ?? ''));
+        rest = cut.filter(Boolean);
+        if (rest.length && ended && !/[.!?]$/.test(rest[rest.length - 1])) {
+            rest[rest.length - 1] = `${rest[rest.length - 1]}.`;
+        }
+        negative.push('cleavage', 'from front', 'multiple views');
+    }
+    return { prompt: [...kept, ...rest].join(', '), negative };
 }
 
 /** Her head down on the bed, in the description ("on her forearms and cheek", "face down in the pillow") */
