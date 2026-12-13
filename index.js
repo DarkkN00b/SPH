@@ -1461,11 +1461,22 @@ async function getPictureBases(marker, message, style, onStage) {
         const added = Object.entries(settings.basePrompts).filter(([key]) => !subjectKind(key)).map(([, entry]) => String(entry?.name ?? ''));
         const castNames = Object.keys(readCarriedCast(carriedPeople(sender)));
         const aliases = carriedAliases(sender);
-        const found = findNamedPeople(await getLoreEntries(sender), {
-            description: marker.description, cast: castNames, aliases, onlyCast: isNarrator(sender), exclude: [...cards, ...added, context.name1].filter(Boolean),
-        });
+        const lore = await getLoreEntries(sender);
+        const exclude = [...cards, ...added, context.name1].filter(Boolean);
+        const found = findNamedPeople(lore, { description: marker.description, cast: castNames, aliases, onlyCast: isNarrator(sender), exclude });
         const namesOf = (name) => [...getNameVariants(name), ...(aliases[name] ?? []).flatMap(alias => getNameVariants(alias))];
         cast = found.filter(person => !namedOnlyAsOwner(marker.description, namesOf(person.name))).map(person => castSubject(sender, person, marker.description));
+        // A narrator's still or your own view that names no one ("she sinks onto you", or notes that came back empty):
+        // the one the story named last is who's there (Albedo riding you was drawn as nobody in particular)
+        if (!cast.length && isNarrator(sender)) {
+            const recent = [...chat.slice(Math.max(0, messageId - 2), Math.max(0, messageId)).map(entry => String(entry?.mes ?? '')), moment.before].join('\n');
+            const lastSeen = (person) => Math.max(...namesOf(person.name).map(name => recent.lastIndexOf(name)));
+            const [latest] = findNamedPeople(lore, { description: recent, cast: castNames, aliases, onlyCast: true, exclude, max: 12 })
+                .sort((a, b) => lastSeen(b) - lastSeen(a));
+            if (latest) {
+                cast = [castSubject(sender, latest, marker.description || recent)];
+            }
+        }
     }
     // The Looks sheet keeps how everyone looks in this chat; a tag model type follows it over base prompts
     const looksSheet = STYLE_PRESETS[style]?.format === 'natural' ? null : getLooksSheet();
@@ -3340,8 +3351,13 @@ async function writePovNotes(message) {
         const again = parsePovReply(await askPromptModel(request.systemPrompt, `${request.prompt}\n\n${povMovesNote(scene.characterName, own)}`, ANSWER_TOKENS.description));
         notes = again ?? notes;
     }
+    // A refusal or a reply with no notes in it: asked once more (the same prompt model wrote the next scene's fine)
     if (!notes) {
-        console.warn(LOG_PREFIX, 'Unusable POV notes:', reply);
+        console.warn(LOG_PREFIX, 'Unusable POV notes, asking again:', reply);
+        notes = parsePovReply(await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.description));
+    }
+    if (!notes) {
+        console.warn(LOG_PREFIX, 'Unusable POV notes again');
     }
     return notes;
 }
