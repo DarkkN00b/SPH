@@ -848,8 +848,8 @@ function formatSceneTracker(found) {
  *   what the user sees at the end of the message
  * @param {any} message
  * @returns {Promise<{ characterName: string, sheets: { name: string, text: string }[], tracker: string,
- *   trackerWhen: 'latest' | 'before' | 'after', recent: string, sentWith: string }>} characterName: who takes the photo,
- *   or whose eyes a POV is
+ *   trackerWhen: 'latest' | 'before' | 'after', recent: string, sentWith: string, narrator: boolean }>} characterName: who takes the photo,
+ *   or whose eyes a POV is; narrator: the card is a story's narrator (see isNarrator)
  */
 async function getScene(marker, message) {
     const context = getContext();
@@ -866,9 +866,11 @@ async function getScene(marker, message) {
     const tracker = formatSceneTracker(trackerFound);
     const present = trackerFound ? getTrackerNames(trackerFound.values) : [];
 
+    const narrator = isNarrator(character);
     const sheets = [];
     if (character?.description) {
-        sheets.push({ name: pov ? character.name : `${characterName} (sends the photo)`, text: clip(substitute(character.description), LIMITS.card) });
+        const label = narrator ? `${character.name} (the story's narrator and world, not a person: never in the picture)` : pov ? character.name : `${characterName} (sends the photo)`;
+        sheets.push({ name: label, text: clip(substitute(character.description), LIMITS.card) });
     }
     const description = marker?.description ?? '';
     const lore = findLoreEntries(await getLoreEntries(character), { description, names: present.filter(name => name !== characterName) });
@@ -891,7 +893,7 @@ async function getScene(marker, message) {
     // What they write right after it isn't in the photo, but often says why they send it
     const sentWith = textSentWith(moment.after, LIMITS.sentWith);
 
-    return { characterName, sheets, tracker, trackerWhen: moment.when, recent, sentWith };
+    return { characterName, sheets, tracker, trackerWhen: moment.when, recent, sentWith, narrator };
 }
 
 /**
@@ -942,7 +944,7 @@ async function writePrompt(marker, message, style, bases = [], place = '', lastS
     const scene = await getScene(marker, message);
     const request = buildWriterRequest({
         marker, photographer: scene.characterName, sheets: scene.sheets, tracker: scene.tracker, trackerWhen: scene.trackerWhen,
-        recent: scene.recent, sentWith: scene.sentWith, doing: String(marker.doing ?? ''), style, bases, place, lastShot,
+        recent: scene.recent, sentWith: scene.sentWith, doing: String(marker.doing ?? ''), style, bases, place, lastShot, narrator: scene.narrator,
     });
     try {
         /** @param {string} text */
@@ -1088,6 +1090,39 @@ function personaSubject(name) {
 function carriedPeople(character) {
     const carried = character?.data?.extensions?.[MODULE];
     return carried?.people ?? carried?.cast;
+}
+
+/**
+ * Whether a card is a story's narrator or a world, not a person (data.extensions.phone_photos.narrator): it's never
+ * in a picture itself, only the people it tells of, and of its lorebook only the people it carries tags for count.
+ * @param {any} character
+ * @returns {boolean}
+ */
+function isNarrator(character) {
+    return character?.data?.extensions?.[MODULE]?.narrator === true;
+}
+
+/**
+ * Other names a card's side characters go by (a nickname, a disguise), by the name it carries their tags under.
+ * @param {any} character
+ * @returns {Record<string, string[]>}
+ */
+function carriedAliases(character) {
+    const cast = readCarriedCast(carriedPeople(character));
+    return Object.fromEntries(Object.entries(cast).map(([name, looks]) => {
+        const names = /** @type {any} */ (looks)?.names;
+        return [name, Array.isArray(names) ? names.map(String).filter(Boolean) : []];
+    }));
+}
+
+/**
+ * Whether someone a card carries tags for is never drawn nude or in sex (a child in the story, whatever their age).
+ * @param {BaseSubject} subject
+ * @returns {boolean}
+ */
+function neverExplicit(subject) {
+    const looks = /** @type {any} */ (subject.looks);
+    return !!looks && typeof looks === 'object' && looks.safe === true;
 }
 
 /**
@@ -1335,7 +1370,7 @@ function writeBasePrompt(subject, style) {
  * An added character in a picture: their base prompt, and the outfit from their latest picture before it.
  * undressed: what only shows undressed; framing: how much of them the description puts in the picture
  * (a hand, when it names only their hand), unless the writer's outfit line for them says
- * @typedef {{ avatar: string, name: string, prompt: string, undressed?: string, outfit: string, framing?: import('./lib.js').Framing }} PictureBase
+ * @typedef {{ avatar: string, name: string, prompt: string, undressed?: string, outfit: string, framing?: import('./lib.js').Framing, safe?: boolean }} PictureBase
  */
 
 /**
@@ -1381,7 +1416,7 @@ async function getPictureBases(marker, message, style, onStage) {
     const avatars = new Set(Object.keys(settings.basePrompts).filter(key => !subjectKind(key)));
     if (settings.autoCards) {
         for (const character of [sender, ...getChatCharacters()]) {
-            if (character?.avatar && !settings.removedCards[character.avatar]) {
+            if (character?.avatar && !settings.removedCards[character.avatar] && !isNarrator(character)) {
                 avatars.add(character.avatar);
             }
         }
@@ -1392,7 +1427,8 @@ async function getPictureBases(marker, message, style, onStage) {
     let unnamedSender = null;
     for (const avatar of avatars) {
         const character = characters.find(x => x.avatar === avatar);
-        if (!character) {
+        // A narrator is no one in the picture
+        if (!character || isNarrator(character)) {
             continue;
         }
         // A POV is through the user's eyes: whoever it names is in view
@@ -1412,8 +1448,12 @@ async function getPictureBases(marker, message, style, onStage) {
         const cards = [sender, ...getChatCharacters()].map(character => character.name);
         const added = Object.entries(settings.basePrompts).filter(([key]) => !subjectKind(key)).map(([, entry]) => String(entry?.name ?? ''));
         const castNames = Object.keys(readCarriedCast(carriedPeople(sender)));
-        const found = findNamedPeople(await getLoreEntries(sender), { description: marker.description, cast: castNames, exclude: [...cards, ...added, context.name1].filter(Boolean) });
-        cast = found.filter(person => !namedOnlyAsOwner(marker.description, getNameVariants(person.name))).map(person => castSubject(sender, person));
+        const aliases = carriedAliases(sender);
+        const found = findNamedPeople(await getLoreEntries(sender), {
+            description: marker.description, cast: castNames, aliases, onlyCast: isNarrator(sender), exclude: [...cards, ...added, context.name1].filter(Boolean),
+        });
+        const namesOf = (name) => [...getNameVariants(name), ...(aliases[name] ?? []).flatMap(alias => getNameVariants(alias))];
+        cast = found.filter(person => !namedOnlyAsOwner(marker.description, namesOf(person.name))).map(person => castSubject(sender, person));
     }
     // The Looks sheet keeps how everyone looks in this chat; a tag model type follows it over base prompts
     const looksSheet = STYLE_PRESETS[style]?.format === 'natural' ? null : getLooksSheet();
@@ -1542,7 +1582,7 @@ async function getPictureBases(marker, message, style, onStage) {
         // hand"), or their body without the face ("Daniel's neck"); the writer's outfit line can say otherwise
         const how = subject.key === sender?.avatar ? '' : howNamed(marker.description, getNameVariants(subject.name));
         const framing = how === 'hand' ? 'hand' : how === 'body' ? 'body' : '';
-        bases.push({ avatar: subject.key, name: subject.name, prompt: looks.base, undressed: looks.undressed, outfit, ...(framing ? { framing } : {}) });
+        bases.push({ avatar: subject.key, name: subject.name, prompt: looks.base, undressed: looks.undressed, outfit, ...(framing ? { framing } : {}), ...(neverExplicit(subject) ? { safe: true } : {}) });
     }
     return bases;
 }
@@ -1651,6 +1691,11 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             avoid.push(ratePicture(prompt, { style }).negative);
         }
         const saved = getPhotos(message)[marker.key];
+        // Someone who is a child in the story stays out of nude and sexual pictures, an edited prompt too
+        const young = Array.isArray(saved?.young) ? saved.young.map(String) : [];
+        if (young.length && tagModel && ['questionable', 'explicit'].includes(ratePicture(prompt, { style }).rating)) {
+            throw new Error(`${young.join(' and ')} ${young.length > 1 ? 'are' : 'is'} never drawn nude or in sex, so this picture isn't made.`);
+        }
         const made = finish(prompt, saved?.outfits, avoid, String(saved?.intent ?? ''), String(saved?.place ?? ''));
         // Unchanged, it's the same picture: its own negative and LoRAs (its prompt holds their trigger words, which
         // chose more of them), and either way its shape and set-down phone
@@ -1661,6 +1706,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ...(same && Array.isArray(saved.loras) ? { keepLoras: saved.loras } : {}),
             ...(saved?.propped ? { propped: true } : {}),
             ...(saved?.sideView ? { sideView: true } : {}),
+            ...(young.length ? { young } : {}),
         };
     }
 
@@ -1910,8 +1956,16 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     } else if (bases.length && !written) {
         body = [...bases.map(base => base.prompt), body].join(' ');
     }
+    // Someone who is a child in the story is never drawn nude or in sex, whatever the scene: no picture then
+    const young = bases.filter(base => base.safe && framing[base.avatar] !== 'out');
+    if (young.length && tagModel) {
+        const level = ratePicture(body, { style, rating: writerRating }).rating;
+        if (level === 'questionable' || level === 'explicit') {
+            throw new Error(`${young.map(base => base.name).join(' and ')} ${young.length > 1 ? 'are' : 'is'} never drawn nude or in sex, so this picture isn't made.`);
+        }
+    }
     // A phone set down somewhere takes the room in: the picture lies on its side
-    return { ...finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating), outfits, avoid, intent, place), ...(cameraMode === 'propped' ? { propped: true } : {}), ...(sideView ? { sideView: true } : {}), ...(writerTrouble ? { writerTrouble } : {}) };
+    return { ...finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating), outfits, avoid, intent, place), ...(cameraMode === 'propped' ? { propped: true } : {}), ...(sideView ? { sideView: true } : {}), ...(writerTrouble ? { writerTrouble } : {}), ...(young.length ? { young: young.map(base => base.name) } : {}) };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -2245,7 +2299,7 @@ async function requestPicture(marker, message, options = {}) {
     const character = findCharacter(message)?.character;
     // A POV on one of your messages goes to the character's gallery too
     const characterName = message.is_user ? character?.name || context.name2 : message.name || context.name2;
-    const { prompt, negative: written, style, outfits, intent, place, propped, sideView, writerTrouble, keepLoras } = await preparePicture(marker, message, { ...options, onStage });
+    const { prompt, negative: written, style, outfits, intent, place, propped, sideView, writerTrouble, keepLoras, young } = await preparePicture(marker, message, { ...options, onStage });
     const orientation = settings.autoOrientation ? (propped || sideView ? 'landscape' : chooseOrientation(asFrame(marker))) : '';
     const size = orientation ? getDimensions(orientation, settings.size) : null;
     const model = await pickModel(character);
@@ -2291,7 +2345,7 @@ async function requestPicture(marker, message, options = {}) {
         onStage('Drawing the picture…');
         url = await makeWithImageGeneration({ command, prompt, negative, model, size });
     }
-    return url ? { url, prompt: sent, negative, style, model, ...(loras.length ? { loras } : {}), ...(outfits ? { outfits } : {}), ...(intent ? { intent } : {}), ...(place ? { place } : {}), ...(propped ? { propped: true } : {}), ...(sideView ? { sideView: true } : {}), ...(writerTrouble ? { writerTrouble } : {}) } : null;
+    return url ? { url, prompt: sent, negative, style, model, ...(loras.length ? { loras } : {}), ...(outfits ? { outfits } : {}), ...(intent ? { intent } : {}), ...(place ? { place } : {}), ...(propped ? { propped: true } : {}), ...(sideView ? { sideView: true } : {}), ...(writerTrouble ? { writerTrouble } : {}), ...(young?.length ? { young } : {}) } : null;
 }
 
 /**
@@ -3064,6 +3118,7 @@ function updateNudge(type) {
         characterName: character.name,
         userName: context.name1,
         recentPhoto: hasRecentPhoto(context.chat, NUDGE_LOOKBACK),
+        narrator: isNarrator(character),
     });
     context.setExtensionPrompt(NUDGE_KEY, text, PROMPT_IN_CHAT, NUDGE_DEPTH, false, ROLE_SYSTEM);
 }
@@ -3091,7 +3146,8 @@ async function catchSentPhoto(messageId, { asked = false } = {}) {
         return null;
     }
     const text = String(message.mes ?? '');
-    if (!mentionsSentPhoto(text)) {
+    // A story's narrator sends no photos (the people in its story have no phones to send them with)
+    if (!mentionsSentPhoto(text) || isNarrator(findCharacter(message)?.character)) {
         return null;
     }
     if (!asked && (!settings.enabled || !settings.catchPhotos || getCardFrequency(findCharacter(message)?.character) === 'off')) {
@@ -3190,13 +3246,14 @@ async function sendPhotoForMessage(messageId, { kind = '' } = {}) {
             }
             return;
         }
+        const narrator = isNarrator(findCharacter(message)?.character);
         const what = kind === 'selfie' ? 'a selfie' : kind === 'frame' ? 'a still of the scene' : 'a photo';
-        toast = toastr.info(`${message.name || context.name2} is taking ${what}…`, TOAST_TITLE, { timeOut: 0, extendedTimeOut: 0 });
+        toast = toastr.info(narrator ? 'Writing a still of the scene…' : `${message.name || context.name2} is taking ${what}…`, TOAST_TITLE, { timeOut: 0, extendedTimeOut: 0 });
         // A photo the message already tells of is the one it sends (unless a kind is asked for)
         caught = kind ? null : await catchSentPhoto(messageId, { asked: true });
         if (!caught) {
             const scene = await getScene(null, message);
-            const request = buildSendPhotoRequest({ kind, characterName: scene.characterName, tracker: scene.tracker, recent: scene.recent });
+            const request = buildSendPhotoRequest({ kind, characterName: scene.characterName, tracker: scene.tracker, recent: scene.recent, narrator: scene.narrator });
             reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.description);
         }
     } catch (error) {
@@ -3215,8 +3272,9 @@ async function sendPhotoForMessage(messageId, { kind = '' } = {}) {
         return;
     }
     const read = parseDescriptionReply(reply);
-    // (the kind asked for, whatever marker the model wrote)
-    const photo = read && kind ? { ...read, kind } : read;
+    // (the kind asked for, whatever marker the model wrote; a narrator's is always a still)
+    const asked = isNarrator(findCharacter(message)?.character) ? 'frame' : kind;
+    const photo = read && asked ? { ...read, kind: asked } : read;
     if (!photo) {
         console.warn(LOG_PREFIX, 'Unusable photo description:', reply);
         toastr.warning('The prompt model didn\'t write a usable photo description. Try again.', TOAST_TITLE);
@@ -4340,7 +4398,11 @@ function toggleEyeMenu(eye) {
     if (settings.enabled && lastId >= 0) {
         items.push({ icon: 'fa-eye', text: 'What you see', title: 'What you see at the latest message, through your own eyes', action: () => makePov(lastId) });
     }
-    if (settings.enabled && replyId >= 0) {
+    const narrator = replyId >= 0 && isNarrator(findCharacter(getContext().chat[replyId])?.character);
+    if (settings.enabled && replyId >= 0 && narrator) {
+        // A story's narrator has no one to send photos: a still of the scene is its picture
+        items.push({ icon: 'fa-film', text: 'Scene still', title: 'A wide still of the whole scene, added to the narrator\'s latest message', action: () => sendPhotoForMessage(replyId, { kind: 'frame' }) });
+    } else if (settings.enabled && replyId >= 0) {
         items.push(
             { icon: 'fa-camera', text: `${who} sends a photo`, title: 'A photo from their latest message, added to it', action: () => sendPhotoForMessage(replyId, { kind: 'photo' }) },
             { icon: 'fa-mobile-screen', text: `${who} sends a selfie`, title: 'A selfie from their latest message, added to it', action: () => sendPhotoForMessage(replyId, { kind: 'selfie' }) },

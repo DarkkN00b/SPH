@@ -1537,12 +1537,15 @@ function namesExactly(text, name) {
  * @returns {{ name: string, text: string }[]} name: as the cast, or else the entry's title, gives it;
  *   text: the entry, '' for cast tags without one
  */
-export function findNamedPeople(entries, { description, cast = [], exclude = [], max = 4 }) {
+export function findNamedPeople(entries, { description, cast = [], aliases = {}, onlyCast = false, exclude = [], max = 4 }) {
     const excluded = (name) => exclude.some(other => getNameVariants(other).some(variant => variant.toLowerCase() === name.toLowerCase()));
+    // Each one the card carries tags for, by every name they go by (Narberal Gamma is also Nabe)
+    const others = (name) => (Array.isArray(aliases?.[name]) ? aliases[name] : []).map(String).filter(Boolean);
+    const namesOf = (name) => [...getNameVariants(name), ...others(name).flatMap(alias => getNameVariants(alias))];
     /** @type {Map<string, { name: string, text: string }>} */
     const found = new Map();
     for (const name of cast) {
-        if (getNameVariants(name).some(variant => namesExactly(description, variant)) && !excluded(name)) {
+        if (namesOf(name).some(variant => namesExactly(description, variant)) && !excluded(name)) {
             found.set(name.toLowerCase(), { name, text: '' });
         }
     }
@@ -1553,10 +1556,19 @@ export function findNamedPeople(entries, { description, cast = [], exclude = [],
         }
         const keys = (Array.isArray(entry.keys) ? entry.keys : (Array.isArray(entry.key) ? entry.key : [])).map(key => String(key).trim());
         const variants = getNameVariants(String(entry.comment || keys[0] || ''));
+        const named = cast.find(name => [...variants, ...keys].some(word => namesOf(name).some(own => own.toLowerCase() === word.toLowerCase())));
+        // A narrator's lorebook tells of places, peoples and magic as well as people: only the ones it carries tags
+        // for are people, and their entry tells the writer about them when they're in it, by any of their names
+        if (onlyCast) {
+            const person = named ? found.get(named.toLowerCase()) : null;
+            if (person && !person.text) {
+                person.text = content;
+            }
+            continue;
+        }
         if (!variants.some(variant => namesExactly(description, variant))) {
             continue;
         }
-        const named = cast.find(name => [...variants, ...keys].some(word => word.toLowerCase() === name.toLowerCase()));
         const name = named ?? variants[1] ?? variants[0];
         if (!excluded(name)) {
             found.set(name.toLowerCase(), { name, text: content });
@@ -4087,6 +4099,11 @@ const TRACKER_HEADINGS = {
     after: 'Scene notes (from the end of the latest message, after the photo was sent: where they differ from the messages up to the photo, the messages win):',
 };
 
+/** What a narrator's still is, for the writer: no one takes it, so no one is left out as the one holding a camera */
+const STILL_RULE = 'Scene still: a wide view of the scene right now, as if from a corner of the place, taking in everyone the description names, whole, '
+    + 'what they are doing and the place around them. No one in it holds a camera or a phone. '
+    + 'A description that says her or him without naming anyone means whoever the latest messages make clear.';
+
 /**
  * Builds the request that asks the chat model to write a picture's prompt, from what the cards and the
  * scene say about it.
@@ -4112,13 +4129,16 @@ const TRACKER_HEADINGS = {
  *   bases: base prompts of added cards' characters in the picture, put into the prompt word for word,
  *   with the outfit from their last picture in this chat; the reply then starts with an Outfit line for each;
  *   place: the place tags of the latest picture before, which the reply's Place line starts from (tag model types);
- *   lastShot: how the latest picture before was framed, for this one to be framed another way
+ *   lastShot: how the latest picture before was framed, for this one to be framed another way;
+ *   narrator: the card is a story's narrator (see isNarrator in index.js): a frame is a still of the scene, sent or taken by no one
  * @returns {{ systemPrompt: string, prompt: string }}
  */
-export function buildWriterRequest({ marker, photographer, sheets = [], tracker = '', trackerWhen = 'latest', recent = '', sentWith = '', doing = '', style, bases = [], place = '', lastShot = '' }) {
+export function buildWriterRequest({ marker, photographer, sheets = [], tracker = '', trackerWhen = 'latest', recent = '', sentWith = '', doing = '', style, bases = [], place = '', lastShot = '', narrator = false }) {
     const format = STYLE_PRESETS[style]?.format ?? 'tags';
     // A POV isn't sent to anyone: it's what the user sees right now
     const pov = marker.kind === 'pov';
+    // A narrator's still isn't sent or taken by anyone: it's the scene itself, as the story tells it
+    const still = narrator && !pov;
     const formatRules = {
         tags: 'Write comma-separated Danbooru tags: the people count first (1girl, 1boy, 1girl 1boy, no humans), then for each person their hair, eyes, face, skin and body, '
             + 'then clothes, pose and expression, then the place, lighting and framing (selfie, mirror selfie, upper body, full body, close-up, from above, from below). '
@@ -4151,12 +4171,12 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
     // Tag models need a rating tag to draw nudity and sex as asked; it's added from this line (see ratePicture)
     const rated = format !== 'natural';
     // Knowing why the photo is sent keeps a goodnight selfie from turning into something else, and the other way round
-    const whyRule = pov ? '' : `Start your reply with a line "Why: " and one short sentence on why ${photographer} sends this photo and what they want the one getting it to see `
+    const whyRule = pov || still ? '' : `Start your reply with a line "Why: " and one short sentence on why ${photographer} sends this photo and what they want the one getting it to see `
         + '(to show off a new dress, to prove where they are, to tease, to say good morning), from the latest messages, what they write with it and the description. '
         + 'Make the picture for that reason: what it\'s meant to show is in frame and in focus, and the framing, pose and expression suit it. '
         + 'A photo about something else (the view, a meal, a goodnight hello) is framed on that, and needn\'t show more of their body than that takes, whatever they wear.';
     // Who holds the phone decides whether one shows, and whose hand it's in
-    const cameraRule = pov ? '' : 'After the Why line, write a line "Camera: " with who holds the camera and how: their name, then arm\'s length '
+    const cameraRule = pov || still ? '' : 'After the Why line, write a line "Camera: " with who holds the camera and how: their name, then arm\'s length '
         + '(a selfie: the phone is the camera, so none shows), mirror (a mirror selfie), propped up (set down or on a timer), or pov (through their own eyes). '
         + 'A phone photo is shot from where the phone is, nowhere else: most photos someone in the scene takes are their pov, what they see, '
         + `with their hands, arms, legs or body below the face where they'd see them${format === 'natural' ? '' : ' (a man\'s is pov, a woman\'s female pov)'}, and never their face. `
@@ -4229,13 +4249,13 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + { tags: `Tag it pov, add female pov when ${photographer} is a woman, and pov hands when their hands show.`,
             hybrid: `Tag it pov, add female pov when ${photographer} is a woman, and pov hands when their hands show; say it in the sentence too (seen through their eyes).`,
             natural: 'Say so plainly: a first-person view through their eyes.' }[format];
-    const ratingRule = !rated ? '' : `${pov ? 'Start your reply with' : 'After the Camera line, write'} a line "Rating: " and one word for how much the picture shows: `
+    const ratingRule = !rated ? '' : `${pov || still ? 'Start your reply with' : 'After the Camera line, write'} a line "Rating: " and one word for how much the picture shows: `
         + 'general (nothing sexual and no more skin than in public), sensitive (underwear, swimwear, cleavage, a suggestive pose, '
         + 'or nudity cropped or covered so no nipples or genitals show, as at the edge of nothing explicit), '
         + 'questionable (bare breasts or nipples, or nudity with the genitals out of view, as from behind) or explicit (genitals in view, sex or cum). '
         + 'Leave rating tags (general, sensitive, nsfw, explicit) out of the prompt: they are added from this line.'
         + (bases.length ? '' : ' Then write "Prompt: " and the prompt.');
-    const outfitLines = `${rated ? 'After the Rating line, write' : pov ? 'Start your reply with' : 'After the Camera line, write'} one line per person: ${bases.map(base => `"Outfit ${base.name}: "`).join(', ')} and `
+    const outfitLines = `${rated ? 'After the Rating line, write' : pov || still ? 'Start your reply with' : 'After the Camera line, write'} one line per person: ${bases.map(base => `"Outfit ${base.name}: "`).join(', ')} and `
         + (format === 'natural' ? 'a short list of' : 'the tags for')
         + ' everything they are wearing right now and how it\'s worn (black dress, dress pulled up, bra pull, high heels; nude when they wear nothing), '
         + 'then how their hair is worn right now (hair down, ponytail, hair bun, braid, twintails, messy hair, wet hair). '
@@ -4253,7 +4273,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
             + 'and everything else in the picture.';
 
     const systemPrompt = [
-        `You write the prompt an image model uses to draw ${pov ? `what ${photographer}, the user in a roleplay, sees through their own eyes` : 'a photo sent in a texting roleplay'}. `
+        `You write the prompt an image model uses to draw ${pov ? `what ${photographer}, the user in a roleplay, sees through their own eyes` : still ? 'a still of a scene in a roleplay story, as its narrator tells it' : 'a photo sent in a texting roleplay'}. `
             + 'Reply with the lines asked for below and the prompt: no other explanations, quality tags, score tags or artist names.',
         formatRules,
         'Everyone is an adult; describe them as adults.',
@@ -4301,7 +4321,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
             + 'A touch is a pose (finger on stomach, hand on chest), never the shape it traces (circles, lines), which the image model draws on the skin.',
         'Never write what isn\'t in the picture (no nudity, nothing explicit, not visible, no phone): image models draw every word they get. '
             + 'Keep things out by the framing (close-up, upper body, from behind, cropped at the chest, steam, an arm across her breasts) and the rating.',
-        `Selfie: ${photographer} takes it of themself, at arm's length or in a mirror. Photo: ${photographer} sends it, and took it unless the latest messages or what they write after it `
+        still ? STILL_RULE : `Selfie: ${photographer} takes it of themself, at arm's length or in a mirror. Photo: ${photographer} sends it, and took it unless the latest messages or what they write after it `
             + 'show someone else holding the camera (a date, a friend). Whoever takes a photo isn\'t in it, but for what they\'d see of themself '
             + '(their hands, their body below the face), unless the description says so (a mirror). '
             + `A description that says her or him without naming anyone means ${photographer}, and so does one that says I, me or my (my view, from my pillow). `
@@ -4339,16 +4359,17 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
     if (recent) {
         sections.push(pov
             ? `Latest messages (what ${photographer} sees is at the end of the last one):\n${recent}`
-            : `Latest messages (the last one ends where the photo is sent: nothing after it is in the photo):\n${recent}`);
+            : `Latest messages (the last one ends where the ${still ? 'still is' : 'photo is sent'}: nothing after it is in the ${still ? 'still' : 'photo'}):\n${recent}`);
     }
-    if (sentWith && !pov) {
+    if (sentWith && !pov && !still) {
         sections.push(`What ${photographer} writes right after sending it (not in the photo, but it can tell why they send it):\n${sentWith}`);
     }
     const placeSoFar = (rated && place ? `\nPlace so far: ${place}` : '') + (lastShot ? `\nPicture before: ${lastShot}` : '');
     sections.push(pov
         ? `The view:\nSeen by: ${photographer}, through their own eyes\n${doing ? `Doing: ${doing}\n` : ''}Seeing: ${marker.description}${placeSoFar}`
+        : still ? `The still:\nKind: Scene still\nDescription: ${marker.description}${placeSoFar}`
         : `The photo:\nKind: ${kindLabel}\n${marker.kind === 'photo' || marker.kind === 'frame' ? 'Sent' : 'Taken'} by: ${photographer}\nDescription: ${marker.description}${placeSoFar}`);
-    const replyLines = [pov ? '' : 'Why: …', pov ? '' : 'Camera: …', rated ? 'Rating: …' : '', ...bases.map(base => `Outfit ${base.name}: …`), rated ? 'Place: …' : '', 'Prompt: …', format === 'hybrid' ? 'Sentence: …' : ''].filter(Boolean);
+    const replyLines = [pov || still ? '' : 'Why: …', pov || still ? '' : 'Camera: …', rated ? 'Rating: …' : '', ...bases.map(base => `Outfit ${base.name}: …`), rated ? 'Place: …' : '', 'Prompt: …', format === 'hybrid' ? 'Sentence: …' : ''].filter(Boolean);
     return { systemPrompt, prompt: `${sections.join('\n\n')}\n\nReply with these lines:\n${replyLines.join('\n')}` };
 }
 
@@ -4619,9 +4640,20 @@ export function hasRecentPhoto(chat, lookback = 4) {
  * @param {{ characterName: string, userName: string, recentPhoto: boolean }} options
  * @returns {string} Empty when off
  */
-export function buildNudge(frequency, { characterName, userName, recentPhoto }) {
+export function buildNudge(frequency, { characterName, userName, recentPhoto, narrator = false }) {
     if (frequency !== 'sometimes' && frequency !== 'often') {
         return '';
+    }
+    if (narrator) {
+        // A story's narrator sends no photos: it can show a moment of the scene as a still
+        const when = frequency === 'often'
+            ? 'Whenever a scene reaches a moment worth seeing (someone arriving, a reveal, a place first seen, a fight, an intimate moment), the narrator shows it'
+            : recentPhoto
+                ? 'Now and then, when a scene reaches a moment worth seeing (someone arriving, a reveal, a place first seen, a fight, an intimate moment), the narrator can show it'
+                : 'No moment has been shown in a while. When the scene reaches one worth seeing (someone arriving, a reveal, a place first seen, a fight, an intimate moment), the narrator can show it';
+        return `[Pictures: ${when} as a still, written as [🎬 Frame: description] (the word Frame, a colon, the description, all inside the brackets) at that point in the text. `
+            + `The description says only what can be seen in one or two sentences: who is there (by name), what they wear, their pose and expression, and the place, never ${userName}'s face or thoughts. `
+            + 'At most one still in a reply. Everyone in a still that shows nudity or sex is an adult.]';
     }
     const when = frequency === 'often'
         ? `${characterName} loves sending photos. While texting ${userName}, whenever there is something to show (an outfit, a place, a moment), ${characterName} sends one.`
@@ -4653,7 +4685,15 @@ const SEND_KINDS = {
  * @param {{ kind?: string, characterName: string, tracker?: string, recent?: string }} options
  * @returns {{ systemPrompt: string, prompt: string }}
  */
-export function buildSendPhotoRequest({ kind = '', characterName, tracker = '', recent = '' }) {
+export function buildSendPhotoRequest({ kind = '', characterName, tracker = '', recent = '', narrator = false }) {
+    if (narrator) {
+        // A story's narrator: a still of the scene, the only kind it has
+        const systemPrompt = 'You write a still of the scene in a roleplay story. Reply with one line only: '
+            + '[🎬 Frame: description]: a wide view of the scene right now, as if from a corner of the place: everyone in it by name, what they wear, what they are doing, '
+            + 'and the place around them. The description says only what can be seen, in one or two sentences, and fits the scene notes and the latest messages. No other text.';
+        const prompt = `${tracker ? `Scene notes (latest):\n${tracker}\n\n` : ''}Latest messages:\n\n${recent}\n\nThe still of the scene now:`;
+        return { systemPrompt, prompt };
+    }
     const ask = SEND_KINDS[kind] ?? SEND_KINDS[''];
     const systemPrompt = 'You write the photo a character sends in a texting roleplay. Reply with one line only: '
         + `${ask.line}. `

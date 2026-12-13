@@ -96,6 +96,15 @@ A side character's entry often leaves out their hair or build, so every picture 
 
 A card can also name its own LoRAs, such as one that draws its character: `"loras": [{ "name": "Tsubame 2", "strength": 0.8, "when": "terasumc tsubame" }]` (or `"id"` instead of `"name"`). Each is found among your Kyrune key's LoRAs by name or id and left out when the key doesn't have it; **Use when** and **Add** work as in the LoRA list, so a tag only her picture tags carry (here the LoRA's trigger, first in her `base`) keeps it to pictures with her in them. It's used in that card's chats, as well as your own list.
 
+**Narrator cards.** A card that is a story's narrator or a whole world, not one person, says so with `"narrator": true` in `phone_photos`. Then:
+
+- the card itself is never in a picture, and gets no base prompt; "she" or "him" in a still means whoever the messages make clear;
+- of its lorebook, only the people it lists under `people` count as people (its places, peoples and magic don't), each with their entry for the prompt model when they're named;
+- someone in `people` can go by other names: `{ "tags": "...", "names": ["Nabe"] }` finds Narberal Gamma when a still says Nabe;
+- someone in `people` marked `"safe": true` (a child in the story, whatever their age) is never drawn nude or in sex: such a picture isn't made, and an edited prompt for it isn't either;
+- the 👁 menu offers **What you see** and **Scene still** (no photos or selfies, since no one is texting), and a still the narrator writes is `[🎬 Frame: description]`;
+- with **Sending photos on their own** set for the card (in the panel's part for the open character), the narrator is reminded to show a moment worth seeing as a still now and then, instead of being told to send photos.
+
 ## The Looks sheet: everyone's looks, per chat
 
 A base prompt is written from the card, so it only knows what the card says: a card that gives no chest size makes the model guess one in every picture, and someone made up in the roleplay (her date, a coworker, a neighbour) has no base prompt at all. The **Looks** sheet keeps how everyone in a chat looks, as tags. It's a helper: pictures take from it only what a base prompt leaves out, and someone with no base prompt takes their whole look from it. A base prompt is never overridden: it's how they look.
