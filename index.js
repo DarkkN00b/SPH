@@ -4732,9 +4732,27 @@ async function onEditPromptClick(event) {
 // ---------------------------------------------------------------------------------------------------------
 // Settings panel
 
+/**
+ * A drawer-header click handler that runs only when the drawer opens: the panel's sections are drawers too, and
+ * closing one needs nothing reloaded.
+ * @param {() => unknown} handler
+ */
+function whenOpening(handler) {
+    return function () {
+        // SillyTavern flips the icon to "up" as the drawer opens; read it once that click has been handled
+        setTimeout(() => {
+            if ($(this).find('.inline-drawer-icon').first().hasClass('up')) {
+                handler();
+            }
+        }, 0);
+    };
+}
+
 function updateSourceBlock() {
     const isKyrune = getSettings().source === 'kyrune';
     $('#pp_kyrune_block').toggle(isKyrune);
+    $('#pp_lora_block').toggle(isKyrune);
+    $('#pp_upscale_block').toggle(isKyrune);
     $('#pp_sampling_block').toggle(isKyrune);
     $('#pp_imagegen_help').toggle(!isKyrune);
 }
@@ -4755,26 +4773,59 @@ function renderSettings() {
     const html = `
     <div class="phone-photos-settings">
         <div class="inline-drawer">
-            <div class="inline-drawer-toggle inline-drawer-header">
+            <div id="pp_main_toggle" class="inline-drawer-toggle inline-drawer-header">
                 <b>Phone Photos</b>
                 <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
             </div>
             <div class="inline-drawer-content">
-                <label class="checkbox_label" for="pp_enabled">
+        <div class="inline-drawer pp-section">
+            <div class="inline-drawer-toggle inline-drawer-header pp-section-header">
+                <b>General</b>
+                <div class="inline-drawer-icon fa-solid fa-circle-chevron-up up"></div>
+            </div>
+            <div class="inline-drawer-content" style="display: block;">
+                <label class="checkbox_label" for="pp_enabled" title="Off: no pictures, sheets, nudges or photo catching, and the 👁 and commands do nothing">
                     <input type="checkbox" id="pp_enabled" ${settings.enabled ? 'checked' : ''}>
-                    <span>Show pictures in place of [📷 …] markers</span>
+                    <span>Phone Photos on: pictures in place of [📷 …] markers, sheets, and photos sent on their own</span>
                 </label>
                 <label class="checkbox_label" for="pp_auto">
                     <input type="checkbox" id="pp_auto" ${settings.autoGenerate ? 'checked' : ''}>
                     <span>Make pictures automatically for new messages</span>
                 </label>
                 <div class="pp_kinds">${kindCheckboxes}</div>
+                <label for="pp_max"><small>Most pictures made automatically per message</small></label>
+                <input type="number" id="pp_max" class="text_pole" min="0" max="20" step="1" value="${Number(settings.maxPerMessage)}">
                 <label class="checkbox_label" for="pp_catch_photos" title="When a new message says a photo was sent but has no [📷 …] marker for it, the prompt model writes one where it's sent, from what the message says the photo shows">
                     <input type="checkbox" id="pp_catch_photos" ${settings.catchPhotos ? 'checked' : ''}>
                     <span>Add the photo when a message only tells of sending one (characters who send photos on their own)</span>
                 </label>
-
-                <h4>Pictures</h4>
+                <label class="checkbox_label" for="pp_auto_orientation">
+                    <input type="checkbox" id="pp_auto_orientation" ${settings.autoOrientation ? 'checked' : ''}>
+                    <span>Pick portrait or landscape for each picture</span>
+                </label>
+                <div class="pp_size">
+                    <div>
+                        <label for="pp_size_long"><small>Long side (px)</small></label>
+                        <input type="number" id="pp_size_long" class="text_pole" min="256" max="2048" step="64" value="${Number(settings.size.long)}">
+                    </div>
+                    <div>
+                        <label for="pp_size_short"><small>Short side (px)</small></label>
+                        <input type="number" id="pp_size_short" class="text_pole" min="256" max="2048" step="64" value="${Number(settings.size.short)}">
+                    </div>
+                </div>
+                <small class="pp_help">Selfies and screenshots are portrait. Photos are portrait unless the description sounds like a wide scene (a view, street, beach, room, table, group). Off: Image Generation's size is used.</small>
+                <label class="checkbox_label" for="pp_captions">
+                    <input type="checkbox" id="pp_captions" ${settings.showCaptions ? 'checked' : ''}>
+                    <span>Show the description under each picture</span>
+                </label>
+            </div>
+        </div>
+        <div class="inline-drawer pp-section">
+            <div class="inline-drawer-toggle inline-drawer-header pp-section-header">
+                <b>Kyrune and model</b>
+                <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+            </div>
+            <div class="inline-drawer-content">
                 <label for="pp_source"><small>Picture source</small></label>
                 <select id="pp_source" class="text_pole">${sourceOptions}</select>
                 <div id="pp_kyrune_block">
@@ -4785,15 +4836,6 @@ function renderSettings() {
                     </div>
                     <small id="pp_kyrune_status" class="pp_help"></small>
                     <small class="pp_help">Saved in your SillyTavern settings and sent only to kyrune.red.</small>
-                    <div id="pp_lora_block">
-                        <label for="pp_lora_pick"><small>LoRAs <span id="pp_lora_arch"></span></small></label>
-                        <div class="pp_key_row">
-                            <select id="pp_lora_pick" class="text_pole"></select>
-                            <div id="pp_lora_add" class="menu_button fa-solid fa-plus" title="Add this LoRA"></div>
-                        </div>
-                        <div id="pp_lora_list"></div>
-                        <small class="pp_help">A LoRA goes into every picture, or, with tags under "Use when the prompt has", only into those whose prompt has one of them (standing sex, against wall). Only those for the picture's model architecture are used, at most ${KYRUNE_MAX_LORAS} a picture. LoRAs you upload on kyrune.red show up here under Yours.</small>
-                    </div>
                 </div>
                 <label for="pp_model"><small>Model</small></label>
                 <select id="pp_model" class="text_pole"></select>
@@ -4811,6 +4853,23 @@ function renderSettings() {
                 </div>
                 <label for="pp_style"><small>Model type: how prompts are written. Set it to match the model.</small></label>
                 <select id="pp_style" class="text_pole">${styleOptions}</select>
+                <div id="pp_lora_block">
+                        <label for="pp_lora_pick"><small>LoRAs <span id="pp_lora_arch"></span></small></label>
+                        <div class="pp_key_row">
+                            <select id="pp_lora_pick" class="text_pole"></select>
+                            <div id="pp_lora_add" class="menu_button fa-solid fa-plus" title="Add this LoRA"></div>
+                        </div>
+                        <div id="pp_lora_list"></div>
+                        <small class="pp_help">A LoRA goes into every picture, or, with tags under "Use when the prompt has", only into those whose prompt has one of them (standing sex, against wall). Only those for the picture's model architecture are used, at most ${KYRUNE_MAX_LORAS} a picture. LoRAs you upload on kyrune.red show up here under Yours.</small>
+                    </div>
+                <div id="pp_upscale_block">
+                <label for="pp_upscale"><small>Upscale with Kyrune (twice the size, sharper detail, 2 credits a picture)</small></label>
+                <select id="pp_upscale" class="text_pole">
+                    <option value="off" ${settings.upscale === 'off' ? 'selected' : ''}>Off</option>
+                    <option value="propped" ${settings.upscale === 'propped' ? 'selected' : ''}>Photos from a phone set down (people small in the room)</option>
+                    <option value="all" ${settings.upscale === 'all' ? 'selected' : ''}>Every picture</option>
+                </select>
+                </div>
                 <label class="checkbox_label" for="pp_style_quality">
                     <input type="checkbox" id="pp_style_quality" ${settings.styleQuality ? 'checked' : ''}>
                     <span>Use the model type's quality tags and negative prompt</span>
@@ -4831,8 +4890,14 @@ function renderSettings() {
                 <label for="pp_style_tags"><small>Style tags: added to every picture, after the quality tags (e.g. semi-realistic, photorealistic)</small></label>
                 <input type="text" id="pp_style_tags" class="text_pole" value="${escapeHtml(settings.styleTags)}">
                 <small id="pp_imagegen_help" class="pp_help">Uses Image Generation's current source and settings. With the quality tags on, they replace its common prompt prefix and negative prompt for these pictures.</small>
-
-                <h4>Prompts</h4>
+            </div>
+        </div>
+        <div class="inline-drawer pp-section">
+            <div class="inline-drawer-toggle inline-drawer-header pp-section-header">
+                <b>Prompts</b>
+                <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+            </div>
+            <div class="inline-drawer-content">
                 <label class="checkbox_label" for="pp_prompt_writer">
                     <input type="checkbox" id="pp_prompt_writer" ${settings.promptWriter ? 'checked' : ''}>
                     <span>Write each picture's prompt from the cards and the scene</span>
@@ -4853,8 +4918,15 @@ function renderSettings() {
                     A photo shows only what happened up to it in its message.
                     Put anything that must stay the same in every picture (hair, eyes, build, chest, tattoos) in the card's description or the person's lorebook entry.
                 </small>
-
-                <h4>Sheets</h4>
+${tagFields}
+            </div>
+        </div>
+        <div class="inline-drawer pp-section">
+            <div class="inline-drawer-toggle inline-drawer-header pp-section-header">
+                <b>Sheets</b>
+                <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+            </div>
+            <div class="inline-drawer-content">
                 <label class="checkbox_label" for="pp_tracker_enabled">
                     <input type="checkbox" id="pp_tracker_enabled" ${settings.tracker.enabled ? 'checked' : ''}>
                     <span>Keep sheets: Phone Photos' own tracker, in place of zTracker. The model keeps notes on the scene and the people, shown in each message and read by the chat model and pictures</span>
@@ -4870,6 +4942,8 @@ function renderSettings() {
                         <input type="checkbox" id="pp_tracker_inject" ${settings.tracker.inject ? 'checked' : ''}>
                         <span>The chat model reads the latest sheets, after the message they're for</span>
                     </label>
+                    <label for="pp_tracker_depth"><small>How far up the chat they go: messages from the end (0: after the last one)</small></label>
+                    <input type="number" id="pp_tracker_depth" class="text_pole" min="0" max="20" step="1" value="${Math.max(0, Number(settings.tracker.depth) || 0)}">
                     <label for="pp_sheet_select"><small>Sheet</small></label>
                     <div class="pp_key_row">
                         <select id="pp_sheet_select" class="text_pole"></select>
@@ -4889,8 +4963,14 @@ function renderSettings() {
                         If writing one fails, the last one still counts. zTracker's notes in your chats count until a sheet writes its own.
                     </small>
                 </div>
-
-                <h4>Characters</h4>
+            </div>
+        </div>
+        <div class="inline-drawer pp-section">
+            <div class="inline-drawer-toggle inline-drawer-header pp-section-header">
+                <b>Characters</b>
+                <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+            </div>
+            <div class="inline-drawer-content">
                 <small class="pp_help">
                     A card added here gets a base prompt written from it: how that character always looks.
                     It goes into every picture they're in, word for word, so they look the same each time. Edit it if something's off.
@@ -4922,37 +5002,9 @@ function renderSettings() {
                     <label for="pp_character_style"><small>Model type</small></label>
                     <select id="pp_character_style" class="text_pole"><option value="">Same as above</option>${styleOptions}</select>
                 </div>
-
-                <h4>Layout</h4>
-                <label for="pp_max"><small>Most pictures made automatically per message</small></label>
-                <input type="number" id="pp_max" class="text_pole" min="0" max="20" step="1" value="${Number(settings.maxPerMessage)}">
-                <label for="pp_upscale"><small>Upscale with Kyrune (twice the size, sharper detail, 2 credits a picture)</small></label>
-                <select id="pp_upscale" class="text_pole">
-                    <option value="off" ${settings.upscale === 'off' ? 'selected' : ''}>Off</option>
-                    <option value="propped" ${settings.upscale === 'propped' ? 'selected' : ''}>Photos from a phone set down (people small in the room)</option>
-                    <option value="all" ${settings.upscale === 'all' ? 'selected' : ''}>Every picture</option>
-                </select>
-                <label class="checkbox_label" for="pp_auto_orientation">
-                    <input type="checkbox" id="pp_auto_orientation" ${settings.autoOrientation ? 'checked' : ''}>
-                    <span>Pick portrait or landscape for each picture</span>
-                </label>
-                <div class="pp_size">
-                    <div>
-                        <label for="pp_size_long"><small>Long side (px)</small></label>
-                        <input type="number" id="pp_size_long" class="text_pole" min="256" max="2048" step="64" value="${Number(settings.size.long)}">
-                    </div>
-                    <div>
-                        <label for="pp_size_short"><small>Short side (px)</small></label>
-                        <input type="number" id="pp_size_short" class="text_pole" min="256" max="2048" step="64" value="${Number(settings.size.short)}">
-                    </div>
-                </div>
-                <small class="pp_help">Selfies and screenshots are portrait. Photos are portrait unless the description sounds like a wide scene (a view, street, beach, room, table, group). Off: Image Generation's size is used.</small>
-                <label class="checkbox_label" for="pp_captions">
-                    <input type="checkbox" id="pp_captions" ${settings.showCaptions ? 'checked' : ''}>
-                    <span>Show the description under each picture</span>
-                </label>
-                ${tagFields}
-                <small class="pp_help"><code>/phonephotos</code> makes the missing pictures in the last message; <code>/sendphoto</code> has the character send one.</small>
+            </div>
+        </div>
+                <small class="pp_help"><code>/phonephotos</code> makes the missing pictures in the last message; <code>/sendphoto kind=photo|selfie|frame</code> has the character send one; <code>/pov</code> shows what you see.</small>
             </div>
         </div>
     </div>`;
@@ -5160,6 +5212,15 @@ function renderSettings() {
         setSheetTracker(!!$(this).prop('checked'));
     });
     $('#pp_ztracker_off').on('click', () => switchZTrackerOff().catch(error => console.error(LOG_PREFIX, error)));
+    $('#pp_tracker_depth').on('input', function () {
+        if (String($(this).val() ?? '').trim() === '') {
+            return;
+        }
+        const value = Number($(this).val());
+        settings.tracker.depth = Number.isFinite(value) ? Math.min(20, Math.max(0, Math.round(value))) : 1;
+        save();
+        updateSheetPrompt();
+    });
     $('#pp_tracker_inject').on('input', function () {
         settings.tracker.inject = !!$(this).prop('checked');
         save();
@@ -5194,11 +5255,21 @@ function renderSettings() {
             renderAllSheets();
         }
     });
-    $('#pp_sheet_import').on('click', () => {
+    $('#pp_sheet_import').on('click', async () => {
         const imported = importZTrackerSheets(settings);
         if (!imported) {
             toastr.warning('zTracker has no switched-on modules to import.', TOAST_TITLE);
             return;
+        }
+        // (it replaced sheets made from the same module before, edits and all, without asking)
+        const replaced = imported.filter(sheet => settings.sheets.some(item => item.id === sheet.id)).map(sheet => sheet.name);
+        if (replaced.length) {
+            const context = getContext();
+            const sure = await context.callGenericPopup(`<p>This replaces ${replaced.length === 1 ? 'a sheet' : 'sheets'} made from zTracker before, with any edits to ${replaced.length === 1 ? 'it' : 'them'}: ${escapeHtml(replaced.join(', '))}.</p>`,
+                context.POPUP_TYPE.CONFIRM, '', { okButton: 'Replace', cancelButton: 'Cancel' });
+            if (!sure) {
+                return;
+            }
         }
         for (const sheet of imported) {
             const at = settings.sheets.findIndex(item => item.id === sheet.id);
@@ -5477,12 +5548,12 @@ jQuery(async () => {
             offerToSwitchZTrackerOff().catch(error => console.error(LOG_PREFIX, error));
         });
     }
-    $('.phone-photos-settings .inline-drawer-toggle').on('click', refreshModelLists);
+    $('.phone-photos-settings .inline-drawer-toggle').on('click', whenOpening(refreshModelLists));
     // zTracker's modules may have changed since the panel was built
-    $('.phone-photos-settings .inline-drawer-toggle').on('click', renderTrackerModules);
-    $('.phone-photos-settings .inline-drawer-toggle').on('click', updateTrackerBlock);
+    $('.phone-photos-settings .inline-drawer-toggle').on('click', whenOpening(renderTrackerModules));
+    $('.phone-photos-settings .inline-drawer-toggle').on('click', whenOpening(updateTrackerBlock));
     // Cards may have loaded, been renamed or deleted since the panel was built
-    $('.phone-photos-settings .inline-drawer-toggle').on('click', renderCards);
+    $('.phone-photos-settings .inline-drawer-toggle').on('click', whenOpening(renderCards));
     onChatChanged();
 
     // Messages already on screen were rendered before the hook existed
