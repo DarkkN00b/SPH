@@ -3369,6 +3369,72 @@ const FINISHING_SAID = /\b(?:he|his cock|him|i'?m|i am|you)\b[^.;]{0,40}\b(?:com
 /** Something going on between them as he comes */
 const ACT_ON_HIM = /^(?:sex|vaginal|anal|fellatio|deepthroat|irrumatio|handjob|paizuri|titjob|titfuck|footjob|holding penis|penis grab|male masturbation|grinding|thigh sex|buttjob)$/i;
 
+/** His cock in view */
+const HIS_PENIS_TAG = /^(?:(?:large |huge |small |uncut |circumcised |erect |veiny |half-erect |soft |flaccid )?penis|erection|veins on penis|penis on face|condom on penis)$/i;
+/** A condom that isn't on him: held, in her mouth, tied off somewhere */
+const CONDOM_ELSEWHERE = /^(?:holding (?:used )?condom|condom in mouth|condom on tongue|drinking from condom|condom left inside|multiple condoms|condom wrapper|condom belt|used condoms?)$/i;
+/** A condom he has finished in */
+const CONDOM_FILLED = /\b(?:full|filled|cum-filled|heavy|swollen|ballooned|bulging|loaded)\b[^.;]{0,40}\b(?:tip|condom|latex|reservoir)\b|\b(?:condom|latex|tip)\b[^.;]{0,40}\b(?:full|filled|heavy with|swollen|ballooned|bulging)\b|\bused condom\b/i;
+
+/**
+ * A condom he is wearing, in any picture with his cock in it, sex or not (the description's "condom-covered cock" just
+ * after drew a bare one: the writer's "condom, used condom" read as one lying about, the user's catch): condom on penis,
+ * or used condom on penis when he has finished in it, which the Used Condom LoRA draws. One held, in her mouth or
+ * lying somewhere stays as it is.
+ * @param {string} prompt
+ * @param {string} [description]
+ * @returns {string}
+ */
+export function wornCondom(prompt, description = '') {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const said = String(description ?? '');
+    if (!tags.some(tag => HIS_PENIS_TAG.test(tag)) || tags.some(tag => /^used condom on penis$/i.test(tag)) || tags.some(tag => CONDOM_ELSEWHERE.test(tag) && !/^used condoms?$/i.test(tag))) {
+        return String(prompt ?? '');
+    }
+    // On him already, and full: the used one (the writer's own "condom on penis" for "full at the tip")
+    if (tags.some(tag => /^condom on penis$/i.test(tag))) {
+        if (!CONDOM_FILLED.test(said)) {
+            return String(prompt ?? '');
+        }
+        const swapped = tags.map(tag => (/^condom on penis$/i.test(tag) ? 'used condom on penis' : tag));
+        return [...swapped, ...(start < 0 ? [] : all.slice(start))].join(', ');
+    }
+    const tagged = tags.some(tag => /^(?:condoms?|used condom|filled condom)$/i.test(tag));
+    // (or only the description puts it on him: "condom-covered cock", "in a condom", "wearing a condom")
+    const onHim = /\b(?:condom-(?:covered|clad|sheathed|wrapped)|in (?:a|the|his) condom|wearing (?:a|the) condom|condom (?:still )?on (?:him|his|it))\b/i.test(said);
+    if (!tagged && !onHim) {
+        return String(prompt ?? '');
+    }
+    const filled = tags.some(tag => /^(?:used condom|filled condom)$/i.test(tag)) || CONDOM_FILLED.test(said);
+    const kept = tags.filter(tag => !/^(?:condoms?|used condom|filled condom)$/i.test(tag));
+    kept.push(...(filled ? ['used condom on penis'] : ['condom on penis', 'transparent condom']));
+    return [...kept, ...(start < 0 ? [] : all.slice(start))].join(', ');
+}
+
+/** His cock laid beside, against or on her cheek or face, said in words */
+const BESIDE_FACE = /\b(?:cock|penis|dick|shaft|length)\b[^.;]{0,60}\b(?:next to|beside|against|on|by|resting on|laid on|along|across|pressed to)\s+(?:her\s+)?(?:[\p{L}'’-]+\s+)?(?:cheek|face)\b/iu;
+
+/**
+ * His cock beside her face, not in her mouth: said so and no oral act in it, it rests on her cheek (penis on face) and
+ * the mouth stays out of it (next to Tsubame's cheek was drawn at her lips, the user's catch).
+ * @param {string} prompt
+ * @param {string} [description]
+ * @returns {{ prompt: string, negative: string[] } | null}
+ */
+export function penisBesideFace(prompt, description = '') {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    if (!BESIDE_FACE.test(String(description ?? '')) || !tags.some(tag => HIS_PENIS_TAG.test(tag))
+        || tags.some(tag => /^(?:fellatio|deepthroat|irrumatio|oral|licking penis|penis in mouth|tongue on penis|kissing penis|cum in mouth|facial)$/i.test(tag))) {
+        return null;
+    }
+    const kept = tags.some(tag => /^penis on face$/i.test(tag)) ? tags : [...tags, 'penis on face'];
+    return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start))].join(', '), negative: ['fellatio', 'penis in mouth', 'oral', 'licking penis'] };
+}
+
 /** The full condom instead: his finish is in it */
 const IN_THE_CONDOM = /^(?:used condom|used condom on penis|holding condom|holding used condom|filled condom)$/i;
 

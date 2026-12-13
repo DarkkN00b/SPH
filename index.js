@@ -102,6 +102,8 @@ import {
     isVideoStill,
     addSexHeat,
     addCondom,
+    wornCondom,
+    penisBesideFace,
     phoneSetDown,
     buildSendPhotoRequest,
     withoutViewerClause,
@@ -1934,6 +1936,13 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['wetWithSpit', prompt => wetWithSpit(prompt)],
             // His mouth on her breast: sucking hard, his face buried in it, not a lick at the tip
             ['suckingHard', prompt => suckingHard(prompt)],
+            // A condom he's wearing in any picture with his cock in it, sex or not (a used one once he's finished in it)
+            ['wornCondom', (prompt) => {
+                const on = wornCondom(prompt, marker.description);
+                return on === prompt ? null : { prompt: on, negative: ['pink condom', 'colored condom', 'condom wrapper'] };
+            }],
+            // His cock beside her face, not in her mouth
+            ['penisBesideFace', prompt => penisBesideFace(prompt, marker.description)],
             // A condom on him when the recent messages put one on him, or her card's rules make it the rule with a lover
             // (its guards only with a condom in it: not on a selfie after the story mentions one)
             ['addCondom', (prompt) => {
