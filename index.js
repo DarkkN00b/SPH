@@ -15,6 +15,8 @@ import {
     buildFallbackPrompt,
     buildNudge,
     buildPovRequest,
+    povLeftBehind,
+    povMovesNote,
     buildSentPhotoRequest,
     buildWriterRequest,
     chooseModel,
@@ -82,6 +84,7 @@ import {
     showPussy,
     coveredByTop,
     towardRoom,
+    shirtHem,
     suckingHard,
     restingFront,
     seatedRide,
@@ -1815,8 +1818,11 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         const covered = coveredByTop(body, marker.description);
         body = covered.prompt;
         // Walking off to another room with her back to the camera: that room ahead of her, the one she leaves behind him
-        const heading = towardRoom(body, marker.description);
+        const heading = towardRoom(body, marker.description, marker.kind === 'pov' ? String(marker.doing ?? '') : '');
         body = heading.prompt;
+        // A shirt's tail is its hem, not an animal's
+        const hem = shirtHem(body);
+        body = hem.prompt;
         // Sex that looks lived: sweat, her wetness, breathing hard, movement
         body = addSexHeat(body);
         // Resting on her side in his view: her upper body facing him, not her ass turned to the camera
@@ -1846,7 +1852,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         const behind = breastsFromBehind(body, marker.description);
         body = behind.prompt;
         avoid.push(...behind.negative);
-        avoid.push(...sucking.negative, ...covered.negative, ...heading.negative);
+        avoid.push(...sucking.negative, ...covered.negative, ...heading.negative, ...hem.negative);
         avoid.push(...resting.negative, ...seated.negative);
         // Love bites, not wounds
         avoid.push(...markGuards(body));
@@ -3225,9 +3231,17 @@ async function sendPhotoForMessage(messageId) {
  */
 async function writePovNotes(message) {
     const scene = await getScene({ index: -1, kind: 'pov', description: '', key: POV_KEY }, message);
-    const request = buildPovRequest({ viewer: scene.characterName, sheets: scene.sheets, tracker: scene.tracker, recent: scene.recent });
+    // Their own message last, on its own: where it puts them is where they are
+    const own = message?.is_user ? String(message.mes ?? '') : '';
+    const request = buildPovRequest({ viewer: scene.characterName, sheets: scene.sheets, tracker: scene.tracker, recent: scene.recent, own });
     const reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.description);
-    const notes = parsePovReply(reply);
+    let notes = parsePovReply(reply);
+    // Their own message has them get up or follow her, but the notes left them sitting: asked once more, told so
+    if (notes && povLeftBehind(own, notes.doing)) {
+        console.info(LOG_PREFIX, 'POV notes left the viewer behind; asking again:', notes.doing);
+        const again = parsePovReply(await askPromptModel(request.systemPrompt, `${request.prompt}\n\n${povMovesNote(scene.characterName, own)}`, ANSWER_TOKENS.description));
+        notes = again ?? notes;
+    }
     if (!notes) {
         console.warn(LOG_PREFIX, 'Unusable POV notes:', reply);
     }

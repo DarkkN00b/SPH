@@ -1905,7 +1905,10 @@ export function seatedRide(prompt) {
 }
 
 /** Where she's walking to, with her back to the camera, and what that room looks like ahead of her */
-const HEADING_TO = /\b(?:walk(?:s|ing)?|head(?:s|ing)?|go(?:es|ing)?|stumbl\w*|pad(?:s|ding)?|wander\w*|totter\w*|teeter\w*|limp\w*|mak(?:es|ing) (?:her|his) way)\b[^.;]{0,50}?\b(?:to|toward|towards|into|for)\s+(?:the |his |her |their )?(bathroom|shower|kitchen|hallway|hall|living room|lounge|balcony|front door|door|doorway)\b/i;
+// (any wording that sends her there: "her legs carrying her toward the bathroom" had no walking verb near it)
+const HEADING_TO = /\b(?:to|toward|towards|into|for)\s+(?:the |his |her |their )?(bathroom|shower|kitchen|hallway|hall|living room|lounge|balcony|front door|door|doorway)\b/i;
+/** Him walking after her, in his own view */
+const HE_WALKS = /\b(?:walk(?:s|ing)?|follow(?:s|ing)?|trail(?:s|ing)?|on (?:my|his) feet|step(?:s|ping)? (?:after|behind))\b/i;
 const HER_BACK = /^(?:from behind|back|walking away|looking back|looking over shoulder|over shoulder|ass|back to viewer)$/i;
 const ROOM_AHEAD = {
     bathroom: { tags: ['open door', 'bathroom', 'tile wall', 'tile floor'], said: 'Ahead of her the bathroom door stands open, white tiles and bright light beyond it.' },
@@ -1926,25 +1929,44 @@ const BEHIND_HIM = /^(?:bedroom|bed|on bed|bedspread|[\w-]+ bedspread|bed sheet|
  * @param {string} [description] the picture's own description
  * @returns {{ prompt: string, negative: string[] }}
  */
-export function towardRoom(prompt, description = '') {
+export function towardRoom(prompt, description = '', doing = '') {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const rest = start < 0 ? [] : all.slice(start);
-    const said = `${description ?? ''} ${rest.join(', ')}`;
+    const said = `${description ?? ''} ${doing ?? ''} ${rest.join(', ')}`;
     const room = said.match(HEADING_TO)?.[1]?.toLowerCase().replace(/^hall$/, 'hallway').replace(/^lounge$/, 'living room').replace(/^(?:front door|doorway)$/, 'door');
     const away = tags.some(tag => HER_BACK.test(tag)) || /\b(?:her back to (?:him|me|you|the camera)|walks? away from (?:him|me|you)|from behind)\b/i.test(said);
     if (!room || !ROOM_AHEAD[room] || !away) {
         return { prompt: String(prompt ?? ''), negative: [] };
     }
     const ahead = ROOM_AHEAD[room];
+    const left = tags.some(tag => BEHIND_HIM.test(tag));
     const kept = tags.filter(tag => !BEHIND_HIM.test(tag));
     kept.push(...ahead.tags.filter(tag => !kept.some(own => own.toLowerCase() === tag)));
-    const left = kept.length < tags.length;
+    // Walking after her in his own view: his thighs at the bottom of the frame made him look seated
+    const walking = tags.some(tag => /^(?:pov|male pov)$/i.test(tag)) && HE_WALKS.test(String(doing ?? ''));
     return {
-        prompt: [...kept, ...rest, `${ahead.said}${left ? ' The bed is behind him, out of view.' : ''}`].join(', '),
-        negative: left ? ['bed', 'pillow', 'bedroom'] : [],
+        prompt: [...kept, ...rest, `${ahead.said}${left ? ' The bed is behind him, out of view.' : ''}${walking ? ' He walks a step behind her, standing, so no lap or thighs of his are in view.' : ''}`].join(', '),
+        negative: [...(left ? ['bed', 'pillow', 'bedroom'] : []), ...(walking ? ['sitting', 'male thighs', 'lap'] : [])],
     };
+}
+
+/**
+ * A shirt's tail is its hem: "the tail riding up over her bare ass" drew an animal tail on her (the user's chat). Not
+ * when she has a tail of her own.
+ * @param {string} prompt
+ * @returns {{ prompt: string, negative: string[] }}
+ */
+export function shirtHem(prompt) {
+    const text = String(prompt ?? '');
+    if (splitTags(text).some(tag => /^(?:[\w-]+ )?tail$|^tail (?:raised|wagging|ornament)$/i.test(tag))) {
+        return { prompt: text, negative: [] };
+    }
+    const fixed = text
+        .replace(/\b(?:shirt|tee|t-shirt)[- ]?tails?\b/gi, 'hem')
+        .replace(/\b(the|its|his|her|my) tails?\b(?= of (?:his|her|my|the|their) (?:shirt|tee|t-shirt|top|blouse)| (?:riding|rides|ridden|hiked|hitched|bunched|lifted|pulled|flapping|hanging|brushing|falling|swaying|tugged))/gi, '$1 hem');
+    return fixed === text ? { prompt: text, negative: [] } : { prompt: fixed, negative: ['tail', 'animal tail'] };
 }
 
 /** A top she has on, and what bares her breasts anyway */
@@ -4608,7 +4630,7 @@ export const POV_KEY = 'pov';
  *   viewer: the user's name; sheets: the persona and cards; tracker: zTracker's notes; recent: the latest messages
  * @returns {{ systemPrompt: string, prompt: string }}
  */
-export function buildPovRequest({ viewer, sheets = [], tracker = '', recent = '' }) {
+export function buildPovRequest({ viewer, sheets = [], tracker = '', recent = '', own = '' }) {
     const systemPrompt = [
         `You keep track of what ${viewer}, the user in a roleplay, is doing and seeing right now, for a picture seen through ${viewer}'s own eyes.`,
         'Work it out from the scene notes and the latest messages, as things are at the end of the last message: where they are, who is with them and what is happening.',
@@ -4632,7 +4654,39 @@ export function buildPovRequest({ viewer, sheets = [], tracker = '', recent = ''
     if (recent) {
         sections.push(`Latest messages:\n${recent}`);
     }
+    // The viewer's own message last, on its own: what it has them do is where they are now (the notes kept him sitting
+    // on the bed after "I looked at her ass as I followed", the user's catch)
+    if (String(own ?? '').trim()) {
+        sections.push(`${viewer}'s own last message, the latest thing that happened (what it has ${viewer} do is what ${viewer} is doing now):\n${String(own).trim()}`);
+    }
     return { systemPrompt, prompt: [...sections, `What ${viewer} is doing and seeing now:`].join('\n\n') };
+}
+
+/** The viewer's own message moving them: getting up, following her, walking after her */
+const OWN_MOVES = /\b(?:follow(?:ed|s|ing)?|got up|gets? up|getting up|stood up|stands? up|standing up|rose|climb(?:ed|s|ing)? (?:off|out|up)|walk(?:ed|s|ing)?|went (?:after|with|in|over|to)|go(?:es)? (?:after|with)|head(?:ed|s|ing)? (?:after|to|for|toward|towards)|chas(?:e|ed|es|ing)|trail(?:ed|s|ing)? (?:after|behind)|step(?:ped|s)? (?:after|behind|toward|towards|in|into|out))\b/i;
+/** ...and notes that leave them where they were */
+const STAYS_PUT = /\b(?:sitting|sits|seated|lying|lies|laying|propped|reclin\w*|lounging|still on the (?:bed|couch|sofa))\b/i;
+
+/**
+ * Whether POV notes leave the viewer sitting or lying though their own last message has them get up or go after her.
+ * @param {string} own the viewer's own last message ('' when the message isn't theirs)
+ * @param {string} doing the notes' Doing line
+ * @returns {boolean}
+ */
+export function povLeftBehind(own, doing) {
+    const text = String(own ?? '').replace(/"[^"]*"|“[^”]*”/g, ' ');
+    return OWN_MOVES.test(text) && STAYS_PUT.test(String(doing ?? ''));
+}
+
+/**
+ * What the POV notes are asked again with, when they left the viewer behind.
+ * @param {string} viewer
+ * @param {string} own
+ * @returns {string}
+ */
+export function povMovesNote(viewer, own) {
+    return `Your notes left ${viewer} sitting or lying where they were, but ${viewer}'s own last message moves them: "${String(own ?? '').trim()}". `
+        + `They are up and moving now (getting up, following her, walking after her), standing or walking, with what they look at in the middle of the view. Write both lines again so.`;
 }
 
 /**
