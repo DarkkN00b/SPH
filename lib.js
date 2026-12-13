@@ -315,8 +315,12 @@ export function reconcileNegative(prompt, { style = [], rules = [], safety = [] 
     const tags = start < 0 ? all : all.slice(0, start);
     const rest = start < 0 ? [] : all.slice(start);
     const each = (/** @type {string[]} */ list) => list.flatMap(item => splitTags(item));
+    // A tag that says what isn't there draws it ("not looking at viewer"): what it names goes to the negative instead.
+    // Danbooru's own "no bra", "no humans" stay: the models know them
+    const negated = tags.map(tag => tag.match(/^(?:not|without|never)\s+(.+)$/i)?.[1]).filter(Boolean);
     const strong = new Set([...each(rules), ...each(safety)].map(tag => tag.toLowerCase()));
-    const kept = tags.filter(tag => !strong.has(tag.toLowerCase()));
+    const kept = tags.filter(tag => !strong.has(tag.toLowerCase()) && !/^(?:not|without|never)\s+/i.test(tag));
+    rules = [...rules, ...negated];
     const shown = new Set(kept.map(tag => tag.toLowerCase()));
     const seen = new Set();
     const negative = [...each(style).filter(tag => !shown.has(tag.toLowerCase())), ...each(rules), ...each(safety)].filter((tag) => {
@@ -2177,7 +2181,8 @@ export function calmShyFace(prompt) {
 }
 
 /** A breast shape the prompt gives (hanging breasts is one too: it has weight) */
-const BREAST_SHAPE = /^(?:sagging|perky|pointy|hanging) breasts$/i;
+// (and the writer's own: "swinging breasts" got sagging breasts on top, whose negative had hanging breasts)
+const BREAST_SHAPE = /^(?:sagging|perky|pointy|hanging|swinging|heavy|drooping|pendulous) breasts$/i;
 
 /**
  * Big breasts with weight: anime models draw large ones as round balloons that defy gravity, so with no shape
@@ -3233,6 +3238,11 @@ export function strokesTheBase(prompt) {
     }
     // All the way down, her hands brace on his thighs, and big breasts press against them (the user's call; four of four)
     const big = tags.some(tag => /^(?:large|huge|gigantic) breasts$/i.test(tag));
+    // (him standing over her: his thighs are kept out of that view, which reads as him sitting, so his hips)
+    const stands = tags.some(tag => /^(?:male feet|on floor)$/i.test(tag)) && tags.some(tag => /^standing$/i.test(tag));
+    if (deep && stands) {
+        return [...tags, ...sentence, 'Her hands grip his hips as she takes him all the way down.'].join(', ');
+    }
     if (deep) {
         return [...tags, ...sentence, big
             ? 'Her hands are braced on his thighs, and as she takes him all the way down her heavy breasts press against his thighs, squashed between her and him.'
@@ -3242,7 +3252,7 @@ export function strokesTheBase(prompt) {
     const pick = [...String(prompt ?? '')].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) >>> 0, 11) % 2;
     // The other half, her hands brace on his thighs to hold herself up (the user's call; four of four)
     if (!herHand && pick) {
-        return [...tags, ...sentence, 'Her hands are braced on his thighs on either side, holding herself up as she sucks.'].join(', ');
+        return [...tags, ...sentence, stands ? 'Her hands grip his hips, holding on as she sucks.' : 'Her hands are braced on his thighs on either side, holding herself up as she sucks.'].join(', ');
     }
     return [...tags, 'handjob', 'penis grab', ...sentence, 'Her fist is wrapped around the base of his shaft, stroking what doesn\'t fit in her mouth.'].join(', ');
 }
@@ -3361,7 +3371,9 @@ export function addCumshot(prompt, description = '') {
                 kept.splice(i, 1);
             }
         }
-        kept.push(...['full body', 'high angle', 'from above', 'on floor', 'male feet', 'pov hands', "hand on another's head"].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+        // (his hand not put back on her head when the scene has his hands on his hips)
+        const onHips = /\bhands? (?:on|resting on|planted on) (?:his )?hips\b/i.test(`${prompt} ${description}`);
+        kept.push(...['full body', 'high angle', 'from above', 'on floor', 'male feet', ...(onHips ? [] : ['pov hands', "hand on another's head"])].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
     }
     if (pov && !standing) {
         for (let i = kept.length - 1; i >= 0; i--) {
@@ -3706,6 +3718,12 @@ export function fixOverEdgeView(prompt) {
         return { prompt: text, side: false };
     }
     const kept = tags.filter(tag => !VIEW_FROM_ABOVE.test(tag));
+    // (and not straight-on, which his view's angle gave standing sex)
+    for (let i = kept.length - 1; i >= 0; i--) {
+        if (/^straight-on$/i.test(kept[i])) {
+            kept.splice(i, 1);
+        }
+    }
     kept.push(...['from side', 'faceless male'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
     const sentence = (start < 0 ? [] : all.slice(start)).join(', ')
         .replace(/\b(?:seen )?(?:from above )?through (?:his|the man's|your) (?:own )?eyes(?: from above)?\b/i, 'Seen from the side')
@@ -5346,9 +5364,10 @@ export const LORA_PRESETS = [
     // stretched them bigger (leaning over him they went round as balloons), and in her own view it drew a man in
     // front of her or two pairs (solo focus and pov hands: it's him lying there, under her). At 0.5 they spread as well as at 0.8 and grew less
     { label: 'Sagging Breasts', match: /^sagging[\s_-]*breasts/i, architecture: 'anima',
-        when: `flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach, cum on breasts, penis on breasts, paizuri = 0; ${whenBare(['lying on back', 'on back', 'lying on side', 'on side', 'lying', 'missionary', 'mating press'])}, breasts apart`,
+        // (nor with her chest pressed down: face down, top-down bottom-up)
+        when: `flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach, face down, top-down bottom-up, breasts squished, cum on breasts, penis on breasts, paizuri = 0; ${whenBare(['lying on back', 'on back', 'lying on side', 'on side', 'lying', 'missionary', 'mating press'])}, breasts apart`,
         add: 'sagging breasts, breasts apart', strength: 0.5, was: [0.8],
-        wasWhen: [`flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach = 0; ${whenBare(['lying on back', 'on back', 'lying on side', 'on side', 'lying', 'missionary', 'mating press'])}, breasts apart`, 'female pov, prone bone, lying on stomach, on stomach = 0; lying on back, on back, lying on side, on side, lying, missionary, mating press, breasts apart',
+        wasWhen: [`flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach, cum on breasts, penis on breasts, paizuri = 0; ${whenBare(['lying on back', 'on back', 'lying on side', 'on side', 'lying', 'missionary', 'mating press'])}, breasts apart`, `flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach = 0; ${whenBare(['lying on back', 'on back', 'lying on side', 'on side', 'lying', 'missionary', 'mating press'])}, breasts apart`, 'female pov, prone bone, lying on stomach, on stomach = 0; lying on back, on back, lying on side, on side, lying, missionary, mating press, breasts apart',
             'flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach = 0; lying on back, on back, lying on side, on side, lying, missionary, mating press, breasts apart'] },
     // A slider, perky (below 0) to sagging (civitai.com/models/2533936, its Anima version): breasts with weight,
     // wherever they show; its trigger is breasts. At 1 it hardly showed on MiaoMiao; 2 is the most. Without it,
@@ -5365,8 +5384,10 @@ export const LORA_PRESETS = [
     // style drift (trained by block weight). Without it, leaning over him they went round (one seed of two)
     { label: 'Hanging Breasts', match: /hanging[\s_-]*breasts/i, architecture: 'anima',
         // (not with her chest down on the bed: they pushed out sideways from under her, Bella's test)
-        when: `top-down bottom-up, face down, head on bed, breasts squished, lying on stomach, on stomach, prone bone = 0; hanging breasts, ${whenBare(['all fours', 'doggystyle', 'bent over'])}`, add: 'hanging breasts', strength: 0.8,
-        wasWhen: ['hanging breasts, all fours, doggystyle, bent over, top-down bottom-up', `hanging breasts, ${whenBare(['all fours', 'doggystyle', 'bent over', 'top-down bottom-up'])}`] },
+        // (nor small breasts, which it made heavy)
+        when: `small breasts, flat chest, top-down bottom-up, face down, head on bed, breasts squished, lying on stomach, on stomach, prone bone = 0; hanging breasts, ${whenBare(['all fours', 'doggystyle', 'bent over'])}`, add: 'hanging breasts', strength: 0.8,
+        wasWhen: ['hanging breasts, all fours, doggystyle, bent over, top-down bottom-up', `hanging breasts, ${whenBare(['all fours', 'doggystyle', 'bent over', 'top-down bottom-up'])}`,
+            `top-down bottom-up, face down, head on bed, breasts squished, lying on stomach, on stomach, prone bone = 0; hanging breasts, ${whenBare(['all fours', 'doggystyle', 'bent over'])}`] },
     // Situational, each only for its own moment; tested on two seeds with and without (2026-12-11, MiaoMiao Harem 1.6).
     // A phone set down takes the room in (civitai.com/models/2923342, V3, made for MiaoMiao 1.6): from where it stands, at
     // furniture height, the act whole; in a side view of prone bone he lay on her instead of hovering above her. On ten
