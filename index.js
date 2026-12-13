@@ -1567,6 +1567,43 @@ async function wearsCondom(marker, message, character, bases) {
 }
 
 /**
+ * Runs a picture's prompt through its steps in order (see preparePicture): a step gives the prompt back, or
+ * { prompt, negative }, and null leaves it as it is; negatives go into avoid. At debug level each step that changed
+ * the prompt is logged with what it added and took out, so a wrong picture can be traced to the step.
+ * @param {string} body
+ * @param {[string, (prompt: string) => string | { prompt: string, negative?: string | string[] } | null][]} steps
+ * @param {string[]} avoid gathers the negatives
+ * @returns {string}
+ */
+function runSteps(body, steps, avoid) {
+    const trace = [];
+    for (const [name, step] of steps) {
+        const result = step(body);
+        if (result === null || result === undefined) {
+            continue;
+        }
+        const prompt = typeof result === 'string' ? result : String(result.prompt ?? body);
+        const negative = typeof result === 'string' ? [] : [result.negative ?? []].flat().filter(Boolean);
+        avoid.push(...negative);
+        if (prompt !== body || negative.length) {
+            const before = new Set(splitTagsLower(body));
+            const after = new Set(splitTagsLower(prompt));
+            trace.push({ step: name, added: [...after].filter(tag => !before.has(tag)), removed: [...before].filter(tag => !after.has(tag)), negative });
+        }
+        body = prompt;
+    }
+    if (trace.length) {
+        console.debug(LOG_PREFIX, 'Prompt steps', trace);
+    }
+    return body;
+}
+
+/** @param {string} text */
+function splitTagsLower(text) {
+    return String(text ?? '').split(',').map(tag => tag.trim().toLowerCase()).filter(Boolean);
+}
+
+/**
  * Works out a picture's prompt, negative prompt and model type, and the outfit of each added character in it.
  * @param {import('./lib.js').Marker} marker
  * @param {any} message
@@ -1775,139 +1812,97 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         body = mergeBasePrompts(addPlace(body, place), bases.map(base => ({ looks: base.prompt, undressed: base.undressed, outfit: wearing[base.avatar], framing: framing[base.avatar] })),
             { rating: writerRating });
         // Her hair down when the description says so, over the style her looks give; her glasses off likewise
-        const hair = looseHair(body, marker.description);
-        body = hair.prompt;
-        avoid.push(...hair.negative);
-        const bare = glassesOff(body, marker.description);
-        body = bare.prompt;
-        avoid.push(...bare.negative);
-        body = ensureTags(body, kindTags.split(',').map(tag => tag.trim().toLowerCase()).filter(Boolean));
-        // The writer still slips in words like chestnut hair, which tag models draw orange, and "nothing explicit";
-        // and a closing sentence about whoever takes the photo, which draws them in it
-        body = withoutCameraTalk(fixLookTags(body));
-        // An arm's-length selfie is taken with the phone, so none shows in it and it's no one's eyes; someone
-        // else's photo of them isn't a selfie, or the phone ends up in their hand
-        const fixed = fixCamera(body, cameraMode, { ...holderLooks, alone });
-        body = fixed.prompt;
-        avoid.push(...fixed.negative);
-        // Through a man's own eyes (yours, or the one holding the camera), with no other man in view: no beard tags
-        // or "dark-haired man" in the sentence, which draw him in it, and male face in the negative
+        // Everything a picture's prompt goes through, in order: each step a rule in lib.js that gives the prompt back,
+        // or { prompt, negative }, whose negatives are gathered; null leaves it as it is. Logged at debug level: which
+        // step added or took out what
+        const sheathed = await wearsCondom(marker, message, character, bases);
         const others = bases.filter(base => base !== holder && framing[base.avatar] !== 'out').map(base => guessGender(base.prompt));
         const viewer = marker.kind === 'pov' ? guessGender('', personaSubject()?.text ?? '') : cameraMode === 'pov' && holder ? guessGender(holder.prompt) : '';
-        if (marker.kind === 'pov') {
-            body = fixPovEyes(body, { onlyOne: others.length === 1 });
-            avoid.push(...getViewerGuards(viewer, others));
-        }
-        if (viewer === 'male' && !others.includes('male')) {
-            const seen = fixPovScene(withoutViewerFace(body), { doing: String(marker.doing ?? ''), description: marker.description });
-            body = seen.prompt;
-            avoid.push(...seen.negative);
-        }
-        // A first-person view: its own hands only when they do something, her arms reaching to the viewer rather
-        // than around a neck that isn't in it, and its angle (from above at someone kneeling or lying), or it turns
-        // into a side view
-        // (hands as the prompt stands now: standing over her, the steps above gave him a hand on her head)
-        body = addPovAngle(fixPovBody(body, { hands: !idleHands || handsAtWork(body), onlyMan: viewer === 'male' && !others.includes('male') }));
-        // Her own view down at him as she rides him: what she sees, or the model puts him on top of her. He may look at
-        // the viewer, whose eyes are hers
-        const ride = fixHerRide(body);
-        if (ride.changed) {
-            body = ride.prompt;
-            avoid.splice(0, avoid.length, ...avoid.filter(tag => tag !== 'looking at viewer'));
-        }
-        // Reverse cowgirl seen from in front of her: his tags and straddling turn her round
-        body = fixReverseCowgirl(body);
-        // Her own photo in sex she can't shoot from her own eyes: from the side, both of them in it
-        const shot = herShotInSex(body);
-        body = shot.prompt;
-        avoid.push(...shot.negative);
-        // Prone bone: her flat, without the doggystyle words that put her on her knees
-        const prone = fixProneBone(body);
-        body = prone.prompt;
-        avoid.push(...prone.negative);
-        // Her head over the edge of the bed for his cock, through his own eyes: no model draws that face from above, so
-        // it's drawn from the side, landscape, where the Over the Edge LoRA works
-        const overEdge = fixOverEdgeView(body);
-        body = overEdge.prompt;
-        sideView = overEdge.side;
-        // Her legs around his waist as she lies on her back: he lies on her, or they go up in the air
-        body = fixLegLock(body);
-        // A tan man next to a pale woman: interracial, and the sentence says whose skin is darker, or his tan fades
-        // to hers
-        body = addSkinContrast(body);
-        // A phone photo, not a manga panel: no motion or emphasis lines (an orgasm keeps its trembling); and a close
-        // shot's soft background, as a phone camera gives it
-        // What the act needs bare is out of the way: panties aside, pajama bottoms down
-        body = bareForAct(body);
-        // Nude with her lower body in it, her pussy is drawn, not a blank mound
-        body = showPussy(body);
-        // Her breasts stay in the top she has on, unless something bares them
-        // (her own outfit, when one of them is a woman: his t-shirt doesn't cover her)
+        const hisView = viewer === 'male' && !others.includes('male');
         const hers = bases.filter(base => framing[base.avatar] !== 'out' && guessGender(base.prompt) === 'female');
-        const covered = coveredByTop(body, marker.description, hers.length ? hers.map(base => wearing[base.avatar] ?? '').join(', ') : null);
-        body = covered.prompt;
-        // Walking off to another room with her back to the camera: that room ahead of her, the one she leaves behind him
-        const heading = towardRoom(body, marker.description, marker.kind === 'pov' ? String(marker.doing ?? '') : '');
-        body = heading.prompt;
-        // A shirt's tail is its hem, not an animal's
-        const hem = shirtHem(body);
-        body = hem.prompt;
-        // Sex that looks lived: sweat, her wetness, breathing hard, movement
-        body = addSexHeat(body);
-        // Resting on her side in his view: her upper body facing him, not her ass turned to the camera
-        const resting = restingFront(body);
-        body = resting.prompt;
-        // Riding him on a bench or chair from the side: him sitting up under her, not lying flat on it
-        const seated = seatedRide(body);
-        body = seated.prompt;
-        // A blowjob with her hands free: half the time her fist strokes the base of what doesn't fit in her mouth
-        body = strokesTheBase(body);
-        // ...and his cock wet with her spit
-        body = wetWithSpit(body);
-        // His mouth on her breast: sucking hard, his face buried in it, not a lick at the tip
-        const sucking = suckingHard(body);
-        body = sucking.prompt;
-        // A condom on him when the recent messages put one on him, or her card's rules make it the rule with a lover
-        if (await wearsCondom(marker, message, character, bases)) {
-            body = addCondom(body);
+        /** @type {[string, (prompt: string) => string | { prompt: string, negative?: string | string[] } | null][]} */
+        const steps = [
+            // Her hair down when the description says so, over the style her looks give; her glasses off likewise
+            ['looseHair', prompt => looseHair(prompt, marker.description)],
+            ['glassesOff', prompt => glassesOff(prompt, marker.description)],
+            ['kindTags', prompt => ensureTags(prompt, kindTags.split(',').map(tag => tag.trim().toLowerCase()).filter(Boolean))],
+            // The writer still slips in words like chestnut hair, which tag models draw orange, and "nothing explicit";
+            // and a closing sentence about whoever takes the photo, which draws them in it
+            ['fixLookTags', prompt => withoutCameraTalk(fixLookTags(prompt))],
+            // An arm's-length selfie is taken with the phone, so none shows in it and it's no one's eyes; someone
+            // else's photo of them isn't a selfie, or the phone ends up in their hand
+            ['fixCamera', prompt => fixCamera(prompt, cameraMode, { ...holderLooks, alone })],
+            // Through a man's own eyes (yours, or the one holding the camera), with no other man in view: no beard tags
+            // or "dark-haired man" in the sentence, which draw him in it, and male face in the negative
+            ['fixPovEyes', prompt => (marker.kind === 'pov' ? { prompt: fixPovEyes(prompt, { onlyOne: others.length === 1 }), negative: getViewerGuards(viewer, others) } : null)],
+            ['fixPovScene', prompt => (hisView ? fixPovScene(withoutViewerFace(prompt), { doing: String(marker.doing ?? ''), description: marker.description }) : null)],
+            // A first-person view: its own hands only when they do something (as the prompt stands now: standing over
+            // her, the step above gave him a hand on her head), her arms reaching to the viewer rather than around a
+            // neck that isn't in it, and its angle, or it turns into a side view
+            ['fixPovBody', prompt => addPovAngle(fixPovBody(prompt, { hands: !idleHands || handsAtWork(prompt), onlyMan: hisView }))],
+            // Her own view down at him as she rides him: what she sees, or the model puts him on top of her. He may look
+            // at the viewer, whose eyes are hers
+            ['fixHerRide', (prompt) => {
+                const ride = fixHerRide(prompt);
+                if (!ride.changed) {
+                    return null;
+                }
+                avoid.splice(0, avoid.length, ...avoid.filter(tag => tag !== 'looking at viewer'));
+                return ride.prompt;
+            }],
+            ['fixReverseCowgirl', prompt => fixReverseCowgirl(prompt)],
+            ['herShotInSex', prompt => herShotInSex(prompt)],
+            ['fixProneBone', prompt => fixProneBone(prompt)],
+            ['fixOverEdgeView', (prompt) => {
+                const overEdge = fixOverEdgeView(prompt);
+                sideView = overEdge.side;
+                return overEdge.prompt;
+            }],
+            ['fixLegLock', prompt => fixLegLock(prompt)],
+            ['addSkinContrast', prompt => addSkinContrast(prompt)],
+            ['bareForAct', prompt => bareForAct(prompt)],
+            ['showPussy', prompt => showPussy(prompt)],
+            // Her breasts stay in the top she has on, unless something bares them (her own outfit: his t-shirt doesn't cover her)
+            ['coveredByTop', prompt => coveredByTop(prompt, marker.description, hers.length ? hers.map(base => wearing[base.avatar] ?? '').join(', ') : null)],
+            // Walking away to another room: that room ahead of her, not the bed behind him
+            ['towardRoom', prompt => towardRoom(prompt, marker.description, marker.kind === 'pov' ? String(marker.doing ?? '') : '')],
+            ['shirtHem', prompt => shirtHem(prompt)],
+            ['addSexHeat', prompt => addSexHeat(prompt)],
+            ['restingFront', prompt => restingFront(prompt)],
+            ['seatedRide', prompt => seatedRide(prompt)],
+            ['strokesTheBase', prompt => strokesTheBase(prompt)],
+            ['wetWithSpit', prompt => wetWithSpit(prompt)],
+            // His mouth on her breast: sucking hard, his face buried in it, not a lick at the tip
+            ['suckingHard', prompt => suckingHard(prompt)],
+            // A condom on him when the recent messages put one on him, or her card's rules make it the rule with a lover
             // (its guards only with a condom in it: not on a selfie after the story mentions one)
-            if (/\bcondom\b/i.test(body)) {
-                avoid.push('pink condom', 'colored condom', 'condom wrapper');
-            }
-        }
-        // His finish caught as it happens: his cock and the ejaculation in it, the condom off for it
-        body = addCumshot(body, marker.description);
-        // His cum inside her: running down her thighs from behind, overflowing round him while he's in her
-        body = creampieLook(body);
-        // Her breasts from behind hang under her: no nipples twisted round into view
-        body = clearCondom(body);
-        const behind = breastsFromBehind(body, marker.description);
-        body = behind.prompt;
-        avoid.push(...behind.negative);
-        avoid.push(...sucking.negative, ...covered.negative, ...heading.negative, ...hem.negative);
-        avoid.push(...resting.negative, ...seated.negative);
-        // Love bites, not wounds
-        avoid.push(...markGuards(body));
-        // Feet draw with extra toes (the footjob LoRA's page asks for a fix for extra digits)
-        if (/(?:^|,\s*)footjob(?:,|$)/i.test(body)) {
-            avoid.push('extra toes', 'bad feet');
-        }
-        // A shy or nervous face stays shy: wide eyes with a grin or a laugh made it look crazed
-        const shy = calmShyFace(body);
-        body = shy.prompt;
-        avoid.push(...shy.negative);
-        const plain = withoutComicEffects(fixFlaccid(withoutCumRope(body)));
-        // Big breasts with weight, not balloons, unless someone's shape says otherwise
-        const weighed = addBreastWeight(plain.prompt);
-        body = addDepthOfField(weighed.prompt, { propped: cameraMode === 'propped' });
-        avoid.push(...plain.negative, ...weighed.negative);
-        if (settings.ratingTags) {
-            // Tag models draw nudity and sex reliably only with a rating tag that allows them
-            const rated = ratePicture(body, { style, rating: writerRating });
-            body = rated.prompt;
-            rating = rated.tags;
-            avoid.push(rated.negative);
-        }
+            ['addCondom', (prompt) => {
+                if (!sheathed) {
+                    return null;
+                }
+                const on = addCondom(prompt);
+                return { prompt: on, negative: /\bcondom\b/i.test(on) ? ['pink condom', 'colored condom', 'condom wrapper'] : [] };
+            }],
+            // His finish caught as it happens: his cock and the ejaculation in it, the condom off for it
+            ['addCumshot', prompt => addCumshot(prompt, marker.description)],
+            ['creampieLook', prompt => creampieLook(prompt)],
+            ['clearCondom', prompt => clearCondom(prompt)],
+            ['breastsFromBehind', prompt => breastsFromBehind(prompt, marker.description)],
+            ['markGuards', prompt => ({ prompt, negative: [...markGuards(prompt), ...(/(?:^|,\s*)footjob(?:,|$)/i.test(prompt) ? ['extra toes', 'bad feet'] : [])] })],
+            ['calmShyFace', prompt => calmShyFace(prompt)],
+            ['withoutComicEffects', prompt => withoutComicEffects(fixFlaccid(withoutCumRope(prompt)))],
+            ['addBreastWeight', prompt => addBreastWeight(prompt)],
+            ['addDepthOfField', prompt => addDepthOfField(prompt, { propped: cameraMode === 'propped' })],
+            ['ratePicture', (prompt) => {
+                if (!settings.ratingTags) {
+                    return null;
+                }
+                const rated = ratePicture(prompt, { style, rating: writerRating });
+                rating = rated.tags;
+                return rated;
+            }],
+        ];
+        body = runSteps(body, steps, avoid);
     } else if (bases.length && !written) {
         body = [...bases.map(base => base.prompt), body].join(' ');
     }
@@ -3593,7 +3588,6 @@ async function writeSheet(job) {
         return { ok: false, error: 'the message is gone' };
     }
     const swipeId = Number(message.swipe_id) || 0;
-    const settings = getSettings();
     const character = findCharacter(message.is_user ? undefined : message)?.character;
     const chatNotes = getChatNotes();
 
