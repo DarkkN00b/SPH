@@ -1904,6 +1904,38 @@ export function seatedRide(prompt) {
     return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start)), said].join(', '), negative: [`lying on ${seat.replace(/^park /i, '')}`, 'lying'] };
 }
 
+/** A top she has on, and what bares her breasts anyway */
+const TOP_WORN = /^(?:[\w-]+ )*(?:shirt|t-shirt|tee|tshirt|oversized shirt|hoodie|sweater|blouse|tank top|crop top|camisole|dress|sundress|nightgown|nightie|pajamas|pyjamas|cardigan|jersey|turtleneck|uniform|school uniform|serafuku|sweatshirt)$/i;
+const TOP_OPENED = /^(?:breasts out|topless|shirt lift|clothes lift|shirt pull|clothes pull|open shirt|open clothes|unbuttoned|partially unbuttoned|undressing|off shoulder|bra pull|bra lift|naked shirt|shirt pulled up|dress pulled down|dress pulled up over breasts|breasts outside|one breast out|nipple slip|lifted by self|no shirt|shirt removed|topless female|downblouse|see-through|wet shirt|paizuri|titjob|titfuck|breast sucking|nipple sucking|licking nipple|nipple licking|nipple tweak|nipple pinch|cum on breasts|breast grab under clothes|grabbing own breast under clothes)$/i;
+const BARE_BREAST_TAG = /^(?:bare breasts|nipples|(?:[\w-]+ )+nipples|areolae|(?:[\w-]+ )+areolae|exposed breasts)$/i;
+const BREASTS_BARED_SAID = /\b(?:breasts?|tits?|boobs?|nipples?|chest)\b[^.]{0,40}\b(?:bare|out|exposed|spill(?:ing|s)?|free|naked|uncovered)\b|\b(?:shirt|tee|t-shirt|top|dress|hoodie|sweater|blouse|nightie|nightgown)\b[^.]{0,30}\b(?:pulled|rucked|hiked|lifted|shoved|bunched|up over|off|open|unbuttoned|down)\b|\b(?:topless|naked|nude|bare-chested)\b/i;
+
+/**
+ * Her breasts stay in the top she's wearing unless something bares them: the writer tagged "bare breasts, nipples" with
+ * her in his oversized tee, and it drew her breasts out of the shirt (Tsubame, the user's catch). With a top on, nothing
+ * opening it (a shirt lift, breasts out, an act on her breasts) and the description not saying they're out, the bare
+ * tags go; no bra under it makes her nipples show through the fabric.
+ * @param {string} prompt
+ * @param {string} [description] the picture's own description
+ * @returns {{ prompt: string, negative: string[] }}
+ */
+export function coveredByTop(prompt, description = '') {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const rest = start < 0 ? [] : all.slice(start);
+    const has = (/** @type {RegExp} */ re) => tags.some(tag => re.test(tag));
+    if (!has(TOP_WORN) || !has(BARE_BREAST_TAG) || has(TOP_OPENED) || has(/^(?:nude|completely nude|naked)$/i)
+        || BREASTS_BARED_SAID.test(String(description ?? '')) || rest.some(piece => BREASTS_BARED_SAID.test(piece))) {
+        return { prompt: String(prompt ?? ''), negative: [] };
+    }
+    const kept = tags.filter(tag => !BARE_BREAST_TAG.test(tag));
+    if (has(/^(?:no bra|braless)$/i) && !kept.includes('covered nipples')) {
+        kept.push('covered nipples');
+    }
+    return { prompt: [...kept, ...rest].join(', '), negative: ['bare breasts', 'breasts out', 'topless', 'exposed breasts'] };
+}
+
 /** What already shows her pussy, or keeps it out of the picture */
 const PUSSY_SHOWN = /^(?:pussy|sex|vaginal|anal|cunnilingus|fingering|spread pussy|pussy focus|cum in pussy|cumdrip|after vaginal|masturbation)$/i;
 const PUSSY_HIDDEN = /^(?:upper body|portrait|close-up|face|bust|covering crotch|covering pussy|covering privates|hand on own crotch|hand between legs|partially submerged|in water|bathing|bathtub|bubble bath|towel|blanket|under covers|lying on stomach|on stomach|prone bone|face down|top-down bottom-up|legs together|crossed legs|against wall|pressed against wall|against glass|breasts on glass|breast press)$/i;
@@ -2904,13 +2936,23 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
     // (what he's doing is his own: "Standing in front of her"; in the description, he has to be the one standing)
     const standingOver = has(/^(?:standing|standing male)$/i) || /\b(?:stands?|standing|stood)\b/i.test(String(doing ?? ''))
         || /\b(?:he|i'm|i am|you)\b[^.]{0,30}\b(?:stands?|standing|stood)\b/i.test(String(description ?? ''));
+    // ...but kneeling on the bed as he stands at its side, her face is level with his crotch: the floor view put her down
+    // between his feet, his cock far from her lips (Tsubame "kneeling on the bed", the user's catch)
+    const herOnBed = has(/^(?:on bed|kneeling on bed)$/i)
+        || /\b(?:kneel(?:s|ing)?|on (?:her|my) knees)\b[^.]{0,30}\bon (?:the |his |her )?bed\b/i.test(String(description ?? ''));
+    const overFloor = standingOver && !herOnBed;
+    // His hands where the message puts them (on his hips): no hand of his on her head then
+    const hisHandsBusy = /\bhands? (?:on|resting on|planted on) (?:his )?hips\b/i.test(`${doing ?? ''} ${description ?? ''}`);
     // His feet on the floor either side of her knees and his hand down on her head are what make it read as him standing
     // (without them his thighs filled the bottom of the frame as if he sat: two of two right with them, the blowjob and
     // the facial)
-    if (has(BEFORE_HIM) && has(ORAL_BEFORE_HIM) && standingOver) {
+    if (has(BEFORE_HIM) && has(ORAL_BEFORE_HIM) && overFloor) {
         tags = tags.filter(tag => !/^(?:upper body|cowboy shot|close-up|between legs|spread legs|sitting|legs|hand on another's (?:thigh|knee)|hands on another's (?:thighs|knees))$/i.test(tag));
-        tags.push(...['standing', 'full body', 'high angle', 'from above', 'on floor', 'male feet', 'pov hands', "hand on another's head"].filter(tag => !has(new RegExp(`^${tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'))));
-        sentence = [...sentence, 'His feet stand on the floor at the bottom of the frame either side of her knees, the floor all around her, his hand resting on top of her head as he stands over her.'];
+        const his = hisHandsBusy ? [] : ['pov hands', "hand on another's head"];
+        tags.push(...['standing', 'full body', 'high angle', 'from above', 'on floor', 'male feet', ...his].filter(tag => !has(new RegExp(`^${tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'))));
+        sentence = [...sentence, hisHandsBusy
+            ? 'His feet stand on the floor at the bottom of the frame either side of her knees, the floor all around her, as he stands over her.'
+            : 'His feet stand on the floor at the bottom of the frame either side of her knees, the floor all around her, his hand resting on top of her head as he stands over her.'];
         // ...and his cock from his own crotch at the bottom edge, his belly just in it: without it, it hung from her
         // mouth down onto her chest, from no one (the user's call; with it, eight of eight came from him)
         if (!has(/^pov crotch$/i)) {
@@ -2924,6 +2966,19 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
         negative.push('sitting', 'futanari', 'male thighs', 'thighs', 'lap', 'chair', 'sitting on bed');
     } else if (has(BEFORE_HIM) && has(ORAL_BEFORE_HIM) && !has(/^(?:full body|cowboy shot|wide shot|feet)$/i)) {
         tags = tags.filter(tag => !/^(?:pussy|shaved pussy|pubic hair|female pubic hair|cleft of venus)$/i.test(tag));
+        // He stands at the bed and she kneels on it: up close, his cock from his own crotch at her face, her standing
+        // tag gone (it's his), nothing of his feet or the floor
+        if (standingOver) {
+            tags = tags.filter(tag => !/^(?:standing|standing male|on floor|male feet|full body|high angle)$/i.test(tag));
+            if (!has(/^pov crotch$/i)) {
+                tags.push('pov crotch');
+            }
+            const inMouth = has(/^(?:fellatio|deepthroat|irrumatio|oral)$/i);
+            sentence = [...sentence, inMouth
+                ? 'She kneels at the edge of the bed with her face level with his crotch, his cock jutting out from his own crotch at the bottom edge of the frame straight into her mouth.'
+                : 'She kneels at the edge of the bed with her face level with his crotch, his cock jutting out from his own crotch at the bottom edge of the frame, its tip right in front of her lips.'];
+            negative.push('on floor', 'male feet', 'standing');
+        }
         if (!has(/^(?:upper body|portrait|close-up)$/i)) {
             tags.push('upper body');
         }

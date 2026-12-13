@@ -80,6 +80,7 @@ import {
     calmShyFace,
     bareForAct,
     showPussy,
+    coveredByTop,
     suckingHard,
     restingFront,
     seatedRide,
@@ -1804,6 +1805,9 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         body = bareForAct(body);
         // Nude with her lower body in it, her pussy is drawn, not a blank mound
         body = showPussy(body);
+        // Her breasts stay in the top she has on, unless something bares them
+        const covered = coveredByTop(body, marker.description);
+        body = covered.prompt;
         // Sex that looks lived: sweat, her wetness, breathing hard, movement
         body = addSexHeat(body);
         // Resting on her side in his view: her upper body facing him, not her ass turned to the camera
@@ -1833,7 +1837,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         const behind = breastsFromBehind(body, marker.description);
         body = behind.prompt;
         avoid.push(...behind.negative);
-        avoid.push(...sucking.negative);
+        avoid.push(...sucking.negative, ...covered.negative);
         avoid.push(...resting.negative, ...seated.negative);
         // Love bites, not wounds
         avoid.push(...markGuards(body));
