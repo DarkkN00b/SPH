@@ -104,6 +104,8 @@ import {
     addCondom,
     phoneSetDown,
     buildSendPhotoRequest,
+    withoutViewerClause,
+    withoutViewerName,
     reconcileNegative,
     withoutAskedFor,
     condomState,
@@ -1834,8 +1836,10 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['fixCamera', prompt => fixCamera(prompt, cameraMode, { ...holderLooks, alone })],
             // Through a man's own eyes (yours, or the one holding the camera), with no other man in view: no beard tags
             // or "dark-haired man" in the sentence, which draw him in it, and male face in the negative
-            ['fixPovEyes', prompt => (marker.kind === 'pov' ? { prompt: fixPovEyes(prompt, { onlyOne: others.length === 1 }), negative: getViewerGuards(viewer, others) } : null)],
-            ['fixPovScene', prompt => (hisView ? fixPovScene(withoutViewerFace(prompt), { doing: String(marker.doing ?? ''), description: marker.description }) : null)],
+            // (and their name out of the sentence: "Yui walks ahead of John" can draw John)
+            ['fixPovEyes', prompt => (marker.kind === 'pov' ? { prompt: withoutViewerName(fixPovEyes(prompt, { onlyOne: others.length === 1 }), String(personaSubject()?.name ?? getContext().name1 ?? ''), viewer || 'male'), negative: getViewerGuards(viewer, others) } : null)],
+            // (and the sentence doesn't put him in as someone in it: "as a faceless man kneels behind her" drew him from the side)
+            ['fixPovScene', prompt => (hisView ? fixPovScene(withoutViewerClause(withoutViewerFace(prompt)), { doing: String(marker.doing ?? ''), description: marker.description }) : null)],
             // A first-person view: its own hands only when they do something (as the prompt stands now: standing over
             // her, the step above gave him a hand on her head), her arms reaching to the viewer rather than around a
             // neck that isn't in it, and its angle, or it turns into a side view
@@ -4982,6 +4986,9 @@ ${tagFields}
                 <input type="search" id="pp_card_search" class="text_pole" placeholder="Search your cards to add one…" autocomplete="off">
                 <div id="pp_card_results" class="pp_card_results"></div>
                 <div id="pp_cards" class="pp_cards"></div>
+                <div class="pp_buttons">
+                    <div id="pp_cards_reset" class="menu_button" title="Forget every character's base prompt and Undressed looks, you and side characters included, and any you removed: each is written afresh from their card the next time a picture needs them">Remove every character</div>
+                </div>
 
                 <div id="pp_character_block" class="pp_character_block">
                     <h4 id="pp_character_title">This character's pictures</h4>
@@ -5330,6 +5337,28 @@ ${tagFields}
     });
 
     $('#pp_card_search').on('input', renderCardResults);
+    // Every character forgotten at once, to have them written afresh from their cards (each is added again on its
+    // own the next time a picture needs them, unlike one removed by hand)
+    $('#pp_cards_reset').on('click', async () => {
+        const count = Object.keys(settings.basePrompts).length;
+        if (!count) {
+            toastr.info('There are no characters to remove.', TOAST_TITLE);
+            return;
+        }
+        const context = getContext();
+        const sure = await context.callGenericPopup(`<p>Remove all ${count} characters (you and side characters included)? Each is written afresh from their card the next time a picture needs them. Each chat's Looks sheet stays: write it again with ↻ in a message for fresh looks there too.</p>`,
+            context.POPUP_TYPE.CONFIRM, '', { okButton: 'Remove all', cancelButton: 'Cancel' });
+        if (!sure) {
+            return;
+        }
+        settings.basePrompts = {};
+        settings.removedCards = {};
+        context.saveSettingsDebounced();
+        renderCards();
+        renderCardResults();
+        onCardsChanged();
+        toastr.success(`Removed ${count} characters.`, TOAST_TITLE);
+    });
     renderCards();
 }
 

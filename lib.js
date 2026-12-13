@@ -2188,8 +2188,10 @@ export function fixFlaccid(prompt) {
     if (tags.some(tag => HARD_ACT.test(tag) || HARD_TOUCH.test(tag))) {
         return tags.some(flaccid) ? dropTags(tags, flaccid).join(', ') : String(prompt ?? '');
     }
+    // (through his own eyes only with his penis in view: cuddling after, it drew one into the picture)
+    const own = tags.some(tag => /^(?:pov|male pov)$/i.test(tag));
     const done = tags.some(tag => /^after sex$/i.test(tag)) && tags.some(tag => /^\d\+?boys?$/i.test(tag))
-        && tags.some(tag => /^(?:nude|completely nude|naked|penis)$/i.test(tag));
+        && tags.some(tag => (own ? /^penis$/i : /^(?:nude|completely nude|naked|penis)$/i).test(tag));
     if (!done || tags.some(flaccid)) {
         return String(prompt ?? '');
     }
@@ -2906,10 +2908,13 @@ export function fixPovBody(prompt, { hands, onlyMan = false }) {
     const lyingBack = hisView && tags.some(tag => /^(?:on back|lying on back|missionary|mating press)$/i.test(tag)) && !tags.some(tag => /^(?:fellatio|irrumatio|deepthroat)$/i.test(tag));
     // Her own view lying on her back, him on his stomach between her legs: both tags turned her over
     const herBack = !hisView && tags.some(tag => /^(?:on back|lying on back)$/i.test(tag));
+    const hersOnHim = /\bher (?:hands?|nails|fingers|arms?)\b[^.]{0,20}\b(?:on|in|around|gripping|clutching|digging into)\s+(?:his|my)\s+(?:shoulders?|back|neck)\b/i.test(tags.filter(isSentence).join(' '));
     // Her ankles crossed behind the viewer's back aren't in his view: the model crossed her legs in front of her
     const kept = dropTags(tags, tag => (!hands && /^pov hands$/i.test(tag)) || (herBack && /^(?:lying )?on stomach$/i.test(tag)) || /^crossed ankles$/i.test(tag) || (onlyMan && hisView && FACELESS_MAN.test(tag))
         || (lyingBack && /^(?:looking up|head back|head tilt|upside-down)$/i.test(tag)))
         .map(tag => (hisView && /^(?:arms around (?:another's )?neck|arm around (?:another's )?neck)$/i.test(tag) ? 'reaching towards viewer' : tag))
+        // ...and her hands on his shoulders or back, which aren't in his view either: tagged, they became his hands on hers
+        .map(tag => (hisView && hersOnHim && /^(?:hands? on another's (?:shoulders?|back|neck)|grabbing another's shoulders?)$/i.test(tag) ? 'reaching towards viewer' : tag))
         // His own body comes in at the bottom, nearest his eyes: "his hips at the top of the frame" turned her upside down
         .map(tag => (hisView && isSentence(tag) ? tag.replace(HIS_BODY_AT_TOP, '$1$2bottom $3') : tag));
     return [...new Set(kept)].join(', ');
@@ -2955,6 +2960,11 @@ export function looseHair(prompt, description = '') {
     const women = tags.find(tag => /^\d\+?girls?$/i.test(tag));
     const tied = tags.filter(tag => TIED_HAIR.test(tag));
     if (!HAIR_LOOSE.test(String(description ?? '')) || (women && !/^1girl$/i.test(women)) || !tied.length) {
+        // ...and "hair down" beside her tied hair, with nothing saying it's loose, goes: both came out of one
+        // picture (Tsubame in twintails, hair down from the chat's outfit line)
+        if (tied.length && !HAIR_LOOSE.test(String(description ?? '')) && tags.some(tag => /^(?:hair down|loose hair)$/i.test(tag))) {
+            return { prompt: [...tags.filter(tag => !/^(?:hair down|loose hair)$/i.test(tag)), ...(start < 0 ? [] : all.slice(start))].join(', '), negative: [] };
+        }
         return { prompt: String(prompt ?? ''), negative: [] };
     }
     const at = tags.findIndex(tag => TIED_HAIR.test(tag));
@@ -2962,7 +2972,58 @@ export function looseHair(prompt, description = '') {
     if (!kept.some(tag => /^(?:hair down|loose hair)$/i.test(tag))) {
         kept.splice(at, 0, 'hair down');
     }
-    return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start))].join(', '), negative: tied };
+    // ...and out of the sentence: "a woman with loose twintails" drew them, with twintails in the negative
+    const styles = tied.map(tag => tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+    const tiedSaid = new RegExp(`\\s*\\b(?:with\\s+)?(?:(?:her|loose|messy|undone|half-undone|falling|long|brown|black|blonde|dark)\\s+)*(?:${styles})\\b`, 'gi');
+    const sentence = (start < 0 ? [] : all.slice(start)).map(piece => piece.replace(tiedSaid, '').replace(/\s{2,}/g, ' ').trim()).filter(Boolean);
+    return { prompt: [...kept, ...sentence].join(', '), negative: tied };
+}
+
+/**
+ * Through someone's own eyes, the sentence doesn't name them: "Yui walks ahead of John" can draw John. Their name
+ * becomes him or her (his, her for "John's").
+ * @param {string} prompt
+ * @param {string} name The viewer's name
+ * @param {'male' | 'female' | ''} gender
+ * @returns {string}
+ */
+export function withoutViewerName(prompt, name, gender = 'male') {
+    const first = String(name ?? '').trim().split(/\s+/)[0];
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    if (!first || start < 0) {
+        return String(prompt ?? '');
+    }
+    const escaped = first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const [obj, poss] = gender === 'female' ? ['her', 'her'] : ['him', 'his'];
+    const said = all.slice(start).join(', ')
+        .replace(new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?:'s|’s)(?![\\p{L}\\p{N}_])`, 'gu'), poss)
+        .replace(new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'gu'), obj);
+    return [...all.slice(0, start), said].join(', ');
+}
+
+/**
+ * Through a man's own eyes, the sentence doesn't describe him as someone in it: the writer's "as a faceless man kneels
+ * behind her with his hands on her hips" drew him from the side, a whole man, in landscape (Tsubame, the user's catch).
+ * What shows of him stays ("his hands on her hips and his cock in her").
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function withoutViewerClause(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    if (start < 0) {
+        return String(prompt ?? '');
+    }
+    const man = String.raw`(?:a|the)\s+(?:(?:faceless|unseen|headless|nameless|naked|nude|bare|shirtless)\s+)*(?:man|guy|male)`;
+    const said = all.slice(start).join(', ')
+        .replace(new RegExp(String.raw`\b${man}'s\b`, 'gi'), 'his')
+        .replace(new RegExp(String.raw`,?\s*\b(?:as|while|and|with)\s+${man}\b[^.;]*?\bwith\s+`, 'gi'), ', ')
+        .replace(new RegExp(String.raw`,?\s*\b(?:as|while|and)\s+${man}\b[^,.;]*`, 'gi'), '')
+        // ...nor his pose as "he": "as he kneels upright behind her" (his hands, his cock in her stay)
+        .replace(/,?\s*\b(?:as|while|and)\s+he\s+(?:is\s+)?(?:kneels|kneeling|stands|standing|lies|lying|sits|sitting|leans|leaning|crouches|crouching|squats|squatting|reclines|reclining)\b[^,.;]*/gi, '')
+        .replace(/\s+([,.])/g, '$1');
+    return [...all.slice(0, start), said].join(', ');
 }
 
 /**
@@ -2985,6 +3046,11 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
     const about = `${doing}. ${description}`;
     const negative = [];
     const has = (/** @type {RegExp} */ pattern) => tags.some(tag => pattern.test(tag));
+    // On his back is his own pose with her on top of him or lying on his chest: tagged, she was drawn on hers
+    if (has(/^(?:cowgirl position|reverse cowgirl position|girl on top|straddling|head on chest|cheek on chest|lying on person|on top of male)$/i)
+        && !has(/^(?:missionary|mating press|leg lock)$/i)) {
+        tags = tags.filter(tag => !/^(?:on back|lying on back)$/i.test(tag));
+    }
 
     if (has(/^cunnilingus$/i) && !has(/^(?:69|sixty-nine)$/i)) {
         tags = tags.filter(tag => !ORAL_ON_HER.test(tag));
@@ -3209,6 +3275,10 @@ export function strokesTheBase(prompt) {
             : 'Her hands are braced on his thighs as she takes him all the way down.'].join(', ');
     }
     const herHand = /\b(?:her|she)\b[^.]{0,40}\b(?:hand|hands|fist|fingers)\b[^.]{0,30}\b(?:around|on|stroking|pumping|wrapped|grips?|holds?)\b[^.]{0,20}\b(?:cock|penis|shaft|base|dick)\b/i.test(said);
+    // (the writer already put her hands somewhere: "her hands braced on his thighs" got "her hands grip his hips" too)
+    if (/\b(?:her|both(?: of her)?|one of her|one|each) (?:hands?|fingers|palms?)\b[^.]{0,25}\b(?:on|braced|gripping|grip|holding|resting|clutching|dug)\b/i.test(said) && !herHand) {
+        return String(prompt ?? '');
+    }
     const pick = [...String(prompt ?? '')].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) >>> 0, 11) % 2;
     // The other half, her hands brace on his thighs to hold herself up (the user's call; four of four)
     if (!herHand && pick) {
@@ -4855,6 +4925,9 @@ export function parsePovReply(reply) {
 /** Words that suggest a photo was taken upright: one person, an outfit, a mirror shot */
 const PORTRAIT_HINTS = /\b(full[ -]?body|mirror|outfit|dress|standing|portrait|close[ -]?up|face)\b/i;
 
+/** A first-person view that's truly wide: a skyline, a crowd, a wide shot */
+const POV_WIDE = /\b(?:panorama|panoramic|skyline|scenery|horizon|cityscape|crowd|everyone|wide[ -]?(?:shot|angle))\b/i;
+
 /** Words that suggest a wide photo: a view or a scene with room in it */
 const LANDSCAPE_HINTS = /\b(panorama|panoramic|landscape|skyline|scenery|horizon|sunset|sunrise|beach|street|city|crowd|group|everyone|room|kitchen|table|plates|dinner|restaurant|view|wide[ -]?(shot|angle))\b/i;
 /** Words for a phone set down somewhere to take the picture by itself */
@@ -4904,6 +4977,11 @@ export function chooseOrientation(marker) {
     }
     if (marker.kind !== 'photo' && marker.kind !== 'pov') {
         return 'portrait';
+    }
+    // What you see through your own eyes is upright, someone close in front of you, unless it's truly wide: every view
+    // says "view" or "room", which put Tsubame on all fours in landscape, and the wide frame drew it from the side
+    if (marker.kind === 'pov') {
+        return POV_WIDE.test(marker.description) ? 'landscape' : 'portrait';
     }
     if (PORTRAIT_HINTS.test(marker.description)) {
         return 'portrait';

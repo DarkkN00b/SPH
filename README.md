@@ -304,7 +304,7 @@ Each section folds; **General** starts open.
 - **Kyrune and model:** source, Kyrune key, model and how Kyrune draws with it, model type, LoRAs, upscale, quality tags and negative prompt for that type, rating tags, style tags
 - **Prompts:** write prompts from the cards and the scene, prompt model; with sheets off, use zTracker's notes and which modules; extra tags for each kind (default for selfies: `selfie, looking at viewer`)
 - **Sheets:** keep sheets, switch zTracker off, the model that writes them, whether the chat model reads them and how far up the chat they go, each sheet's fields and settings, add, delete, import zTracker's modules (it asks before replacing sheets made from them before), and add the Looks sheet back
-- **Characters:** add the people in pictures on their own (the chat's characters, you, and their side characters); add cards; see, edit or rewrite each one's base prompt and Undressed looks for its model type; see or edit their outfit and hair in the open chat
+- **Characters:** add the people in pictures on their own (the chat's characters, you, and their side characters); add cards; see, edit or rewrite each one's base prompt and Undressed looks for its model type; see or edit their outfit and hair in the open chat; **Remove every character** forgets them all at once, to have each written afresh from their card the next time a picture needs them
 - **[Character]'s pictures** (one-on-one chats): sending photos on their own (saved on the card), and a model and model type for just that character (saved in your settings, because model names depend on your source)
 
 ## Commands
