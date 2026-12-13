@@ -662,7 +662,7 @@ function refreshAllMessages() {
 }
 
 /**
- * @typedef {{ url: string, prompt: string, negative: string, style: string, model: string, outfits?: Record<string, string>, intent?: string, doing?: string, place?: string, loras?: { id: string, strength: number }[] }} Picture
+ * @typedef {{ url: string, prompt: string, negative: string, style: string, model: string, outfits?: Record<string, string>, intent?: string, doing?: string, place?: string, loras?: { id: string, strength: number }[], propped?: boolean, sideView?: boolean }} Picture
  *   outfits: what each added character in it wears, by avatar; the next picture of them starts from it;
  *   intent: why it was sent, as the prompt writer saw it; doing: for a POV, what the user is doing;
  *   place: where it is, as tags; the next picture starts from it
@@ -1582,7 +1582,7 @@ async function wearsCondom(marker, message, character, bases) {
  * @param {{ promptOverride?: string, onStage?: (stage: string) => void }} [options]
  *   promptOverride: use this prompt exactly (from the ✎ editor); otherwise a new one is written;
  *   onStage: told what's happening, for the status line
- * @returns {Promise<{ prompt: string, negative: string, style: string, outfits?: Record<string, string>, intent?: string, place?: string, propped?: boolean }>}
+ * @returns {Promise<{ prompt: string, negative: string, style: string, outfits?: Record<string, string>, intent?: string, place?: string, propped?: boolean, sideView?: boolean, writerTrouble?: string, keepLoras?: { id: string, strength: number }[] }>}
  *   outfits: by avatar, saved with the picture so the next one starts from them; intent: why the photo is sent;
  *   place: where it is, saved so the next picture there starts from it; propped: the phone was set down somewhere, so it's landscape
  */
@@ -1617,7 +1617,17 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             avoid.push(ratePicture(prompt, { style }).negative);
         }
         const saved = getPhotos(message)[marker.key];
-        return finish(prompt, saved?.outfits, avoid, String(saved?.intent ?? ''), String(saved?.place ?? ''));
+        const made = finish(prompt, saved?.outfits, avoid, String(saved?.intent ?? ''), String(saved?.place ?? ''));
+        // Unchanged, it's the same picture: its own negative and LoRAs (its prompt holds their trigger words, which
+        // chose more of them), and either way its shape and set-down phone
+        const same = !!saved?.prompt && prompt === String(saved.prompt).trim();
+        return {
+            ...made,
+            ...(same && saved.negative ? { negative: String(saved.negative) } : {}),
+            ...(same && Array.isArray(saved.loras) ? { keepLoras: saved.loras } : {}),
+            ...(saved?.propped ? { propped: true } : {}),
+            ...(saved?.sideView ? { sideView: true } : {}),
+        };
     }
 
     // A POV always gets pov, the tag for a first-person view
@@ -2241,7 +2251,7 @@ async function requestPicture(marker, message, options = {}) {
     const character = findCharacter(message)?.character;
     // A POV on one of your messages goes to the character's gallery too
     const characterName = message.is_user ? character?.name || context.name2 : message.name || context.name2;
-    const { prompt, negative: written, style, outfits, intent, place, propped, sideView, writerTrouble } = await preparePicture(marker, message, { ...options, onStage });
+    const { prompt, negative: written, style, outfits, intent, place, propped, sideView, writerTrouble, keepLoras } = await preparePicture(marker, message, { ...options, onStage });
     const orientation = settings.autoOrientation ? (propped || sideView ? 'landscape' : chooseOrientation(asFrame(marker))) : '';
     const size = orientation ? getDimensions(orientation, settings.size) : null;
     const model = await pickModel(character);
@@ -2265,7 +2275,9 @@ async function requestPicture(marker, message, options = {}) {
         // The LoRAs for this model and what the prompt shows, with their trigger words
         // The card's own LoRAs too, such as the one that draws its character
         const own = cardLoras(character, kyruneLorasKey === settings.kyruneKey.trim() ? kyruneLoras ?? [] : []);
-        if (settings.loras.length || own.length) {
+        if (keepLoras) {
+            loras = keepLoras;
+        } else if (settings.loras.length || own.length) {
             ({ prompt: sent, loras } = chooseLoras(prompt, [...settings.loras.filter(lora => !own.some(item => item.id === lora.id)), ...own], {
                 architecture: getModelArchitecture(model), max: kyruneMaxLoras || KYRUNE_MAX_LORAS,
                 // One the key doesn't have (another account's) is left out, not sent
@@ -2283,7 +2295,7 @@ async function requestPicture(marker, message, options = {}) {
         onStage('Drawing the picture…');
         url = await makeWithImageGeneration({ command, prompt, negative, model, size });
     }
-    return url ? { url, prompt: sent, negative, style, model, ...(loras.length ? { loras } : {}), ...(outfits ? { outfits } : {}), ...(intent ? { intent } : {}), ...(place ? { place } : {}), ...(writerTrouble ? { writerTrouble } : {}) } : null;
+    return url ? { url, prompt: sent, negative, style, model, ...(loras.length ? { loras } : {}), ...(outfits ? { outfits } : {}), ...(intent ? { intent } : {}), ...(place ? { place } : {}), ...(propped ? { propped: true } : {}), ...(sideView ? { sideView: true } : {}), ...(writerTrouble ? { writerTrouble } : {}) } : null;
 }
 
 /**
