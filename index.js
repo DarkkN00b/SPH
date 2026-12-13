@@ -32,7 +32,6 @@ import {
     splitAtMarker,
     takeIntentLine,
     textSentWith,
-    findMissingTrackerNotes,
     findTrackerLooks,
     findTrackerOutfit,
     findTrackerValues,
@@ -233,11 +232,6 @@ const DEFAULT_SETTINGS = Object.freeze({
     useTracker: true,
     /** Which zTracker modules feed pictures, by module id; missing ones use usesTrackerModule's default */
     trackerModules: Object.freeze({}),
-    /**
-     * A zTracker module to run on a message before its pictures are made, when it has no notes there yet:
-     * a photo module kept off zTracker's after-each-reply run, so it costs a call only for pictures. '' for none.
-     */
-    photoModule: '',
     /**
      * Cards added under Characters, by avatar file name: { name, prompts: { [model type]: base prompt }, auto? }.
      * A base prompt is how the character always looks, written from the card; '' when the card has no single character.
@@ -825,9 +819,7 @@ function findSceneTracker(messageId) {
         return null;
     }
     const modules = getTrackerModules(context.extensionSettings.zTracker)
-        ?.filter(module => module.id === settings.photoModule || usesTrackerModule(module, settings.trackerModules))
-        // The photo module runs for each picture, so its older notes go stale like those of a module that runs after every reply
-        .map(module => (module.id === settings.photoModule ? { ...module, auto: true } : module)) ?? null;
+        ?.filter(module => usesTrackerModule(module, settings.trackerModules)) ?? null;
     return findTrackerValues(context.chat, messageId, { modules });
 }
 
@@ -918,11 +910,7 @@ function getPhotoMoment(marker, message, messageId) {
         return { before, after, when: 'latest', tracker: latest() };
     }
     // Notes that run after each reply describe a moment; a body sheet run once holds for the whole chat
-    const settings = getSettings();
     const momentIds = new Set(getPictureModules().filter(module => module.auto).map(module => module.id));
-    if (settings.photoModule && !isSheetTrackerOn()) {
-        momentIds.add(settings.photoModule);
-    }
     const earlier = messageId > 0 ? findSceneTracker(messageId - 1) : null;
     if (earlier?.values.some(entry => momentIds.has(entry.id))) {
         return { before, after, when: 'before', tracker: earlier };
@@ -2658,27 +2646,9 @@ function renderTrackerModules() {
                 settings.trackerModules[module.id] = !!$(this).prop('checked');
                 getContext().saveSettingsDebounced();
             });
-        const label = module.id === settings.photoModule ? `${module.name} (run before each picture)`
-            : module.auto ? module.name : `${module.name} (run by hand: its latest notes count from any message)`;
+        const label = module.auto ? module.name : `${module.name} (run by hand: its latest notes count from any message)`;
         box.append($('<label class="checkbox_label">').append(input, $('<span>').text(label)));
     }
-    const select = $('<select id="pp_photo_module" class="text_pole">').append($('<option>').val('').text('None'));
-    for (const module of modules) {
-        select.append($('<option>').val(module.id).text(module.name));
-    }
-    // A chosen module that's been switched off or deleted still shows, so the choice isn't lost unseen
-    if (settings.photoModule && !modules.some(module => module.id === settings.photoModule)) {
-        select.append($('<option>').val(settings.photoModule).text(`${settings.photoModule} (off or deleted in zTracker)`));
-    }
-    select.val(settings.photoModule).on('change', function () {
-        settings.photoModule = String($(this).val() ?? '');
-        getContext().saveSettingsDebounced();
-        renderTrackerModules();
-    });
-    box.append(
-        $('<label for="pp_photo_module">').append($('<small>').text('Run before each picture, when the message has no notes of its own from it (a module with Auto off in zTracker, so it runs only for pictures):')),
-        select,
-    );
     box.show();
 }
 
@@ -4446,14 +4416,6 @@ function setSheetTracker(on) {
 // ---------------------------------------------------------------------------------------------------------
 // Making pictures
 
-/** zTracker's badge on a message while one of its modules writes notes for it */
-const ZTRACKER_BUSY = '.ztracker-full-tracker-status';
-/**
- * How long to wait for zTracker, in ms. start: for it to begin on a message that just arrived;
- * quiet: without a badge before its modules count as done (they run one after another); max: in all.
- */
-const TRACKER_WAIT = { start: 3000, quiet: 2000, max: 5 * 60 * 1000, poll: 250 };
-
 /**
  * Whether zTracker is installed and switched on in SillyTavern's extension list. Its settings stay behind
  * when it's switched off, but then no notes come, so pictures don't wait for them.
@@ -4483,150 +4445,15 @@ function getPictureModules() {
 }
 
 /**
- * Waits while zTracker writes notes for this message, so the picture's prompt uses what happens in it
- * rather than the message before. Only when a module chosen for pictures runs by itself after replies.
+ * Makes sure a message's sheets are there before a picture's prompt is written from them (see checkSheets). With
+ * sheets off, zTracker's notes are read as they are: Phone Photos no longer waits for zTracker or runs its modules.
  * @param {number} messageId
  * @param {string} chatId
- * @param {{ justArrived?: boolean, onStage?: (stage: string) => void }} [options]
- *   justArrived: the message came in just now, so zTracker may not have started yet
- * @returns {Promise<'ready' | 'gone' | 'busy'>} gone: the chat changed; busy: zTracker was still at it after TRACKER_WAIT.max
- */
-async function waitForTracker(messageId, chatId, { justArrived = false, onStage = () => {} } = {}) {
-    const stillHere = () => getContext().getCurrentChatId() === chatId;
-    if (!getPictureModules().some(module => module.auto)) {
-        return stillHere() ? 'ready' : 'gone';
-    }
-    const busy = () => !!document.querySelector(`#chat .mes[mesid="${messageId}"] ${ZTRACKER_BUSY}`);
-    const pause = () => new Promise(resolve => setTimeout(resolve, TRACKER_WAIT.poll));
-    const started = Date.now();
-
-    // zTracker begins once SillyTavern has shown the message
-    while (justArrived && !busy() && Date.now() - started < TRACKER_WAIT.start) {
-        await pause();
-    }
-    if (!busy()) {
-        return stillHere() ? 'ready' : 'gone';
-    }
-
-    onStage('Waiting for zTracker\'s scene notes…');
-    let quietSince = 0;
-    while (Date.now() - started < TRACKER_WAIT.max) {
-        if (!stillHere()) {
-            return 'gone';
-        }
-        if (busy()) {
-            quietSince = 0;
-        } else {
-            quietSince ||= Date.now();
-            if (Date.now() - quietSince >= TRACKER_WAIT.quiet) {
-                return 'ready';
-            }
-        }
-        await pause();
-    }
-    console.warn(LOG_PREFIX, 'zTracker is still busy after the longest wait; no picture');
-    return stillHere() ? 'busy' : 'gone';
-}
-
-/**
- * The zTracker modules to run on a message before its pictures, in zTracker's order so each can read the
- * ones before it: the module chosen under "Run before each picture", and those that run by themselves
- * after replies but have no notes of their own there (zTracker failed, was stopped, didn't run there, or
- * the swipe only carries another swipe's notes).
- * @param {number} messageId
- * @returns {{ modules: import('./lib.js').TrackerModule[], problem: string }} problem: why none can run
- */
-function findModulesToRun(messageId) {
-    const settings = getSettings();
-    if (!settings.useTracker || !isTrackerOn()) {
-        return { modules: [], problem: '' };
-    }
-    const all = getTrackerModules(getContext().extensionSettings.zTracker) ?? [];
-    const message = getContext().chat[messageId];
-    if (settings.photoModule && !all.some(module => module.id === settings.photoModule)) {
-        return {
-            modules: [],
-            problem: `The zTracker module "${settings.photoModule}" set to run before each picture is off or deleted in zTracker. Switch it on, or set Run before each picture to None.`,
-        };
-    }
-    const missing = new Set(findMissingTrackerNotes(message, messageId, getPictureModules()).map(module => module.id));
-    const modules = all.filter(module => missing.has(module.id) || (module.id === settings.photoModule && !getOwnTrackerValue(message, module.id)));
-    return { modules, problem: '' };
-}
-
-/**
- * Has zTracker write a module's notes on a message, through its /ztracker-generate command.
- * @param {import('./lib.js').TrackerModule} module
- * @param {number} messageId
- * @param {string} chatId
- * @param {(stage: string) => void} onStage
- * @returns {Promise<string | null>} null when it wrote them; '' when the chat changed; otherwise why not
- */
-async function runTrackerModule(module, messageId, chatId, onStage) {
-    const context = getContext();
-    const id = module.id;
-    const hasNotes = () => !!getOwnTrackerValue(getContext().chat[messageId], id);
-    // Module ids are made of letters, digits and dashes; anything else can't be put into a command safely
-    if (!/^[\w-]+$/.test(id)) {
-        return `zTracker's ${module.name} has an id ("${id}") that can't be run from Phone Photos.`;
-    }
-    if (typeof context.executeSlashCommandsWithOptions !== 'function') {
-        return `zTracker's ${module.name} can't be run from Phone Photos in this version of SillyTavern.`;
-    }
-    onStage(`Running zTracker's ${module.name}…`);
-    let failure = '';
-    try {
-        const result = await context.executeSlashCommandsWithOptions(`/ztracker-generate module=${id} silent=true ${messageId}`, {
-            handleParserErrors: false,
-            handleExecutionErrors: false,
-        });
-        if (String(result?.pipe) !== 'true') {
-            failure = 'didn\'t finish';
-        }
-    } catch (error) {
-        console.warn(LOG_PREFIX, `zTracker's ${module.name} failed`, error);
-        failure = `failed (${error?.message || error})`;
-    }
-    if (getContext().getCurrentChatId() !== chatId) {
-        return '';
-    }
-    if (failure || !hasNotes()) {
-        return `zTracker's ${module.name} ${failure || 'wrote no notes'} on this message. Run it on the message by hand to see what's wrong, then try again.`;
-    }
-    return null;
-}
-
-/**
- * Makes sure a message's zTracker notes are there before a picture's prompt is written from them: waits
- * while zTracker works, then has it write the notes the message still lacks (see findModulesToRun).
- * Without them the picture would follow another moment, so if that fails none is made.
- * @param {number} messageId
- * @param {string} chatId
- * @param {{ justArrived?: boolean, onStage?: (stage: string) => void }} [options]
+ * @param {{ onStage?: (stage: string) => void }} [options]
  * @returns {Promise<string | null>} null when pictures can go ahead; '' when the chat changed; otherwise why not
  */
 async function checkTracker(messageId, chatId, options = {}) {
-    if (isSheetTrackerOn()) {
-        return checkSheets(messageId, chatId, options);
-    }
-    const waited = await waitForTracker(messageId, chatId, options);
-    if (waited === 'gone') {
-        return '';
-    }
-    if (waited === 'busy') {
-        return `zTracker was still writing notes for this message after ${TRACKER_WAIT.max / 60000} minutes, so no picture was made. Try again once it's done.`;
-    }
-    const { modules, problem } = findModulesToRun(messageId);
-    if (problem) {
-        return `${problem.replace(/\.$/, '')}. No picture was made.`;
-    }
-    for (const module of modules) {
-        const ran = await runTrackerModule(module, messageId, chatId, options.onStage ?? (() => {}));
-        if (ran !== null) {
-            return ran && `${ran.replace(/\.$/, '')}. No picture was made.`;
-        }
-    }
-    return null;
+    return isSheetTrackerOn() ? checkSheets(messageId, chatId, options) : null;
 }
 
 /** Tracker checks running, by chat and message: a picture tapped meanwhile shares the running check */
@@ -4636,7 +4463,7 @@ const checking = new Map();
  * checkTracker, once at a time per message, so tapping two pictures in one message doesn't start zTracker twice.
  * @param {number} messageId
  * @param {string} chatId
- * @param {{ justArrived?: boolean, onStage?: (stage: string) => void }} [options]
+ * @param {{ onStage?: (stage: string) => void }} [options]
  * @returns {Promise<string | null>}
  */
 function checkTrackerOnce(messageId, chatId, options = {}) {
@@ -4644,7 +4471,7 @@ function checkTrackerOnce(messageId, chatId, options = {}) {
     if (!checking.has(key)) {
         checking.set(key, checkTracker(messageId, chatId, options).finally(() => checking.delete(key)));
     } else {
-        options.onStage?.('Waiting for zTracker\'s notes…');
+        options.onStage?.('Waiting for the sheets…');
     }
     return checking.get(key);
 }
@@ -4665,10 +4492,9 @@ function isSwitchedOff() {
  *   keys: only these markers (made again even if they already have a picture);
  *   otherwise every marker without a picture, filtered by kinds and capped at limit.
  *   promptOverride: use this exact prompt (from the ✎ editor); otherwise a new prompt is written.
- *   justArrived: the message came in just now, so give zTracker a moment to start on it
  * @returns {Promise<number>} How many pictures were attached
  */
-async function generatePhotos(messageId, { keys = null, kinds = null, limit = Infinity, promptOverride = '', justArrived = false } = {}) {
+async function generatePhotos(messageId, { keys = null, kinds = null, limit = Infinity, promptOverride = '' } = {}) {
     if (isSwitchedOff()) {
         return 0;
     }
@@ -4715,7 +4541,7 @@ async function generatePhotos(messageId, { keys = null, kinds = null, limit = In
             // The prompt is written from zTracker's notes for this message: none is made without them
             if (!checked) {
                 checked = true;
-                const problem = await checkTrackerOnce(messageId, chatId, { justArrived, onStage: stage => setStage(job, stage) });
+                const problem = await checkTrackerOnce(messageId, chatId, { onStage: stage => setStage(job, stage) });
                 if (problem !== null) {
                     stop = true;
                     if (problem) {
@@ -4786,7 +4612,7 @@ function onMessageReceived(messageId, type) {
             // A photo the message only tells of gets its marker first, so it's made with the others
             await catchSentPhoto(id);
             if (settings.autoGenerate) {
-                await generatePhotos(id, { kinds: settings.autoKinds, limit: Number(settings.maxPerMessage) || 0, justArrived: true });
+                await generatePhotos(id, { kinds: settings.autoKinds, limit: Number(settings.maxPerMessage) || 0 });
             }
         } catch (error) {
             console.error(LOG_PREFIX, error);

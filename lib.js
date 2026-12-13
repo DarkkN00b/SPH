@@ -609,21 +609,6 @@ export function fixSelfiePhone(prompt, marker) {
 const SELFIE_TAG = /^(?:selfie|self shot|taking (?:a )?selfie|(?:at )?arm'?s length|arms length|selfie stick)$/i;
 
 /**
- * A photo, not a selfie, is taken by someone else (or by the sender, of something else): selfie tags in it
- * put the phone in the subject's hand. Takes them out, unless the description says it's a selfie or
- * shot in a mirror.
- * @param {string} prompt
- * @param {Pick<Marker, 'kind' | 'description'>} marker
- * @returns {string}
- */
-export function fixPhotoCamera(prompt, marker) {
-    if (marker?.kind !== 'photo' || /\b(?:selfie|arm'?s length|mirror)\b/i.test(String(marker.description ?? ''))) {
-        return prompt;
-    }
-    return splitTags(prompt).filter(tag => !SELFIE_TAG.test(tag)).join(', ');
-}
-
-/**
  * Takes the "Camera: …" line out of the prompt writer's reply: who holds the camera, and how.
  * @param {string} reply
  * @returns {{ text: string, camera: string }} camera: '' when there's none
@@ -1208,22 +1193,6 @@ export function getTrackerModules(zTrackerSettings) {
  *   direction: which messages it runs on by itself: 'responses' (the character's), 'inputs' (yours) or 'both';
  *   skipFirst: it doesn't run on messages before this index
  */
-
-/**
- * The modules that should have written notes on a message by themselves but have none of their
- * own there: zTracker failed, was stopped, never ran there, or didn't run on this swipe (whose notes were
- * copied from another). A picture made without them would follow another moment.
- * @param {any} message
- * @param {number} messageId
- * @param {TrackerModule[]} modules The modules whose notes pictures use
- * @returns {TrackerModule[]}
- */
-export function findMissingTrackerNotes(message, messageId, modules) {
-    // A module runs by itself on the character's messages, the user's, or both
-    const otherSide = message?.is_user ? 'responses' : 'inputs';
-    return modules.filter(module => module.auto && module.direction !== otherSide && messageId >= module.skipFirst
-        && !getOwnTrackerValue(message, module.id));
-}
 
 /** Tracker fields a picture needs most: read first, and shortened rather than left out */
 const VISUAL_KEYS = /time|date|place|location|setting|scene|weather|light|present|character|people|cloth|outfit|wear|appearance|look|hair|face|expression|mood|stage|position|pose|object/i;
@@ -2281,16 +2250,6 @@ const NO_CONDOM = new RegExp([
     String.raw`\b(?:condom|rubber) (?:broke|split|tore)\b`,
 ].join('|'), 'i');
 
-/**
- * Whether the story right before a picture has him in a condom: the last sentence before it that mentions one
- * doesn't say there's none or it came off ("condom. he asked three times" put one on; "no condom tonight" didn't).
- * @param {string} text What she wrote before the picture
- * @returns {boolean}
- */
-export function condomInStory(text) {
-    return condomState(text) === true;
-}
-
 /** A card's rules that make a condom the rule: "Protection, always", "condoms every time, no exceptions" */
 const CONDOM_RULE = /\b(?:protection|condoms?)\b[^.\n]{0,60}\b(?:always|every time|every single time|no exceptions|non-negotiable|without exception|mandatory)\b|\b(?:always|every time)\b[^.\n]{0,40}\b(?:protection|condoms?)\b|\b(?:protection|condoms?)\s+(?:with|for)\s+(?:everyone|everybody|every\s+\w+|all|them|lovers?)\b|(?:^|[\[\n]|\d[.)]\s*)\s*(?:protection|condoms?)\s*[.:;]/im;
 
@@ -2340,7 +2299,7 @@ export function clearCondom(prompt) {
     // with a condom on him: Gina's filled condom came with cum running out of her, and the Cum Trail LoRA with it)
     const sheathed = splitTags(prompt).some(tag => /^(?:used )?condom on penis$/i.test(tag));
     const tags = splitTags(prompt).filter((tag, _, all) => !(/^condoms?$/i.test(tag) && all.some(own => /^condom on penis$/i.test(own))))
-        .filter(tag => !(sheathed && /^(?:cum in pussy|creampie|cumdrip|cum drip|cum string|after vaginal|cum on pussy|cum overflow|ctrail_a|vtp_a)$/i.test(tag)));
+        .filter(tag => !(sheathed && /^(?:cum in pussy|creampie|cumdrip|cum drip|cum string|after vaginal|cum on pussy|cum overflow)$/i.test(tag)));
     if (!tags.some(tag => /^condom on penis$/i.test(tag)) || tags.some(tag => /^transparent condom$/i.test(tag))) {
         return tags.join(', ');
     }
@@ -3900,7 +3859,6 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
     const hisClothes = hersOnly ? given.filter(base => base !== her && guessGender(base.looks) === 'male' && framingOf(base) !== 'hand').map(base => wearsWords(splitTags(base.outfit ?? '')))[0] : '';
     // Strands of her hair at the edge took his colour
     const hairOf = base => splitTags(base?.looks ?? '').map(tag => HAIR_COLOUR.exec(tag)?.[1]?.toLowerCase()).find(Boolean) ?? '';
-    const hisHair = hairOf(given.find(base => base !== her && guessGender(base.looks) === 'male' && framingOf(base) !== 'hand'));
     /** Who wears what, and her hair, said after the closing sentence */
     const saidWorn = [
         !hersOnly || !hisClothes ? '' : splitTags(her?.outfit ?? '').some(tag => WORN_IN_VIEW.test(tag)) ? `She wears nothing, and the man wears ${hisClothes}.` : `The man wears ${hisClothes}.`,
