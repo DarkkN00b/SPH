@@ -1649,6 +1649,11 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
                 && !speaksAsSender(marker.description) && framing[base.avatar] === 'out' && base.avatar === character?.avatar) {
                 framing[base.avatar] = '';
             }
+            // ...nor does what the user sees through their own eyes leave out anyone it names: its "my" is the user's
+            // (the writer left Tsubame out of "Tsubame kneeling between my thighs", and her looks and LoRA with her)
+            if (marker.kind === 'pov' && framing[base.avatar] === 'out' && showsCharacter(marker, String(base.name ?? ''))) {
+                framing[base.avatar] = '';
+            }
         }
         if (body && tagModel) {
             body = fixArmSupport(fixBodysuit(body, [said, ...Object.values(wearing)].join('. ')), said);
