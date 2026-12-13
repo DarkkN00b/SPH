@@ -623,7 +623,7 @@ function formatMessage(html, formatContext) {
         : '';
 
     // Photo markers are the character's
-    if (formatContext.isUser || !/📷|📸/u.test(html)) {
+    if (formatContext.isUser || !/📷|📸|🎬|🎥|📹/u.test(html)) {
         return html + povHtml;
     }
     return replaceMarkersInHtml(html, (marker) => {
@@ -4649,6 +4649,11 @@ async function generatePhotos(messageId, { keys = null, kinds = null, limit = In
     // An edited prompt (✎) is used as it is, so it doesn't need the notes
     let checked = !!promptOverride.trim();
     for (const marker of targets) {
+        // Another chat, or the message gone or swiped: the rest of its markers aren't drawn (each costs a credit)
+        const now = getContext();
+        if (now.getCurrentChatId() !== chatId || now.chat[messageId] !== message || (message.swipe_id ?? 0) !== swipeId) {
+            break;
+        }
         const pendingKey = getPendingKey(chatId, messageId, marker.key);
         if (pending.has(pendingKey)) {
             continue;
