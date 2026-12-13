@@ -1,6 +1,7 @@
 {
- "version": "2026-12-13T13:01:08.169Z",
- "note": "Phone Photos settings without the Kyrune key. Applied once per version on any install; paste your key in the panel.",
+ "version": "2026-12-13T18:36:20.550Z",
+ "exportedFrom": "",
+ "note": "Phone Photos settings without the Kyrune key. Applied once per version on any other install; paste your key in the panel.",
  "settings": {
   "enabled": true,
   "autoGenerate": false,
@@ -256,7 +257,8 @@
    "enabled": true,
    "profile": "",
    "inject": true,
-   "depth": 1
+   "depth": 1,
+   "profileName": ""
   },
   "sheets": [
    {
