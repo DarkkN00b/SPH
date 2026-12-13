@@ -299,6 +299,48 @@ export function chooseStyle(characterStyle, defaultStyle) {
 export const SAFETY_NEGATIVE = 'child, loli, shota, aged down';
 
 /**
+ * A prompt and negative that agree, put together once at the end: a step that negated a tag never took it out of the
+ * prompt (prone bone's "doggystyle", her front's "from behind"), and nothing compared the two.
+ * - what a rule or guard keeps out, and the safety terms, leave the prompt;
+ * - what the prompt asks for leaves the model type's own negative;
+ * - each negative tag goes in once, the model type's first, then the rules', then the safety terms.
+ * The closing sentence is left as it is, but for a stray comma after its full stop.
+ * @param {string} prompt
+ * @param {{ style?: string[], rules?: string[], safety?: string[] }} parts negatives, each a list of comma-separated texts
+ * @returns {{ prompt: string, negative: string }}
+ */
+export function reconcileNegative(prompt, { style = [], rules = [], safety = [] } = {}) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const rest = start < 0 ? [] : all.slice(start);
+    const each = (/** @type {string[]} */ list) => list.flatMap(item => splitTags(item));
+    const strong = new Set([...each(rules), ...each(safety)].map(tag => tag.toLowerCase()));
+    const kept = tags.filter(tag => !strong.has(tag.toLowerCase()));
+    const shown = new Set(kept.map(tag => tag.toLowerCase()));
+    const seen = new Set();
+    const negative = [...each(style).filter(tag => !shown.has(tag.toLowerCase())), ...each(rules), ...each(safety)].filter((tag) => {
+        const key = tag.toLowerCase();
+        return !seen.has(key) && seen.add(key);
+    });
+    return { prompt: [...kept, ...rest].join(', ').replace(/\.\s*,\s+(?=\p{Lu})/gu, '. '), negative: negative.join(', ') };
+}
+
+/**
+ * A negative without what the prompt asks for, once the LoRAs have added their trigger words: each guard was made
+ * before the LoRA was chosen (Cum Trail's "cum string" against the guard kept for cum without one). The safety
+ * terms always stay.
+ * @param {string} negative
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function withoutAskedFor(negative, prompt) {
+    const asked = new Set(splitTags(prompt).map(tag => tag.toLowerCase()));
+    const safety = new Set(splitTags(SAFETY_NEGATIVE));
+    return splitTags(negative).filter(tag => safety.has(tag.toLowerCase()) || !asked.has(tag.toLowerCase())).join(', ');
+}
+
+/**
  * Splits a tag prompt into tags.
  * @param {string} text
  * @returns {string[]}
@@ -2355,7 +2397,11 @@ export function addSexHeat(prompt) {
     }
     const level = finish || tags.some(tag => HEAT_PEAK.test(tag)) ? 'peak' : tags.some(tag => HEAT_SOFT.test(tag)) ? 'soft' : 'hot';
     // Her wetness only where her pussy is in it: a facial doesn't bring it into view
-    const pussy = isSexAct(tags) || tags.some(tag => /\bpussy\b|^spread legs$/i.test(tag));
+    // (her look, "shaved pussy", only where it's in view: kneeling for a facial, it put pussy juice on her)
+    const shown = tags.some(tag => /^(?:pussy|spread pussy|pussy focus|spread legs|cum in pussy|cumdrip|fingering|cunnilingus|presenting)$/i.test(tag));
+    const looked = tags.some(tag => /\bpussy\b/i.test(tag))
+        && !tags.some(tag => PUSSY_HIDDEN.test(tag) || /^(?:kneeling|squatting|seiza|facial|cum on face|cum in mouth|fellatio|deepthroat|irrumatio|paizuri)$/i.test(tag));
+    const pussy = isSexAct(tags) || shown || looked;
     const anal = !pussy || (tags.some(tag => /^anal$/i.test(tag)) && !tags.some(tag => /^(?:vaginal|pussy|cum in pussy)$/i.test(tag)));
     // (trembling only with her orgasm: at his finish it drew manga squiggles round her head)
     const coming = tags.some(tag => /^(?:orgasm|female orgasm|squirting|ahegao|trembling)$/i.test(tag));
@@ -3104,7 +3150,7 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
         // all the way down (it still shows some of him; the balls-deep LoRA, if uploaded, does the rest)
         if (has(/^deepthroat$/i) && !has(HIS_CUM_ON_HER) && !sentence.some(piece => /\bhalf of his cock\b/i.test(piece))) {
             tags.push(...['pov crotch', 'face in crotch', 'male pubic hair', 'from above', 'looking up'].filter(tag => !has(new RegExp(`^${tag}$`, 'i'))));
-            sentence = [...sentence, 'Her face is pressed flat against his crotch at the bottom of the frame, his whole cock swallowed out of sight down her throat, her lips sealed around its root in his pubic hair, her nose against his belly; none of the shaft shows.'];
+            sentence = [...sentence, 'Her face is pressed flat against his crotch at the bottom of the frame, her lips sealed around the root of his cock in his pubic hair, her nose against his belly, her throat full.'];
             negative.push('penis between breasts');
         }
         // A titjob as she kneels: half the time his cock wasn't drawn; rising from the bottom edge between her breasts, its
@@ -3222,7 +3268,8 @@ export function wholeInFrame(prompt) {
  * opaque with volume, not watery (the user's call; read right on her face, tits and stomach). His cock stays clean:
  * "like thick cream" coated it in cum.
  */
-const ONE_ROPE = 'a single thick rope of cum shooting from his tip as one solid unbroken string, one at a time, not a spray of several streams.';
+// (only what's there: "not a spray of several streams" named the spray; the negative keeps it out)
+const ONE_ROPE = 'a single thick rope of cum shooting from his tip as one solid unbroken string, one at a time.';
 /**
  * The cum on her body: a few finger-thick ropes in separate lines where each one landed, standing off her skin (the
  * user's call: "globs" piled into one waxy blob, plain "lines" went thin and watery; six of six right like this)
@@ -3230,7 +3277,7 @@ const ONE_ROPE = 'a single thick rope of cum shooting from his tip as one solid 
  */
 // (and like real cum, solid white down the middle thinning to a see-through film at the edges, with gradients between
 // and drips: the user's reference; flat opaque tubes before)
-const cumVolume = (/** @type {string} */ where) => `Three or four thick ropes of cum lie in long separate lines across ${where} where each one landed, each rope as thick as a finger: solid creamy white down the middle, shading off to a glossy see-through film at its edges and where it has thinned out, with soft gradients between, heavy drips running down off the ropes with drops hanging at their ends; spread out in lines, not one pile in one spot, not a spray. His cock itself stays clean and skin-coloured.`;
+const cumVolume = (/** @type {string} */ where) => `Three or four thick ropes of cum lie in long separate lines across ${where} where each one landed, each rope as thick as a finger: solid creamy white down the middle, shading off to a glossy see-through film at its edges and where it has thinned out, with soft gradients between, heavy drips running down off the ropes with drops hanging at their ends, each rope apart from the next. His cock itself stays clean and skin-coloured.`;
 
 const MOUTH_CUM = 'Her mouth is full of thick, gooey white cum pooling on her tongue and spilling over her lips, long sticky strands hanging from her tongue and chin, sticky strings stretching between the tip of his cock and her lips; creamy white, see-through where it thins.';
 const FACE_CUM = 'The cum on her face is solid creamy white where it is thick, shading off to a glossy see-through film at the edges and where it has thinned out, with soft gradients between, drips running down her cheeks and chin with drops hanging off.';

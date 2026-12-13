@@ -104,6 +104,8 @@ import {
     addSexHeat,
     addCondom,
     phoneSetDown,
+    reconcileNegative,
+    withoutAskedFor,
     condomState,
     markGuards,
     cardLoras,
@@ -1605,8 +1607,12 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     const finish = (prompt, outfits, avoid = [], intent = '', place = '') => {
         // Keep the hair as the prompt says: brown hair keeps red and orange out of the picture; and only the people it has
         const guards = tagModel ? [...getLookGuards(prompt), ...getPeopleGuards(prompt), ...getMarkGuards(prompt)].join(', ') : '';
-        const negative = [settings.styleQuality ? styleTags.negative.trim().replace(/,+$/, '') : '', guards, ...avoid, SAFETY_NEGATIVE].filter(Boolean).join(', ');
-        return { prompt, negative, style, ...(outfits && Object.keys(outfits).length ? { outfits } : {}), ...(intent ? { intent } : {}), ...(place ? { place } : {}) };
+        const styleNegative = settings.styleQuality ? styleTags.negative.trim().replace(/,+$/, '') : '';
+        // A tag model's prompt and negative made to agree: no tag in both (see reconcileNegative)
+        const agreed = tagModel
+            ? reconcileNegative(prompt, { style: [styleNegative], rules: [guards, ...avoid], safety: [SAFETY_NEGATIVE] })
+            : { prompt, negative: [styleNegative, guards, ...avoid, SAFETY_NEGATIVE].filter(Boolean).join(', ') };
+        return { prompt: agreed.prompt, negative: agreed.negative, style, ...(outfits && Object.keys(outfits).length ? { outfits } : {}), ...(intent ? { intent } : {}), ...(place ? { place } : {}) };
     };
 
     if (promptOverride.trim()) {
@@ -2262,7 +2268,7 @@ async function requestPicture(marker, message, options = {}) {
     // An anime model's picture stays drawn, not 2.5D, unless the prompt, style tags or model ask for that look
     const realism = STYLE_PRESETS[style]?.format === 'natural' ? []
         : getRealismGuards({ prompt, negative: written, styleTags: settings.styleTags, model: useKyrune ? getModelInfo(model)?.text ?? '' : model });
-    const negative = [written, ...realism].filter(Boolean).join(', ');
+    let negative = [written, ...realism].filter(Boolean).join(', ');
     console.debug(LOG_PREFIX, { source: settings.source, prompt, negative, style, model: model || '(default)', size: size ? `${size.width}x${size.height} ${orientation}` : '(Image Generation\'s)' });
 
     let url = '';
@@ -2289,6 +2295,8 @@ async function requestPicture(marker, message, options = {}) {
                 console.debug(LOG_PREFIX, 'LoRAs', loras);
             }
         }
+        // The LoRAs' trigger words win over the negative: its guards were made before the LoRAs were chosen
+        negative = withoutAskedFor(negative, sent);
         url = await makeWithKyrune({ prompt: sent, negative, model, width, height, loras, characterName, onStage,
             upscale: settings.upscale === 'all' || (settings.upscale === 'propped' && !!propped) });
     } else {
