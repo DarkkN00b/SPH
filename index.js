@@ -3152,6 +3152,9 @@ async function catchSentPhoto(messageId, { asked = false } = {}) {
  * @param {number} messageId
  */
 async function sendPhotoForMessage(messageId) {
+    if (isSwitchedOff()) {
+        return;
+    }
     const context = getContext();
     const message = context.chat[messageId];
     if (!message || message.is_user || message.is_system) {
@@ -3278,6 +3281,9 @@ async function writePovNotes(message) {
  * @returns {Promise<boolean>} whether a picture was made and kept
  */
 async function makePov(messageId, { promptOverride = '' } = {}) {
+    if (isSwitchedOff()) {
+        return false;
+    }
     const context = getContext();
     const message = context.chat[messageId];
     if (!message || message.is_system) {
@@ -4613,6 +4619,15 @@ function checkTrackerOnce(messageId, chatId, options = {}) {
     return checking.get(key);
 }
 
+/** Phone Photos switched off: nothing is drawn or written, whatever asks (a command, the wand); says so */
+function isSwitchedOff() {
+    if (getSettings().enabled) {
+        return false;
+    }
+    toastr.info('Phone Photos is switched off: switch it on in its settings first.', TOAST_TITLE);
+    return true;
+}
+
 /**
  * Makes pictures for a message's markers, one at a time.
  * @param {number} messageId
@@ -4624,6 +4639,9 @@ function checkTrackerOnce(messageId, chatId, options = {}) {
  * @returns {Promise<number>} How many pictures were attached
  */
 async function generatePhotos(messageId, { keys = null, kinds = null, limit = Infinity, promptOverride = '', justArrived = false } = {}) {
+    if (isSwitchedOff()) {
+        return 0;
+    }
     const context = getContext();
     const message = context.chat[messageId];
     if (!message || message.is_user || message.is_system) {
