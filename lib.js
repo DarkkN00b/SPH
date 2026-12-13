@@ -3129,6 +3129,17 @@ const FACE_CUM = 'The cum on her face is solid creamy white where it is thick, s
 
 /** His cum on her body or face, or in her mouth: his finish */
 const HIS_CUM_ON_HER = /^(?:cum on (?:stomach|belly|breasts?|chest|face|body|upper body|lower body|back|ass|butt|hair|tongue|thighs?|feet|glasses|hands?)|facial|cum in mouth|cum on tongue|bukkake)$/i;
+/** Said of the cum when it's from before: drying, wiped */
+const AFTERMATH_SAID = /\bcum\b[^.;]{0,40}\b(?:drying|dried|crusted|crusting|tacky|cooling|wiped|smeared off|left over|from earlier)\b|\b(?:drying|dried|crusted|wiped|leftover|cooling)\b[^.;]{0,20}\bcum\b/i;
+/** She's moving away from him */
+const AWAY_SAID = /\b(?:(?:a few |some |two |three )?steps? away|across the room|walk(?:s|ing)? (?:away|off|out|ahead|to|toward|towards|into)|ahead of (?:him|me|you)|heading (?:to|for|toward|towards|off)|(?:toward|towards) the (?:bathroom|shower|door|doorway|hall|kitchen)|turned (?:away|toward|towards) the (?:door|bathroom|shower|hall)|on (?:her|the) way to|leaving the (?:room|bed))\b/i;
+/** ...or tagged so */
+const AWAY_TAG = /^(?:walking|walking away|leaving|walking toward door)$/i;
+/** He's coming right now */
+const FINISHING_SAID = /\b(?:he|his cock|him|i'?m|i am|you)\b[^.;]{0,40}\b(?:comes|cums|cumming|ejaculat\w+|shoots|spurts|finishes|finishing|erupts)\b|\b(?:mid-?(?:orgasm|finish)|cumshot|spurting|shooting (?:his )?(?:load|cum)|first (?:rope|stripe|spurt))\b/i;
+/** Something going on between them as he comes */
+const ACT_ON_HIM = /^(?:sex|vaginal|anal|fellatio|deepthroat|irrumatio|handjob|paizuri|titjob|titfuck|footjob|holding penis|penis grab|male masturbation|grinding|thigh sex|buttjob)$/i;
+
 /** The full condom instead: his finish is in it */
 const IN_THE_CONDOM = /^(?:used condom|used condom on penis|holding condom|holding used condom|filled condom)$/i;
 
@@ -3139,10 +3150,18 @@ const IN_THE_CONDOM = /^(?:used condom|used condom on penis|holding condom|holdi
  * @param {string} prompt
  * @returns {string}
  */
-export function addCumshot(prompt) {
+export function addCumshot(prompt, description = '') {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
+    // ...but not when it's plainly afterwards: the cum drying on her, or her walking away from him with nothing going on
+    // between them (cum drying on her breast as she headed to the bathroom drew him coming on her, the user's catch)
+    const said = `${description ?? ''} ${start < 0 ? '' : all.slice(start).join(', ')}`;
+    const finishing = FINISHING_SAID.test(said);
+    const acting = tags.some(tag => ACT_ON_HIM.test(tag));
+    if (!finishing && (AFTERMATH_SAID.test(said) || ((AWAY_SAID.test(said) || tags.some(tag => AWAY_TAG.test(tag))) && !acting))) {
+        return String(prompt ?? '');
+    }
     const him = tags.some(tag => /^(?:\d\+?boys?|pov|male pov|faceless male)$/i.test(tag));
     // (not through her own eyes looking down at herself: his cock below her pointed the shot at his own chest, Ayla's and
     // Valentina's tests)
@@ -4550,6 +4569,7 @@ export function buildPovRequest({ viewer, sheets = [], tracker = '', recent = ''
     const systemPrompt = [
         `You keep track of what ${viewer}, the user in a roleplay, is doing and seeing right now, for a picture seen through ${viewer}'s own eyes.`,
         'Work it out from the scene notes and the latest messages, as things are at the end of the last message: where they are, who is with them and what is happening.',
+        `The last message wins over the scene notes, which can be a step behind. When it is ${viewer}'s own, what it says ${viewer} does and looks at is what they are doing and seeing now, not where the notes last left them: getting up and following her is standing and walking behind her, with what they look at (her back, her ass) in the middle of the view.`,
         'Reply with these two lines and nothing else:',
         `Doing: what ${viewer} is doing right now, in one short sentence: their pose, and what their hands and body are doing.`,
         `Seeing: what is in front of ${viewer}'s eyes, as a camera at their eyes would show it, in one to three sentences: who is in view, by name, `

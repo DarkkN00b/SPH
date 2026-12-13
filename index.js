@@ -1834,7 +1834,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             avoid.push('pink condom', 'colored condom', 'condom wrapper');
         }
         // His finish caught as it happens: his cock and the ejaculation in it, the condom off for it
-        body = addCumshot(body);
+        body = addCumshot(body, marker.description);
         // His cum inside her: running down her thighs from behind, overflowing round him while he's in her
         body = creampieLook(body);
         // Her breasts from behind hang under her: no nipples twisted round into view
