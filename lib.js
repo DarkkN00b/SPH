@@ -2870,7 +2870,8 @@ const HANDS_AT_WORK = /\b(?:hands?|fingers?|fingering|handjob|holding|grab\w*|gr
  * @returns {boolean}
  */
 export function handsAtWork(prompt) {
-    return splitTags(prompt).some(tag => !/^(?:pov hands|(?:[\w-]+ )?(?:male |female )?hands?)$/i.test(tag) && !isSentence(tag) && HANDS_AT_WORK.test(tag));
+    // (her own hands are hers: "hand on own hip" kept his hand in a photo he takes)
+    return splitTags(prompt).some(tag => !/^(?:pov hands|(?:[\w-]+ )?(?:male |female )?hands?)$/i.test(tag) && !/\bown\b/i.test(tag) && !isSentence(tag) && HANDS_AT_WORK.test(tag));
 }
 
 /**
@@ -3243,7 +3244,7 @@ const AWAY_SAID = /\b(?:(?:a few |some |two |three )?steps? away|across the room
 /** ...or tagged so */
 const AWAY_TAG = /^(?:walking|walking away|leaving|walking toward door)$/i;
 /** He's coming right now */
-const FINISHING_SAID = /\b(?:he|his cock|him|i'?m|i am|you)\b[^.;]{0,40}\b(?:comes|cums|cumming|ejaculat\w+|shoots|spurts|finishes|finishing|erupts)\b|\b(?:mid-?(?:orgasm|finish)|cumshot|spurting|shooting (?:his )?(?:load|cum)|first (?:rope|stripe|spurt))\b/i;
+const FINISHING_SAID = /\b(?:he|his cock|him|i'?m|i am|you)\b[^.;]{0,40}\b(?:comes|cums|cumming|ejaculat\w+|shoots|spurts|finishes|finishing|erupts)\b(?!\s+(?:back|over|in|into|out|up|to|toward|towards|home|around|closer|down|through)\b)|\b(?:mid-?(?:orgasm|finish)|cumshot|spurting|shooting (?:his )?(?:load|cum)|first (?:rope|stripe|spurt))\b/i;
 /** Something going on between them as he comes */
 const ACT_ON_HIM = /^(?:sex|vaginal|anal|fellatio|deepthroat|irrumatio|handjob|paizuri|titjob|titfuck|footjob|holding penis|penis grab|male masturbation|grinding|thigh sex|buttjob)$/i;
 
@@ -4342,7 +4343,7 @@ export function parseWriterReply(reply, style) {
     const format = STYLE_PRESETS[style]?.format ?? 'tags';
     let text = String(reply ?? '').trim().replace(/^```[a-z]*\s*|\s*```$/gi, '').trim();
     // The "Prompt:" label, wherever the line it starts is
-    text = text.replace(/^[*_]{0,3}prompt[*_]{0,3}\s*:\s*/gim, '').trim();
+    text = text.replace(/^[*_]{0,3}prompt[*_]{0,3}\s*:[*_]{0,3}\s*/gim, '').trim();
     if (format !== 'natural') {
         // Lines and commas both separate tags; drop the empty ones a trailing comma leaves. A last tag joined to
         // the closing sentence by its full stop ("upper body. A woman…") is a tag of its own, so its framing counts
@@ -4778,18 +4779,21 @@ export function parsePovReply(reply) {
     }
     let doing = '';
     const seeing = [];
-    let inSeeing = false;
+    /** The label the lines are under: a label alone on its line ("Doing:") gives the next line */
+    let section = '';
     for (const line of text.split('\n')) {
         const clean = line.replace(/[*_]{1,3}/g, '').trim();
         const label = clean.match(/^(doing|seeing|sees?|view)\s*:\s*(.*)$/i);
         if (label) {
-            inSeeing = !/^doing$/i.test(label[1]);
-            if (inSeeing) {
+            section = /^doing$/i.test(label[1]) ? 'doing' : 'seeing';
+            if (section === 'seeing') {
                 seeing.push(label[2]);
             } else {
                 doing = label[2];
             }
-        } else if (clean && (inSeeing || !doing)) {
+        } else if (clean && section === 'doing' && !doing) {
+            doing = clean;
+        } else if (clean && section !== 'doing') {
             seeing.push(clean);
         }
     }
@@ -4923,7 +4927,8 @@ export function showsCharacter(marker, characterName) {
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     // "Tsubame's back", and "Tsubame's bare back" or "Tsubame's large round breasts": a part of her within
     // three words of her name (not "Tsubame's phone screen", which doesn't show her)
-    for (const match of text.matchAll(new RegExp(`\\b${escaped}\\b('s|’s)?((?:\\s+[\\w-]+){0,3})`, 'gi'))) {
+    // (her name as a name, capitalised: "a single rose" isn't Rose; and letter-aware, or Zoë never matched)
+    for (const match of text.matchAll(new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])('s|’s)?((?:\\s+[\\p{L}\\p{N}_-]+){0,3})`, 'gu'))) {
         if (!match[1] || match[2].trim().split(/\s+/).some(word => HER_PART.test(word))) {
             return true;
         }
@@ -5254,6 +5259,32 @@ const SQUISHY_PARTS = [
  * Those `retired` aren't put in the list any more.
  * @type {{ label: string, match: RegExp, architecture: string, when: string, add: string, strength: number, was?: number[], wasWhen?: string[], retired?: boolean }[]}
  */
+/** A phone lying flat (on the floor, the bed), not standing up: Fixed View takes it from low down */
+const PHONE_LYING = /\b(?:lying|laid|lies|flat|face up)\b[^.]{0,40}\b(?:floor|ground|bed|mattress|carpet|rug)\b/i;
+/** A phone set down right by them: Fixed View takes them close, not the room */
+const PHONE_NEAR = /\b(?:night ?stand|bedside(?: table)?|foot of the bed|end of the bed|on the bed|coffee table|armrest|(?:beside|next to) (?:us|them|the bed|the couch|the sofa))\b/i;
+
+/**
+ * Where the phone itself is: the parts of a description that name it ("Phone propped on the nightstand, Elena lying on
+ * the bed" read her lying as the phone, from low down).
+ * @param {string} description
+ * @returns {string}
+ */
+function phoneWords(description) {
+    return String(description ?? '').split(/[,;.]|\s[—–-]\s/).filter(part => /\b(?:phone|camera|cellphone|smartphone|tripod)\b/i.test(part)).join('. ');
+}
+
+/**
+ * What the extension knows of a phone set down, for the LoRAs that read it (Fixed View): set down, and lying flat
+ * (from low down) or right by them (close).
+ * @param {string} description
+ * @returns {string[]}
+ */
+export function phoneSetDown(description) {
+    const phone = phoneWords(description);
+    return ['phone set down', ...(PHONE_LYING.test(phone) ? ['phone on floor'] : PHONE_NEAR.test(phone) ? ['phone near'] : [])];
+}
+
 export const LORA_PRESETS = [
     // Her own view down her body (civitai.com/models/427349, its Anima version): its trigger is the whole phrase,
     // at the strength of the author's examples. Without it, her view of riding him had a second woman on him
@@ -5505,15 +5536,22 @@ export function updatePresetLoras(added) {
     const loras = (Array.isArray(added) ? added : []).map((lora) => {
         const label = findLoraPreset(lora?.name, lora?.architecture)?.label;
         const preset = LORA_PRESETS.find(item => item.label === label);
-        const old = Number(lora?.strength);
-        const stronger = preset?.was?.includes(old) && old !== preset.strength;
-        const when = preset?.wasWhen?.includes(String(lora?.when ?? '').trim());
-        const add = preset?.wasAdd?.includes(String(lora?.add ?? '').trim());
-        if (!preset || !(stronger || when || add)) {
+        if (!preset) {
             return lora;
         }
-        updated.push(lora.name);
-        return { ...lora, ...(stronger ? { strength: preset.strength } : {}), ...(when ? { when: preset.when } : {}), ...(add ? { add: preset.add } : {}) };
+        // Each entry is looked at once for each set of built-in values: one set back to an old value by hand stays
+        const checked = `${preset.strength}|${preset.when ?? ''}|${preset.add ?? ''}`;
+        if (lora.presetChecked === checked) {
+            return lora;
+        }
+        const old = Number(lora?.strength);
+        const stronger = preset.was?.includes(old) && old !== preset.strength;
+        const when = preset.wasWhen?.includes(String(lora?.when ?? '').trim());
+        const add = preset.wasAdd?.includes(String(lora?.add ?? '').trim());
+        if (stronger || when || add) {
+            updated.push(lora.name);
+        }
+        return { ...lora, ...(stronger ? { strength: preset.strength } : {}), ...(when ? { when: preset.when } : {}), ...(add ? { add: preset.add } : {}), presetChecked: checked };
     });
     return { loras, updated };
 }

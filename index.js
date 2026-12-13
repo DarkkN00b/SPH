@@ -103,7 +103,7 @@ import {
     isVideoStill,
     addSexHeat,
     addCondom,
-    condomInStory,
+    phoneSetDown,
     condomState,
     markGuards,
     cardLoras,
@@ -1395,7 +1395,7 @@ async function getPictureBases(marker, message, style, onStage) {
     }
     /** @type {BaseSubject[]} */
     const people = [];
-    /** The sender, when the photo doesn't name them: someone else may have taken it of them */
+    /** The sender, when the photo or frame doesn't name them: someone else may have taken it of them, or it's their video */
     let unnamedSender = null;
     for (const avatar of avatars) {
         const character = characters.find(x => x.avatar === avatar);
@@ -1406,7 +1406,7 @@ async function getPictureBases(marker, message, style, onStage) {
         const ownPhoto = character === sender && marker.kind !== 'pov';
         if (ownPhoto ? isAboutCharacter(marker, message.name || character.name) || named(character.name) : named(character.name)) {
             people.push(cardSubject(character));
-        } else if (ownPhoto && marker.kind === 'photo') {
+        } else if (ownPhoto && (marker.kind === 'photo' || marker.kind === 'frame')) {
             unnamedSender = cardSubject(character);
         }
     }
@@ -1801,7 +1801,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         // A first-person view: its own hands only when they do something, her arms reaching to the viewer rather
         // than around a neck that isn't in it, and its angle (from above at someone kneeling or lying), or it turns
         // into a side view
-        body = addPovAngle(fixPovBody(body, { hands: !idleHands, onlyMan: viewer === 'male' && !others.includes('male') }));
+        // (hands as the prompt stands now: standing over her, the steps above gave him a hand on her head)
+        body = addPovAngle(fixPovBody(body, { hands: !idleHands || handsAtWork(body), onlyMan: viewer === 'male' && !others.includes('male') }));
         // Her own view down at him as she rides him: what she sees, or the model puts him on top of her. He may look at
         // the viewer, whose eyes are hers
         const ride = fixHerRide(body);
@@ -2004,9 +2005,10 @@ function addPresetLoras() {
     }
     // A built-in LoRA still at a default since changed gets the new one
     const { loras: current, updated } = updatePresetLoras(settings.loras);
-    if (updated.length) {
+    // (kept when only marked as checked, too, so a value set back by hand later isn't moved again)
+    if (updated.length || current.some((lora, i) => lora !== settings.loras[i])) {
         settings.loras = current;
-        console.debug(LOG_PREFIX, 'LoRAs moved to their built-in strength', updated);
+        console.debug(LOG_PREFIX, 'LoRAs checked against their built-in values', updated);
     }
     // Those no longer added by themselves go, once: one put back by hand afterwards stays
     const first = !settings.retiredLorasOut;
@@ -2146,11 +2148,6 @@ async function saveToGallery(image, format, characterName) {
     return (await response.json()).path;
 }
 
-/** A phone lying flat (on the floor, the bed), not standing up: Fixed View takes it from low down */
-const PHONE_LYING = /\b(?:lying|laid|lies|flat|face up)\b[^.]{0,40}\b(?:floor|ground|bed|mattress|carpet|rug)\b/i;
-/** A phone set down right by them: Fixed View takes them close, not the room */
-const PHONE_NEAR = /\b(?:night ?stand|bedside(?: table)?|foot of the bed|end of the bed|on the bed|coffee table|armrest|(?:beside|next to) (?:us|them|the bed|the couch|the sofa))\b/i;
-
 /**
  * Makes one picture with Kyrune and saves it to the gallery.
  */
@@ -2274,7 +2271,7 @@ async function requestPicture(marker, message, options = {}) {
                 // One the key doesn't have (another account's) is left out, not sent
                 available: kyruneLoras && kyruneLorasKey === settings.kyruneKey.trim() ? kyruneLoras.map(lora => lora.id) : null,
                 // A phone set down takes the room in (Fixed View); lying flat on the floor or the bed, from low down
-                context: propped ? ['phone set down', ...(PHONE_LYING.test(String(marker.description ?? '')) ? ['phone on floor'] : PHONE_NEAR.test(String(marker.description ?? '')) ? ['phone near'] : [])] : [],
+                context: propped ? phoneSetDown(marker.description) : [],
             }));
             if (loras.length) {
                 console.debug(LOG_PREFIX, 'LoRAs', loras);
@@ -2918,7 +2915,8 @@ function renderSheetFields(selectId) {
             sheet.lore = String($(this).val() ?? '').split('\n').map((line) => {
                 const at = line.lastIndexOf(':');
                 const book = (at > 0 ? line.slice(0, at) : line).trim();
-                const uids = at > 0 ? line.slice(at + 1).split(/[\s,]+/).map(Number).filter(value => Number.isInteger(value)) : [];
+                // ("Book: 3, 4" split into '', 3, 4, and '' made a uid 0)
+                const uids = at > 0 ? line.slice(at + 1).split(/[\s,]+/).filter(Boolean).map(Number).filter(value => Number.isInteger(value)) : [];
                 return { book, uids };
             }).filter(row => row.book);
             save();
@@ -3673,10 +3671,15 @@ async function writeSheet(job) {
  * @param {number} messageId
  */
 async function runReplySheets(messageId) {
-    const chatId = getContext().getCurrentChatId();
+    const context = getContext();
+    const chatId = context.getCurrentChatId();
+    const message = context.chat[messageId];
+    const swipeId = Number(message?.swipe_id) || 0;
     for (const sheet of getSheets().filter(item => item.runs === 'reply')) {
         const result = await runSheet(sheet, messageId);
-        if (getContext().getCurrentChatId() !== chatId) {
+        // Stopped, or the chat, message or swipe changed: the rest would be written from text that's gone or half there
+        const now = getContext();
+        if (result.cancelled || now.getCurrentChatId() !== chatId || now.chat[messageId] !== message || (Number(message?.swipe_id) || 0) !== swipeId) {
             return;
         }
         if (!result.ok && !result.cancelled) {
@@ -3734,7 +3737,9 @@ async function onBeforeReply(_chat, _contextSize, _abort, type) {
         if (type === 'quiet') {
             return;
         }
-        const running = getChatSheetJobs();
+        // Only sheets the reply reads: a swipe replaces the last message, so its own aren't waited for
+        const last = getContext().chat.length - (type === 'swipe' ? 2 : 1);
+        const running = getChatSheetJobs().filter(job => job.messageId <= last);
         if (running.length) {
             toastr.info('Waiting for the sheets being written, so the reply can read them…', TOAST_TITLE, { timeOut: 5000 });
             const timeout = new AbortController();
@@ -5112,6 +5117,10 @@ function renderSettings() {
         save();
     });
     $('#pp_max').on('input', function () {
+        // (an emptied field mid-edit saved 0, no pictures at all)
+        if (String($(this).val() ?? '').trim() === '') {
+            return;
+        }
         const value = Number($(this).val());
         settings.maxPerMessage = Number.isFinite(value) ? Math.max(0, Math.round(value)) : DEFAULT_SETTINGS.maxPerMessage;
         save();
@@ -5556,8 +5565,9 @@ jQuery(async () => {
         event.stopPropagation();
         toggleEyeMenu(this);
     });
+    // (Enter is SillyTavern's: it clicks any .interactable, so handling it too opened the menu and shut it again)
     $(document).on('keydown', `#${EYE_ID}`, function (event) {
-        if (event.key === 'Enter' || event.key === ' ') {
+        if (event.key === ' ') {
             event.preventDefault();
             toggleEyeMenu(this);
         }
