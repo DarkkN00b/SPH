@@ -103,6 +103,7 @@ import {
     addSexHeat,
     addCondom,
     phoneSetDown,
+    buildSendPhotoRequest,
     reconcileNegative,
     withoutAskedFor,
     condomState,
@@ -3144,7 +3145,14 @@ async function catchSentPhoto(messageId, { asked = false } = {}) {
  * message that already tells of sending a photo without its marker gets that photo.
  * @param {number} messageId
  */
-async function sendPhotoForMessage(messageId) {
+/**
+ * A character sends a picture from the moment of their message: the prompt model writes it, it's added to the
+ * message, and the picture is made.
+ * @param {number} messageId
+ * @param {{ kind?: string }} [options] kind: 'photo', 'selfie' or 'frame' (a wide still from a phone set down);
+ *   '' lets the model choose a photo or selfie, and takes one the message already tells of
+ */
+async function sendPhotoForMessage(messageId, { kind = '' } = {}) {
     if (isSwitchedOff()) {
         return;
     }
@@ -3183,19 +3191,14 @@ async function sendPhotoForMessage(messageId) {
             }
             return;
         }
-        toast = toastr.info(`${message.name || context.name2} is taking a photo…`, TOAST_TITLE, { timeOut: 0, extendedTimeOut: 0 });
-        // A photo the message already tells of is the one it sends
-        caught = await catchSentPhoto(messageId, { asked: true });
+        const what = kind === 'selfie' ? 'a selfie' : kind === 'frame' ? 'a still of the scene' : 'a photo';
+        toast = toastr.info(`${message.name || context.name2} is taking ${what}…`, TOAST_TITLE, { timeOut: 0, extendedTimeOut: 0 });
+        // A photo the message already tells of is the one it sends (unless a kind is asked for)
+        caught = kind ? null : await catchSentPhoto(messageId, { asked: true });
         if (!caught) {
             const scene = await getScene(null, message);
-            reply = await askPromptModel(
-                'You write the photo a character sends in a texting roleplay. Reply with one line only: '
-                + '[📷 Selfie: description] when the character photographs themself, or [📷 Photo: description] otherwise. '
-                + 'The description says only what can be seen (clothes, place, pose, expression, framing) in one or two sentences, '
-                + 'and fits the scene notes and the latest messages. No other text.',
-                `${scene.tracker ? `Scene notes (latest):\n${scene.tracker}\n\n` : ''}Latest messages:\n\n${scene.recent}\n\nThe photo ${scene.characterName} sends now:`,
-                ANSWER_TOKENS.description,
-            );
+            const request = buildSendPhotoRequest({ kind, characterName: scene.characterName, tracker: scene.tracker, recent: scene.recent });
+            reply = await askPromptModel(request.systemPrompt, request.prompt, ANSWER_TOKENS.description);
         }
     } catch (error) {
         console.error(LOG_PREFIX, 'Photo description failed', error);
@@ -3212,7 +3215,9 @@ async function sendPhotoForMessage(messageId) {
         await generatePhotos(messageId, { keys: [caught] });
         return;
     }
-    const photo = parseDescriptionReply(reply);
+    const read = parseDescriptionReply(reply);
+    // (the kind asked for, whatever marker the model wrote)
+    const photo = read && kind ? { ...read, kind } : read;
     if (!photo) {
         console.warn(LOG_PREFIX, 'Unusable photo description:', reply);
         toastr.warning('The prompt model didn\'t write a usable photo description. Try again.', TOAST_TITLE);
@@ -4329,13 +4334,22 @@ function toggleEyeMenu(eye) {
     const replyId = findLastCharacterMessageId();
     /** @type {{ icon: string, text: string, title?: string, action?: () => unknown, header?: boolean }[]} */
     const items = [];
+    // A picture of this moment: what you see, or one the character sends (each uses the prompt model and a credit)
+    const who = replyId >= 0 ? String(getContext().chat[replyId]?.name || getContext().name2 || 'They') : '';
+    if (settings.enabled && (lastId >= 0 || replyId >= 0)) {
+        items.push({ icon: 'fa-image', text: 'Picture of this moment', header: true });
+    }
     if (settings.enabled && lastId >= 0) {
-        items.push({ icon: 'fa-eye', text: 'POV: what you see now', title: 'See what you see at the latest message, through your own eyes (uses the prompt model and a picture credit)', action: () => makePov(lastId) });
+        items.push({ icon: 'fa-eye', text: 'What you see', title: 'What you see at the latest message, through your own eyes', action: () => makePov(lastId) });
     }
     if (settings.enabled && replyId >= 0) {
-        items.push({ icon: 'fa-camera', text: 'Send a photo now', title: 'The character sends a photo from their latest message (uses the prompt model and a picture credit)', action: () => sendPhotoForMessage(replyId) });
+        items.push(
+            { icon: 'fa-camera', text: `${who} sends a photo`, title: 'A photo from their latest message, added to it', action: () => sendPhotoForMessage(replyId, { kind: 'photo' }) },
+            { icon: 'fa-mobile-screen', text: `${who} sends a selfie`, title: 'A selfie from their latest message, added to it', action: () => sendPhotoForMessage(replyId, { kind: 'selfie' }) },
+            { icon: 'fa-film', text: 'Scene still', title: 'The whole scene from a phone set down to film it, added to their latest message as a frame (wide, upscaled for free)', action: () => sendPhotoForMessage(replyId, { kind: 'frame' }) },
+        );
     }
-    if (settings.enabled && isSheetTrackerOn()) {
+    if (settings.enabled && isSheetTrackerOn() && getSheets().length) {
         items.push({ icon: 'fa-table-list', text: 'Sheets', header: true });
         for (const sheet of getSheets()) {
             const at = sheet.keep === 'chat' ? lastId : (replyId >= 0 ? replyId : lastId);
@@ -4357,7 +4371,8 @@ function toggleEyeMenu(eye) {
     if (settings.enabled) {
         items.push({
             icon: isSheetTrackerOn() ? 'fa-toggle-on' : 'fa-toggle-off',
-            text: isSheetTrackerOn() ? 'Keep sheets: on' : 'Keep sheets: off',
+            // (it read as a state, though tapping it switches every sheet off)
+            text: isSheetTrackerOn() ? 'Switch sheets off' : 'Switch sheets on',
             title: 'Phone Photos\' own tracker, in place of zTracker',
             action: () => setSheetTracker(!isSheetTrackerOn()),
         });
@@ -5254,7 +5269,7 @@ function renderSettings() {
 }
 
 function registerCommand() {
-    const { SlashCommandParser, SlashCommand, SlashCommandArgument, ARGUMENT_TYPE } = getContext();
+    const { SlashCommandParser, SlashCommand, SlashCommandArgument, SlashCommandNamedArgument, ARGUMENT_TYPE } = getContext();
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'phonephotos',
         callback: async (_args, value) => {
@@ -5280,16 +5295,26 @@ function registerCommand() {
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'sendphoto',
-        callback: async (_args, value) => {
+        callback: async (args, value) => {
             const text = String(value ?? '').trim();
             const messageId = text === '' ? findLastCharacterMessageId() : Number(text);
             if (!Number.isInteger(messageId) || !getContext().chat[messageId]) {
                 toastr.warning('No such message.', TOAST_TITLE);
                 return '';
             }
-            await sendPhotoForMessage(messageId);
+            const kind = String(args?.kind ?? '').trim().toLowerCase();
+            await sendPhotoForMessage(messageId, { kind: ['photo', 'selfie', 'frame'].includes(kind) ? kind : '' });
             return '';
         },
+        ...(SlashCommandNamedArgument ? {
+            namedArgumentList: [SlashCommandNamedArgument.fromProps({
+                name: 'kind',
+                description: 'photo, selfie or frame (a wide still of the whole scene from a phone set down); empty: the model chooses',
+                typeList: [ARGUMENT_TYPE.STRING],
+                enumList: ['photo', 'selfie', 'frame'],
+                isRequired: false,
+            })],
+        } : {}),
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({
                 description: 'message ID (default: the last character message)',

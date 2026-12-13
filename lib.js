@@ -4565,6 +4565,33 @@ export function buildNudge(frequency, { characterName, userName, recentPhoto }) 
         + `What ${userName} says he has done has already happened when ${characterName} answers (if he's already inside her, he's inside her in the photo); never replay it or move it later. Never only tell of sending a photo: write its marker.]`;
 }
 
+/** Each kind of picture the 👁 menu has a character send now, as the prompt model is asked for it */
+const SEND_KINDS = {
+    '': { line: '[📷 Selfie: description] when the character photographs themself, or [📷 Photo: description] otherwise', what: 'The photo' },
+    photo: { line: '[📷 Photo: description]: a photo the character takes right now, or one someone with them takes of them', what: 'The photo' },
+    selfie: { line: '[📷 Selfie: description]: the character photographs themself right now, at arm\'s length or in a mirror, '
+        + 'or with the phone propped close by when both hands are busy', what: 'The selfie' },
+    frame: { line: '[🎬 Frame: description]: a still from the phone set down to film them right now (propped on a dresser, a shelf, '
+        + 'the nightstand), taking in the whole scene: everyone in it, what they are doing, and the room around them; say where the phone stands',
+    what: 'The still' },
+};
+
+/**
+ * The request for a picture a character sends now, from the 👁 menu or /sendphoto: a photo or selfie as the model
+ * judges (kind ''), or the kind asked for; a frame is a wide still from a phone set down (free upscale, Fixed View).
+ * @param {{ kind?: string, characterName: string, tracker?: string, recent?: string }} options
+ * @returns {{ systemPrompt: string, prompt: string }}
+ */
+export function buildSendPhotoRequest({ kind = '', characterName, tracker = '', recent = '' }) {
+    const ask = SEND_KINDS[kind] ?? SEND_KINDS[''];
+    const systemPrompt = 'You write the photo a character sends in a texting roleplay. Reply with one line only: '
+        + `${ask.line}. `
+        + 'The description says only what can be seen (clothes, place, pose, expression, framing) in one or two sentences, '
+        + 'and fits the scene notes and the latest messages. No other text.';
+    const prompt = `${tracker ? `Scene notes (latest):\n${tracker}\n\n` : ''}Latest messages:\n\n${recent}\n\n${ask.what} ${characterName} sends now:`;
+    return { systemPrompt, prompt };
+}
+
 /**
  * Reads the photo the chat model wrote. Accepts a proper marker, or a short bare description (taken as a
  * selfie). Anything else, such as a refusal or a long reply, gives null.
