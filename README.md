@@ -294,6 +294,8 @@ In SillyTavern, open **Extensions → Install extension** and paste this reposit
 
 `my-settings.json` carries this install's settings (model, sampling, sizes, the LoRA list, base prompts, sheets, every switch), without the Kyrune key. A new install of the extension (a phone) applies it once, before its panel is drawn, so it's set up as on the PC; paste your Kyrune key in the panel there. To ship new settings after changing them on the PC, run `node tools/export-settings.mjs` in the extension folder, commit and push; each install applies a new version once.
 
+Connection profiles aren't part of these settings: they belong to SillyTavern on each device. The profile that writes picture prompts and sheets is found by its name, so on the phone make a connection profile with the same name as on the PC (the PC's is "IMAGES": Custom chat completion, `https://kyrune.red/api/v1`, `deepseek-v4-flash-0731`). Without it the phone's chat model writes them, and a warning says so once.
+
 ## Settings
 
 Under **Extensions → Phone Photos**:

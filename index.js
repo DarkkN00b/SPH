@@ -220,6 +220,8 @@ const DEFAULT_SETTINGS = Object.freeze({
     promptWriter: true,
     /** Connection profile that writes prompts and photo descriptions; empty uses the chat's connection */
     promptProfile: '',
+    /** That profile's name, so settings shipped to another device find its own profile of the same name */
+    promptProfileName: '',
     /** Give the prompt writer zTracker's scene notes, when the chat has them */
     useTracker: true,
     /** Which zTracker modules feed pictures, by module id; missing ones use usesTrackerModule's default */
@@ -260,9 +262,10 @@ const DEFAULT_SETTINGS = Object.freeze({
     samplingByModel: Object.freeze({}),
     /**
      * The built-in tracker (sheets, kept in `sheets`): enabled: write and use sheets; profile: the connection that
-     * writes them, '' for the prompt model's; inject: the chat model reads them, `depth` messages from the end
+     * writes them, '' for the prompt model's (profileName: its name, as with promptProfileName); inject: the chat model
+     * reads them, `depth` messages from the end
      */
-    tracker: Object.freeze({ enabled: true, profile: '', inject: true, depth: 1 }),
+    tracker: Object.freeze({ enabled: true, profile: '', profileName: '', inject: true, depth: 1 }),
     /** Sheets folded up in messages, by sheet id */
     sheetsFolded: Object.freeze({}),
 });
@@ -294,6 +297,36 @@ function warnOnce(id, text) {
         warned.add(id);
         toastr.warning(text, TOAST_TITLE);
     }
+}
+
+/**
+ * A connection profile's id on this device. Settings shipped from the PC carry the PC's profile ids, which another
+ * device doesn't have, so a profile there with the same name is used instead.
+ * @param {string} id the saved profile id
+ * @param {string} name the saved profile name
+ * @returns {string} the id to use: the saved one when it's here (or when nothing here has the name), else the named one's
+ */
+function localProfileId(id, name) {
+    if (!id) {
+        return '';
+    }
+    const profiles = getContext().extensionSettings.connectionManager?.profiles ?? [];
+    if (profiles.some(profile => profile.id === id)) {
+        return id;
+    }
+    return profiles.find(profile => name && profile.name === name)?.id ?? id;
+}
+
+/** @returns {string} the profile that writes prompts, on this device */
+function promptProfileId() {
+    const settings = getSettings();
+    return localProfileId(settings.promptProfile, settings.promptProfileName);
+}
+
+/** @returns {string} the profile that writes the sheets, on this device ('' for the prompt model's) */
+function trackerProfileId() {
+    const settings = getSettings();
+    return localProfileId(settings.tracker.profile, settings.tracker.profileName);
 }
 
 function getSettings() {
@@ -686,7 +719,7 @@ function sleep(ms, signal) {
  *   profileId: the connection profile, else the one chosen for prompts
  * @returns {Promise<string>}
  */
-async function askWhenFree(systemPrompt, prompt, maxTokens, { profileId = getSettings().promptProfile, signal, onWait = () => {} }) {
+async function askWhenFree(systemPrompt, prompt, maxTokens, { profileId = promptProfileId(), signal, onWait = () => {} }) {
     for (let attempt = 0; ; attempt++) {
         if (signal?.aborted) {
             throw new DOMException('Stopped', 'AbortError');
@@ -723,7 +756,8 @@ async function sendToPromptModel(systemPrompt, prompt, maxTokens, profileId, sig
             const result = await service.sendRequest(profileId, request, maxTokens, { signal });
             return typeof result === 'string' ? result : String(result?.content ?? '');
         }
-        warnOnce('missing-profile', 'The connection profile chosen for prompts isn\'t available, so the chat\'s connection was used.');
+        const name = getSettings().promptProfileName;
+        warnOnce('missing-profile', `The connection profile${name ? ` "${name}"` : ''} chosen for picture prompts isn't on this device, so the chat's own model writes them, and pictures can come out worse. Make a connection profile${name ? ` named "${name}"` : ''} here, or pick one under Phone Photos.`);
     }
     return context.generateRaw({ systemPrompt, prompt, responseLength: maxTokens });
 }
@@ -3544,7 +3578,7 @@ async function writeSheet(job) {
         job.stage = retry ? `${sheet.name}: asking again for the record…` : `Writing ${sheet.name}…`;
         const { systemPrompt, prompt } = buildSheetRequest({ ...request, retry });
         const reply = await askPromptModel(systemPrompt, prompt, sheet.maxTokens, {
-            profileId: settings.tracker.profile || settings.promptProfile,
+            profileId: trackerProfileId() || promptProfileId(),
             signal: controller.signal,
             onWait: (stage) => {
                 job.stage = stage;
@@ -5156,8 +5190,9 @@ function renderSettings() {
     });
     renderTrackerModules();
     try {
-        getContext().ConnectionManagerRequestService.handleDropdown('#pp_prompt_profile', settings.promptProfile, (profile) => {
+        getContext().ConnectionManagerRequestService.handleDropdown('#pp_prompt_profile', promptProfileId(), (profile) => {
             settings.promptProfile = profile?.id ?? '';
+            settings.promptProfileName = profile?.name ?? '';
             save();
         });
         $('#pp_prompt_profile option[value=""]').text('Same as the chat').removeAttr('data-i18n');
@@ -5166,8 +5201,9 @@ function renderSettings() {
         $('#pp_prompt_profile').empty().append($('<option>').val('').text('Same as the chat (turn on Connection Manager for more)')).prop('disabled', true);
     }
     try {
-        getContext().ConnectionManagerRequestService.handleDropdown('#pp_tracker_profile', settings.tracker.profile, (profile) => {
+        getContext().ConnectionManagerRequestService.handleDropdown('#pp_tracker_profile', trackerProfileId(), (profile) => {
             settings.tracker.profile = profile?.id ?? '';
+            settings.tracker.profileName = profile?.name ?? '';
             save();
         });
         $('#pp_tracker_profile option[value=""]').text('Same as the prompt model').removeAttr('data-i18n');

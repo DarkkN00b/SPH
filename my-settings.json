@@ -1,5 +1,5 @@
 {
- "version": "2026-12-12T00:16:28.554Z",
+ "version": "2026-12-13T13:01:08.169Z",
  "note": "Phone Photos settings without the Kyrune key. Applied once per version on any install; paste your key in the panel.",
  "settings": {
   "enabled": true,
@@ -183,6 +183,66 @@
     "owner": "Paula.png",
     "undressed": {
      "anima": ""
+    }
+   },
+   "Seoyeon-Bull.png": {
+    "name": "Seoyeon",
+    "prompts": {
+     "anima": "1girl, light brown hair, long hair, wavy hair, brown eyes, fair skin, ear piercing, slim, long legs, large breasts"
+    },
+    "auto": true,
+    "undressed": {
+     "anima": "pink nipples, shaved pussy"
+    }
+   },
+   "Mira-Bull.png": {
+    "name": "Mira",
+    "prompts": {
+     "anima": "1girl, mature female, black hair, long hair, straight hair, grey eyes, mole under eye, pale skin, tall female, slim, small breasts, shoulder tattoo"
+    },
+    "auto": true,
+    "undressed": {
+     "anima": "pink nipples, pubic hair"
+    }
+   },
+   "Zoe-Bull.png": {
+    "name": "Zoe",
+    "prompts": {
+     "anima": "1girl, pink hair, very long hair, straight hair, blue eyes, fair skin, ear piercing, slim, long legs, large breasts"
+    },
+    "auto": true,
+    "undressed": {
+     "anima": "pink nipples, shaved pussy"
+    }
+   },
+   "Ingrid-Bull.png": {
+    "name": "Ingrid",
+    "prompts": {
+     "anima": "1girl, platinum blonde hair, very long hair, straight hair, blue eyes, pale skin, tall female, slim, long legs, large breasts"
+    },
+    "auto": true,
+    "undressed": {
+     "anima": "pink nipples, shaved pussy"
+    }
+   },
+   "Yui-Bull.png": {
+    "name": "Yui",
+    "prompts": {
+     "anima": "1girl, brown hair, long hair, straight hair, swept bangs, brown eyes, fair skin, slim, long legs, large breasts"
+    },
+    "auto": true,
+    "undressed": {
+     "anima": "pink nipples, pubic hair"
+    }
+   },
+   "Ayla-Bull.png": {
+    "name": "Ayla",
+    "prompts": {
+     "anima": "1girl, brown hair, very long hair, straight hair, thick eyebrows, brown eyes, fair skin, curvy, large breasts, ear piercing"
+    },
+    "auto": true,
+    "undressed": {
+     "anima": "dark nipples, shaved pussy"
     }
    }
   },
@@ -1500,7 +1560,7 @@
     "architecture": "anima",
     "category": "Style",
     "strength": 1,
-    "when": "flat chest, small breasts, prone bone, lying on stomach, on stomach = 0; nipples, areolae, topless, bare breasts, breasts out, exposed breasts, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude",
+    "when": "flat chest, small breasts, prone bone, lying on stomach, on stomach, top-down bottom-up, face down, breasts squished = 0; nipples, areolae, topless, bare breasts, breasts out, exposed breasts, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude",
     "add": "breasts"
    },
    {
@@ -1518,7 +1578,7 @@
     "architecture": "anima",
     "category": "Style",
     "strength": 0.5,
-    "when": "flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach = 0; nude + lying on back, completely nude + lying on back, topless + lying on back, nipples + lying on back, bare breasts + lying on back, breasts out + lying on back, nude + on back, completely nude + on back, topless + on back, nipples + on back, bare breasts + on back, breasts out + on back, nude + lying on side, completely nude + lying on side, topless + lying on side, nipples + lying on side, bare breasts + lying on side, breasts out + lying on side, nude + on side, completely nude + on side, topless + on side, nipples + on side, bare breasts + on side, breasts out + on side, nude + lying, completely nude + lying, topless + lying, nipples + lying, bare breasts + lying, breasts out + lying, nude + missionary, completely nude + missionary, topless + missionary, nipples + missionary, bare breasts + missionary, breasts out + missionary, nude + mating press, completely nude + mating press, topless + mating press, nipples + mating press, bare breasts + mating press, breasts out + mating press, breasts apart",
+    "when": "flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach, cum on breasts, penis on breasts, paizuri = 0; nude + lying on back, completely nude + lying on back, topless + lying on back, nipples + lying on back, bare breasts + lying on back, breasts out + lying on back, nude + on back, completely nude + on back, topless + on back, nipples + on back, bare breasts + on back, breasts out + on back, nude + lying on side, completely nude + lying on side, topless + lying on side, nipples + lying on side, bare breasts + lying on side, breasts out + lying on side, nude + on side, completely nude + on side, topless + on side, nipples + on side, bare breasts + on side, breasts out + on side, nude + lying, completely nude + lying, topless + lying, nipples + lying, bare breasts + lying, breasts out + lying, nude + missionary, completely nude + missionary, topless + missionary, nipples + missionary, bare breasts + missionary, breasts out + missionary, nude + mating press, completely nude + mating press, topless + mating press, nipples + mating press, bare breasts + mating press, breasts out + mating press, breasts apart",
     "add": "sagging breasts, breasts apart"
    },
    {
@@ -1527,7 +1587,7 @@
     "architecture": "anima",
     "category": "Style",
     "strength": 0.8,
-    "when": "hanging breasts, nude + all fours, completely nude + all fours, topless + all fours, nipples + all fours, bare breasts + all fours, breasts out + all fours, nude + doggystyle, completely nude + doggystyle, topless + doggystyle, nipples + doggystyle, bare breasts + doggystyle, breasts out + doggystyle, nude + bent over, completely nude + bent over, topless + bent over, nipples + bent over, bare breasts + bent over, breasts out + bent over, nude + top-down bottom-up, completely nude + top-down bottom-up, topless + top-down bottom-up, nipples + top-down bottom-up, bare breasts + top-down bottom-up, breasts out + top-down bottom-up",
+    "when": "top-down bottom-up, face down, head on bed, breasts squished, lying on stomach, on stomach, prone bone = 0; hanging breasts, nude + all fours, completely nude + all fours, topless + all fours, nipples + all fours, bare breasts + all fours, breasts out + all fours, nude + doggystyle, completely nude + doggystyle, topless + doggystyle, nipples + doggystyle, bare breasts + doggystyle, breasts out + doggystyle, nude + bent over, completely nude + bent over, topless + bent over, nipples + bent over, bare breasts + bent over, breasts out + bent over",
     "add": "hanging breasts"
    },
    {
@@ -1643,23 +1703,33 @@
     "name": "Sweat Anima",
     "architecture": "anima",
     "category": "Style",
-    "strength": 0.8,
-    "when": "very sweaty = 1; sweat, sweaty, glistening skin",
-    "add": "@sweat, sweaty"
+    "strength": 0.6,
+    "when": "very sweaty = 0.8; sweaty = 0.6; sweat = 0.35",
+    "add": "@sweat; sweaty = sweaty; very sweaty = very sweaty"
    },
    {
     "id": "user:fca0aeee1104b7a1",
     "name": "PJuice Anima",
     "architecture": "anima",
     "category": "Style",
-    "strength": 1,
-    "when": "pussy juice, wet pussy, pussy juice trail, pussy juice drip",
+    "strength": 0.6,
+    "when": "spread pussy, pussy focus",
     "add": "pussy juice"
+   },
+   {
+    "id": "user:6c1971d231a6ef2a",
+    "name": "Cbubble Anima",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 1,
+    "when": "pulling out, pulling out penis = 0; cum in mouth, cum on tongue, facial, cum on face, cum in pussy, creampie, cumdrip, cum overflow",
+    "add": "cum bubbles"
    }
   ],
   "samplingByModel": {},
   "lorasRemoved": [],
   "retiredLorasOut": true,
-  "upscale": "propped"
+  "upscale": "propped",
+  "promptProfileName": "IMAGES"
  }
 }

@@ -9,6 +9,15 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const source = process.argv[2] ?? path.resolve(here, '../../../settings.json');
 const all = JSON.parse(fs.readFileSync(source, 'utf8'));
 const settings = structuredClone(all.extension_settings?.phone_photos ?? {});
+// Profile ids differ per device: ship the names too, so another device uses its own profile of the same name
+const profiles = all.extension_settings?.connectionManager?.profiles ?? [];
+const nameOf = id => profiles.find(profile => profile.id === id)?.name ?? '';
+if (settings.promptProfile) {
+    settings.promptProfileName = nameOf(settings.promptProfile) || settings.promptProfileName || '';
+}
+if (settings.tracker?.profile) {
+    settings.tracker.profileName = nameOf(settings.tracker.profile) || settings.tracker.profileName || '';
+}
 // Never shipped: the key, and which snapshot this install already has
 delete settings.kyruneKey;
 delete settings.appliedSnapshot;
