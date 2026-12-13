@@ -452,11 +452,32 @@ function moveUndressedLooks(basePrompts) {
 
 /**
  * @param {any} message Chat message
- * @returns {Record<string, Picture & { kind: string, description: string, created: number }>}
+ * @returns {Record<string, Picture & { kind: string, description: string, created: number, swipe?: number }>}
  */
 function getPhotos(message) {
     const photos = message?.extra?.phone_photos;
-    return photos && typeof photos === 'object' ? photos : {};
+    if (!photos || typeof photos !== 'object') {
+        return {};
+    }
+    // A new swipe keeps the message's extra, pictures and all: only the shown swipe's own are its. One saved
+    // before pictures carried their swipe, through the user's eyes on a swiped message, is the swipe's when
+    // made after it began
+    const swipe = Number(message.swipe_id) || 0;
+    const started = Date.parse(String(message.gen_started ?? '')) || 0;
+    /** @type {Record<string, any>} */
+    const shown = {};
+    for (const [key, entry] of Object.entries(photos)) {
+        if (!entry || typeof entry !== 'object') {
+            continue;
+        }
+        const otherSwipe = 'swipe' in entry
+            ? (Number(entry.swipe) || 0) !== swipe
+            : key === POV_KEY && (message.swipes?.length ?? 0) > 1 && started > 0 && Number(entry.created) < started;
+        if (!otherSwipe) {
+            shown[key] = entry;
+        }
+    }
+    return shown;
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -655,7 +676,7 @@ function refreshAllMessages() {
  * @param {Picture} picture
  */
 function storePhoto(message, swipeId, marker, picture) {
-    const entry = { ...picture, kind: marker.kind, description: marker.description, created: Date.now() };
+    const entry = { ...picture, kind: marker.kind, description: marker.description, swipe: swipeId, created: Date.now() };
     const targets = [];
 
     if ((message.swipe_id ?? 0) === swipeId) {
