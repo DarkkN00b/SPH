@@ -154,6 +154,7 @@ import {
     readFraming,
     withoutLooks,
     readCarriedCast,
+    pickLookForm,
     readCarriedLooks,
     replaceMarkersInHtml,
     splitUndressedLooks,
@@ -1126,17 +1127,23 @@ function neverExplicit(subject) {
 }
 
 /**
- * A side character of a card: from their lorebook entry, with the tags the card carries for them.
+ * A side character of a card: from their lorebook entry, with the tags the card carries for them, in the form the
+ * picture shows them in (see pickLookForm): a form is kept apart from their usual look, as "Name (label)".
  * @param {any} character The card
  * @param {{ name: string, text: string }} person
+ * @param {string} [description] What the picture shows, which says what form they're in
+ * @param {string} [label] A form asked for by its label (a saved "Name (label)" written again)
  * @returns {BaseSubject}
  */
-function castSubject(character, person) {
+function castSubject(character, person, description = '', label = '') {
     const cast = readCarriedCast(carriedPeople(character));
-    const looks = Object.entries(cast).find(([name]) => name.toLowerCase() === person.name.toLowerCase())?.[1];
+    const usual = Object.entries(cast).find(([name]) => name.toLowerCase() === person.name.toLowerCase())?.[1];
+    const form = pickLookForm(usual, description, label);
+    const looks = form ? { .../** @type {object} */ (usual), ...form } : usual;
+    const name = form ? `${person.name} (${String(form.label).trim()})` : person.name;
     // {{char}} in a card's lorebook means that card's character
     const text = person.text ? clip(getContext().substituteParams(person.text.replace(/\{\{char\}\}|<char>/gi, character.name)), LIMITS.lore).trim() : '';
-    return { key: `${CAST_KEY}${character.avatar}:${person.name}`, name: person.name, text, looks, kind: 'cast', owner: character.avatar };
+    return { key: `${CAST_KEY}${character.avatar}:${name}`, name, text, looks, kind: 'cast', owner: character.avatar };
 }
 
 /**
@@ -1168,8 +1175,11 @@ async function findSubject(key, entry) {
         }
         const name = String(entry.name ?? key.slice(key.lastIndexOf(':') + 1));
         const cast = Object.keys(readCarriedCast(carriedPeople(owner)));
-        const [person] = findNamedPeople(await getLoreEntries(owner), { description: name, cast, max: 1 });
-        return castSubject(owner, person ?? { name, text: '' });
+        // Someone in one of their forms: "Renner (demon form)" is Renner, in that form
+        const formed = name.match(/^(.+) \(([^()]+)\)$/);
+        const plain = formed && cast.some(person => person.toLowerCase() === formed[1].toLowerCase()) ? formed[1] : name;
+        const [person] = findNamedPeople(await getLoreEntries(owner), { description: plain, cast, max: 1 });
+        return castSubject(owner, person ?? { name: plain, text: '' }, '', plain === name ? '' : formed?.[2] ?? '');
     }
     const character = context.characters.find(x => x.avatar === key);
     return character ? cardSubject(character) : null;
@@ -1453,7 +1463,7 @@ async function getPictureBases(marker, message, style, onStage) {
             description: marker.description, cast: castNames, aliases, onlyCast: isNarrator(sender), exclude: [...cards, ...added, context.name1].filter(Boolean),
         });
         const namesOf = (name) => [...getNameVariants(name), ...(aliases[name] ?? []).flatMap(alias => getNameVariants(alias))];
-        cast = found.filter(person => !namedOnlyAsOwner(marker.description, namesOf(person.name))).map(person => castSubject(sender, person));
+        cast = found.filter(person => !namedOnlyAsOwner(marker.description, namesOf(person.name))).map(person => castSubject(sender, person, marker.description));
     }
     // The Looks sheet keeps how everyone looks in this chat; a tag model type follows it over base prompts
     const looksSheet = STYLE_PRESETS[style]?.format === 'natural' ? null : getLooksSheet();

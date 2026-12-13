@@ -1604,6 +1604,28 @@ export function readCarriedLooks(looks, style) {
     return { base: split.dressed, undressed };
 }
 
+/**
+ * The form someone a card carries tags for is in (people.Name.forms: [{ label, when, tags, ... }], such as a demon form):
+ * the one asked for by its label, or else the first whose words the description has; null for their usual look.
+ * @param {unknown} looks What the card carries for them
+ * @param {string} description
+ * @param {string} [label] A form asked for by its label (from a saved "Name (label)")
+ * @returns {{ label: string, [key: string]: unknown } | null}
+ */
+export function pickLookForm(looks, description, label = '') {
+    /** @type {any[]} */
+    const forms = looks && typeof looks === 'object' && Array.isArray(/** @type {any} */ (looks).forms) ? /** @type {any} */ (looks).forms : [];
+    const usable = forms.filter(form => form && typeof form === 'object' && String(form.label ?? '').trim());
+    if (label) {
+        return usable.find(form => String(form.label).trim().toLowerCase() === label.trim().toLowerCase()) ?? null;
+    }
+    const text = String(description ?? '');
+    return usable.find(form => splitTags(String(form.when ?? '')).some((word) => {
+        const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+        return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'iu').test(text);
+    })) ?? null;
+}
+
 /** A chest-size tag */
 const CHEST_TAG = /^(?:flat chest|(?:small|medium|large|huge|gigantic)\s+breasts)$/i;
 

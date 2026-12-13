@@ -101,6 +101,7 @@ A card can also name its own LoRAs, such as one that draws its character: `"lora
 - the card itself is never in a picture, and gets no base prompt; "she" or "him" in a still means whoever the messages make clear;
 - of its lorebook, only the people it lists under `people` count as people (its places, peoples and magic don't), each with their entry for the prompt model when they're named;
 - someone in `people` can go by other names: `{ "tags": "...", "names": ["Nabe"] }` finds Narberal Gamma when a still says Nabe;
+- someone in `people` can have other looks, in any card: `"forms": [{ "label": "demon form", "when": "demon, black wings", "tags": "..." }]` is used when the picture's description has one of the `when` words, and kept apart from their usual look as "Name (demon form)" (with its own outfit), as safe as they are;
 - someone in `people` marked `"safe": true` (a child in the story, whatever their age) is never drawn nude or in sex: such a picture isn't made, and an edited prompt for it isn't either;
 - the 👁 menu offers **What you see** and **Scene still** (no photos or selfies, since no one is texting), and a still the narrator writes is `[🎬 Frame: description]`;
 - with **Sending photos on their own** set for the card (in the panel's part for the open character), the narrator is reminded to show a moment worth seeing as a still now and then, instead of being told to send photos.
