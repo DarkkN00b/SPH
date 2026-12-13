@@ -4873,8 +4873,10 @@ export function showsCharacter(marker, characterName) {
         return false;
     }
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    for (const match of text.matchAll(new RegExp(`\\b${escaped}\\b('s|’s)?\\s*([\\w-]+)?`, 'gi'))) {
-        if (!match[1] || HER_PART.test(match[2] ?? '')) {
+    // "Tsubame's back", and "Tsubame's bare back" or "Tsubame's large round breasts": a part of her within
+    // three words of her name (not "Tsubame's phone screen", which doesn't show her)
+    for (const match of text.matchAll(new RegExp(`\\b${escaped}\\b('s|’s)?((?:\\s+[\\w-]+){0,3})`, 'gi'))) {
+        if (!match[1] || match[2].trim().split(/\s+/).some(word => HER_PART.test(word))) {
             return true;
         }
     }
