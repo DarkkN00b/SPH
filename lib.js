@@ -2974,9 +2974,15 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
                 tags.push('pov crotch');
             }
             const inMouth = has(/^(?:fellatio|deepthroat|irrumatio|oral)$/i);
+            // Not yet in her mouth, it sat at her chest (four of four); her face bent down to it brought the tip to her
+            // lips in two of six, never worse
+            if (!inMouth) {
+                const at = tags.findIndex(tag => /^pov crotch$/i.test(tag)) + 1;
+                tags.splice(at, 0, ...['penis awe', 'leaning forward'].filter(tag => !has(new RegExp(`^${tag}$`, 'i'))));
+            }
             sentence = [...sentence, inMouth
                 ? 'She kneels at the edge of the bed with her face level with his crotch, his cock jutting out from his own crotch at the bottom edge of the frame straight into her mouth.'
-                : 'She kneels at the edge of the bed with her face level with his crotch, his cock jutting out from his own crotch at the bottom edge of the frame, its tip right in front of her lips.'];
+                : 'She kneels at the edge of the bed with her face level with his crotch, his cock jutting out from his own crotch at the bottom edge of the frame, her face bent down to it, its tip an inch from her parted lips.'];
             negative.push('on floor', 'male feet', 'standing');
         }
         if (!has(/^(?:upper body|portrait|close-up)$/i)) {
