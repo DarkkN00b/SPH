@@ -219,7 +219,7 @@ Some LoRAs have their use built in, found by their name on Kyrune. Once you've u
 
 | LoRA (Civitai, its Anima version) | Used when the prompt has | Adds | Strength |
 |---|---|---|---|
-| [Female POV](https://civitai.com/models/427349) (a name starting "Female POV" or "FemPOV") | `female pov` (her own view) | `female pov looking down her breasts` | 0.7 |
+| [Female POV](https://civitai.com/models/427349) (a name starting "Female POV" or "FemPOV") | `female pov` (her own view down her body; not her hand or mouth on him) | `female pov looking down her breasts` | 0.7 |
 | [Squishy breast, ass, and thighs](https://civitai.com/models/894348) (a name with "squish") | a grab of her breast, ass or thigh (`grabbing another's breast`, `hands on another's ass`, `hand on another's thigh`…) | that part's triggers only (`fingers_sinking_in_breast`…) | 0.6 (at 0.8 the hair drifted greenish) |
 | [Sagging Breasts](https://civitai.com/models/139131) (a name starting "Sagging Breasts") | her breasts bare (`nude`, `topless`, `nipples`…) as she lies on her back or side (`lying on back`, `missionary`, `mating press`…), never in her own view or face down, nor with a small or flat chest | `sagging breasts, breasts apart` | 0.5 |
 | [Breasts gravity slider](https://civitai.com/models/2533936) (named Breast Gravity) | bare breasts (`nipples`, `topless`, `bare breasts`, `1girl` + `nude`…), never small or flat ones; dressed, large breasts get only the `sagging breasts` tag | `breasts` | 1 |
@@ -240,7 +240,7 @@ Some LoRAs have their use built in, found by their name on Kyrune. Once you've u
 With Kyrune and an Anima model they're all always there, and each comes in only when the prompt model's tags call for it: a selfie with coffee gets none of them, doggy with his hands on her ass gets Hanging and Squishy's ass triggers.
 
 How they did, each taken out of the full set in turn on 8 scenes, 2 seeds each (MiaoMiao Harem 1.6):
-- **Female POV:** in her own view of cowgirl, without it a second woman rode him (both seeds); with it she was gone.
+- **Female POV:** in her own view of cowgirl, without it a second woman rode him (both seeds); with it she was gone. In her own view of her hand or mouth on him (a handjob, putting a condom on him) it drew her body at the bottom of the picture, and his cock grew out of it (four of four), so it isn't used there. That view shows only her hands, and his body in front of her: `male focus, abs, navel, stomach, head out of frame`, plus `standing, straight-on` when he stands, and her top only as its sleeves.
 - **Breast Gravity and Hanging Breasts:** on one seed hardly any change, as the prompt already says `sagging breasts` or `hanging breasts`; on the other, without either one her breasts went back to round balloons.
 - **Squishy:** fingers sink in with it, rest on top without it.
 - **Sagging Breasts:** the only one that spread her breasts to the sides when she lies on her back (both seeds). Elsewhere it stretched them bigger: leaning over him they went round as balloons, and in her own view it drew a man in front of her or a second pair of breasts. So it's used lying down only, next to Breast Gravity rather than in its place, and at 0.5: they spread as well as at 0.8 and grew less.

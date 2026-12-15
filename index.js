@@ -66,6 +66,7 @@ import {
     getTrackerModules,
     guessGender,
     holderFraming,
+    herViewOfHim,
     howNamed,
     leastFraming,
     refersToSender,
@@ -1408,7 +1409,8 @@ function getStartOutfit(avatar) {
  * @param {any} message
  * @param {string} style
  * @param {(stage: string) => void} onStage
- * @returns {Promise<PictureBase[]>}
+ * @returns {Promise<{ bases: PictureBase[], unnamedSender: { name: string, base: () => Promise<PictureBase | null> } | null }>}
+ *   unnamedSender: the sender, when their own photo leaves them out, in case it turns out to be through their own eyes
  */
 async function getPictureBases(marker, message, style, onStage) {
     const settings = getSettings();
@@ -1586,14 +1588,18 @@ async function getPictureBases(marker, message, style, onStage) {
             }
         }
     }
-    const bases = [];
-    for (const { subject, prompt, undressed, error } of found) {
+    /**
+     * Someone as the picture takes them: their looks, the Looks sheet filling the gaps, and what they wore last
+     * @param {{ subject: BaseSubject, prompt: string, undressed: string, error: any }} item
+     * @returns {PictureBase | null} null when there's nothing to go by
+     */
+    const toBase = ({ subject, prompt, undressed, error }) => {
         const own = readChatLooks(chatLooks, subject.name, style);
         if (!own && !prompt) {
             if (error) {
                 warnOnce(`base-${subject.key}`, `${subject.name}'s base prompt couldn't be written (${error?.cause?.message || error?.message || error}), so their description was used instead.`);
             }
-            continue;
+            return null;
         }
         const last = findLatestOutfit(chat, messageId, subject.key, { excludeKey: marker.key, start: getStartOutfit(subject.key) });
         const tracked = findTrackerOutfit(trackerValues, getNameVariants(subject.name));
@@ -1605,9 +1611,16 @@ async function getPictureBases(marker, message, style, onStage) {
         // hand"), or their body without the face ("Daniel's neck"); the writer's outfit line can say otherwise
         const how = subject.key === sender?.avatar ? '' : howNamed(marker.description, getNameVariants(subject.name));
         const framing = how === 'hand' ? 'hand' : how === 'body' ? 'body' : '';
-        bases.push({ avatar: subject.key, name: subject.name, prompt: looks.base, undressed: looks.undressed, outfit, ...(framing ? { framing } : {}), ...(neverExplicit(subject) ? { safe: true } : {}) });
-    }
-    return bases;
+        return { avatar: subject.key, name: subject.name, prompt: looks.base, undressed: looks.undressed, outfit, ...(framing ? { framing } : {}), ...(neverExplicit(subject) ? { safe: true } : {}) };
+    };
+    const bases = found.map(toBase).filter(base => base !== null);
+    // The sender, when her own photo neither names her nor speaks as her ("a small hand around his cock"): the writer's
+    // camera line may still say it's through her own eyes, and then she's the one holding it (only then is she added)
+    const aside = unnamedSender && !found.some(item => item.subject === unnamedSender) ? unnamedSender : null;
+    return {
+        bases,
+        unnamedSender: aside ? { name: aside.name, base: async () => { const item = await prepare(aside); return item ? toBase(item) : null; } } : null,
+    };
 }
 
 /**
@@ -1735,7 +1748,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
 
     // A POV always gets pov, the tag for a first-person view
     const kindTags = marker.kind === 'pov' ? 'pov' : String(settings.tags[marker.kind] ?? '');
-    const bases = await getPictureBases(marker, message, style, onStage);
+    const { bases, unnamedSender } = await getPictureBases(marker, message, style, onStage);
     let body = '';
     let writerRating = '';
     let intent = '';
@@ -1764,6 +1777,21 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         camera = body ? reply.camera ?? '' : '';
         place = body && tagModel ? reply.place ?? '' : '';
         writerFraming = body ? reply.framing ?? {} : {};
+        // Her own photo that doesn't name her, through her own eyes by the writer's camera line: she holds the camera,
+        // so she's in it as its holder (her hand around his cock was drawn as his view instead, a woman's body behind
+        // it, and without her looks or LoRA)
+        if (body && unnamedSender) {
+            const held = readCamera(camera, {
+                kind: marker.kind, description: marker.description, prompt: body,
+                photographer: String(message?.name || character?.name || ''),
+                people: [...bases.map(base => ({ name: base.name, framing: framing[base.avatar] })), { name: unnamedSender.name, framing: undefined }],
+            });
+            const holding = held.mode === 'pov' && held.holder === unnamedSender.name ? await unnamedSender.base() : null;
+            if (holding) {
+                bases.push(holding);
+                framing[holding.avatar] = holding.framing ?? '';
+            }
+        }
         // Without a new outfit line, what they wore last carries over; so it does for someone not in it, or only their hand.
         // What the scene notes say came off is off, whatever the line kept
         const moment = getPhotoMoment(marker.kind === 'pov' ? null : marker, message, chat.indexOf(message));
@@ -1809,7 +1837,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     let cameraMode = held.mode;
     const holder = held.holder ? bases.find(base => base.name === held.holder) : null;
     if (holder && (cameraMode === 'pov' || cameraMode === 'other')) {
-        framing[holder.avatar] = leastFraming(framing[holder.avatar], holderFraming(cameraMode, body, holder.avatar === character?.avatar));
+        framing[holder.avatar] = leastFraming(framing[holder.avatar], holderFraming(cameraMode, body, holder.avatar === character?.avatar, { female: guessGender(holder.prompt) === 'female', description: marker.description }));
         // Not in it at all: a plain photo, no one's hands
         cameraMode = framing[holder.avatar] === 'out' ? 'other' : 'pov';
     } else if (!holder && held.self && cameraMode === 'pov') {
@@ -1903,6 +1931,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // An arm's-length selfie is taken with the phone, so none shows in it and it's no one's eyes; someone
             // else's photo of them isn't a selfie, or the phone ends up in their hand
             ['fixCamera', prompt => fixCamera(prompt, cameraMode, { ...holderLooks, alone })],
+            // Her own view of her hand or mouth on him: his body in front of her, the cock his
+            ['herViewOfHim', prompt => herViewOfHim(prompt)],
             // Through a man's own eyes (yours, or the one holding the camera), with no other man in view: no beard tags
             // or "dark-haired man" in the sentence, which draw him in it, and male face in the negative
             // (and their name out of the sentence: "Yui walks ahead of John" can draw John)

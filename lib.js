@@ -867,20 +867,79 @@ export function readCamera(camera, { kind, description = '', prompt = '', photog
 /** Tags that make it a first-person view: a man's eyes, not a phone's */
 const POV_TAG = /^(?:(?:fe)?male )?pov(?: hands)?$/i;
 
+/** What she does to his body with her hands or mouth, seen through her own eyes: all of her it shows is her hands */
+const TO_HIS_BODY = /^(?:handjob|two-handed handjob|holding penis|penis grab|hand on penis|fellatio|licking penis|deepthroat|irrumatio|penis on face|ball licking|licking testicles|testicle sucking|putting on condom)$/i;
+/** ...unless it's sex, or her own body is in it after all */
+const HER_BODY_IN_VIEW = /\b(?:sex|vaginal|anal|paizuri|titjob|cunnilingus|fingering|masturbation|pussy|vulva|vagina|cowgirl|missionary|straddling|breasts?|nipples?|areolae|cleavage)\b/i;
+const HER_BODY_SAID = /\b(?:sex|fucks?|fucking|riding|rides|inside (?:her|me)|breasts?|tits|boobs|nipples?|cleavage|pussy|thighs?|lap|knees?|stomach|navel|belly|legs?)\b/i;
+
+/** A top she wears; in her own view only its sleeves show */
+const HER_TOP = /^(?:(\w+) )?(?:(\w+) )?(?:shirt|t-shirt|tee|tank top|hoodie|sweater|sweatshirt|cardigan|jacket|blouse|top|crop top|dress|coat|clothes)$/i;
+const SLEEVE_COLOR = /^(?:black|white|grey|gray|red|blue|navy|pink|purple|green|yellow|orange|brown|beige|cream)$/i;
+
+/**
+ * Her own view of her hand or mouth on him, only her hands in it: his body in front of her, his cock coming from it.
+ * Without his body the model put the cock on the viewer, rising from her own lap or from a second crotch at the
+ * bottom; her shirt ended up on him; "from below" and "on bed" laid the viewer down on the bed (Tsubame putting a
+ * condom on John: with this, eight of eight right).
+ * @param {string} prompt With female pov and pov hands in it
+ * @returns {{ prompt: string, negative: string[] } | null} null when it's something else
+ */
+export function herViewOfHim(prompt) {
+    const tags = splitTags(prompt);
+    const has = (pattern) => tags.some(tag => pattern.test(tag));
+    if (!has(/^female pov$/i) || !has(/^pov hands$/i) || !has(TO_HIS_BODY) || has(HER_BODY_IN_VIEW) || !has(/^(?:1boy|faceless male)$/i)) {
+        return null;
+    }
+    const start = sentenceStart(tags);
+    const words = start < 0 ? tags : tags.slice(0, start);
+    const sentence = start < 0 ? [] : tags.slice(start);
+    const standing = has(/^standing$/i) || /\bstand(?:s|ing)\b/i.test(sentence.join(', '));
+    const colors = new Set();
+    const kept = words.filter((tag) => {
+        // A man's pov, and her drawn whole
+        if (/^(?:pov|1girl|solo focus)$/i.test(tag) || (standing && /^(?:from below|on bed)$/i.test(tag))) {
+            return false;
+        }
+        const top = tag.match(HER_TOP);
+        if (top) {
+            [top[1], top[2]].filter(word => word && SLEEVE_COLOR.test(word)).forEach(word => colors.add(word.toLowerCase()));
+            return false;
+        }
+        return true;
+    });
+    const wanted = [
+        ...[...colors].map(color => `${color} sleeves`),
+        'male focus', 'abs', 'navel', 'stomach', 'head out of frame',
+        ...(standing ? ['standing', 'straight-on'] : []),
+    ];
+    kept.push(...wanted.filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    return {
+        prompt: [...kept, ...sentence].join(', '),
+        negative: standing ? ['spread legs', 'on back', 'lying', 'sitting on person', 'girl on top'] : [],
+    };
+}
+
 /**
  * How much of whoever holds the camera a picture through their eyes, or someone else's photo, can show:
  * what they'd see of themself in sex (his penis, her hand on it) or in the sender's own view of themself,
- * else only their hands.
+ * else only their hands. A woman's own view of her hand or mouth on him shows only her hands: her body down at
+ * the bottom of it drew a second crotch his cock grew out of (Tsubame putting a condom on John).
  * @param {CameraMode} mode
  * @param {string} prompt The writer's tags
  * @param {boolean} sender Whether they sent the photo
+ * @param {{ female?: boolean, description?: string }} [holder] Whether they're a woman, and what the picture shows
  * @returns {Framing} '' for a camera nobody holds out of view
  */
-export function holderFraming(mode, prompt, sender) {
+export function holderFraming(mode, prompt, sender, { female = false, description = '' } = {}) {
     if (mode !== 'pov' && mode !== 'other') {
         return '';
     }
-    return splitTags(prompt).some(tag => BARING_ACT.test(tag)) || (mode === 'pov' && sender) ? 'pov' : 'hand';
+    const tags = splitTags(prompt);
+    if (mode === 'pov' && female && tags.some(tag => TO_HIS_BODY.test(tag)) && !tags.some(tag => HER_BODY_IN_VIEW.test(tag)) && !HER_BODY_SAID.test(description)) {
+        return 'hand';
+    }
+    return tags.some(tag => BARING_ACT.test(tag)) || (mode === 'pov' && sender) ? 'pov' : 'hand';
 }
 /**
  * Tags with the first-person ones first (pov, female pov, pov hands), the rest in their order.
@@ -1025,7 +1084,8 @@ export function fixCamera(prompt, mode, { female = false, hands = false, own = f
             // First, as a view through the user's own eyes has it: further back, after his body's tags, the model
             // sometimes drew the man standing in the scene as well
             prompt: povFirst(ensure(kept, ['pov', ...(female ? ['female pov'] : []), ...(hands ? ['pov hands'] : []), ...(atHerself ? ['head out of frame'] : [])])).join(', '),
-            negative: ['selfie', 'holding phone', ...(own ? ['looking at viewer'] : []), ...(hisEyes ? ['male face'] : [])],
+            // (her own view showing only her hands has no crotch of the viewer's at the bottom: Danbooru's pov crotch)
+            negative: ['selfie', 'holding phone', ...(own ? ['looking at viewer'] : []), ...(hisEyes ? ['male face'] : []), ...(female && hands ? ['pov crotch'] : [])],
         };
     }
     if (mode === 'mirror') {
@@ -1564,6 +1624,11 @@ export function findNamedPeople(entries, { description, cast = [], aliases = {},
             if (person && !person.text) {
                 person.text = content;
             }
+            continue;
+        }
+        // A title that joins things ("Phone & Apps", "Rules and Setting") is a topic, not someone: "Phone screenshot
+        // of the chat" made a person called Phone
+        if (!named && /\s(?:&|and|\+|\/)\s/i.test(String(entry.comment || keys[0] || ''))) {
             continue;
         }
         if (!variants.some(variant => namesExactly(description, variant))) {
@@ -5545,7 +5610,11 @@ export function phoneSetDown(description) {
 export const LORA_PRESETS = [
     // Her own view down her body (civitai.com/models/427349, its Anima version): its trigger is the whole phrase,
     // at the strength of the author's examples. Without it, her view of riding him had a second woman on him
-    { label: 'Female POV', match: /^fem(?:ale)?[\s_-]*pov/i, architecture: 'anima', when: 'female pov', add: 'female pov looking down her breasts', strength: 0.7 },
+    // ...not her view of her hand or mouth on him, where only her hands show: it drew her body at the bottom, and his
+    // cock grew out of its crotch (Tsubame putting a condom on John, four of four; without it, four of four right)
+    { label: 'Female POV', match: /^fem(?:ale)?[\s_-]*pov/i, architecture: 'anima', strength: 0.7, add: 'female pov looking down her breasts',
+        when: 'female pov + handjob, female pov + holding penis, female pov + penis grab, female pov + hand on penis, female pov + fellatio, female pov + licking penis, female pov + deepthroat, female pov + ball licking = 0; female pov',
+        wasWhen: ['female pov'] },
     // Fingers sinking into what they grab (civitai.com/models/894348, vAnima): each part has its own triggers. At 0.8
     // the hair drifted greenish; 0.6 squeezed as well
     { label: 'Squishy', match: /squish/i, architecture: 'anima',
