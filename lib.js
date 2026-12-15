@@ -1004,6 +1004,8 @@ export function fixPovEyes(prompt, { onlyOne }) {
     return eyesOnCamera(settled).join(', ');
 }
 
+/** Her legs as her looks give them: long legs, thick thighs */
+const LEG_LOOK = /^(?:(?:very )?(?:long|slender|slim|thin|toned|muscular|shapely|athletic) legs|(?:thick|plump|slender|toned) thighs|legs)$/i;
 /** An arm raised to hold the phone up: in an arm's-length selfie that arm goes out of the frame, towards the viewer */
 const PHONE_ARM_TAG = /^(?:one )?(?:arm (?:up|raised|extended|stretched(?: up| out)?)|(?:raised|stretched|extended) arm)$|^(?:spread|outstretched) arms$/i;
 /** A selfie's sentence that says where the arm with the phone is, or that both hands are busy */
@@ -1081,6 +1083,12 @@ export function fixCamera(prompt, mode, { female = false, hands = false, own = f
     if (mode === 'selfie') {
         // An arm doesn't reach far enough to take all of them: thighs up at most
         const kept = [...new Set(dropTags(withoutPhoneInSentence(tags, true), tag => shortPhone(tag) || POV_TAG.test(tag) || PHONE_ARM_TAG.test(tag)).map(tag => (/^(?:full body|wide shot|very wide shot)$/i.test(tag) ? 'cowboy shot' : tag)))];
+        // Her legs from her looks pulled the camera back to all of her on a stool, both hands busy: no selfie
+        // (one of six with "long legs", none of six without). Kept when it's framed to her thighs or her legs are what's shown.
+        const legsShown = kept.some(tag => /^cowboy shot$/i.test(tag) || (isSentence(tag) && /\b(?:legs?|thighs?|knees?)\b/i.test(tag)));
+        if (!legsShown) {
+            kept.splice(0, kept.length, ...kept.filter(tag => !LEG_LOOK.test(tag)));
+        }
         // With a glass in one hand, no arm of hers was left for the phone: the sentence says where the other one is
         const start = sentenceStart(kept);
         if (alone && start >= 0 && kept.slice(0, start).some(tag => /^holding (?!phone\b)/i.test(tag)) && !FREE_ARM.test(kept.slice(start).join(', '))) {
