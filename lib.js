@@ -871,7 +871,9 @@ const POV_TAG = /^(?:(?:fe)?male )?pov(?: hands)?$/i;
 const TO_HIS_BODY = /^(?:handjob|two-handed handjob|holding penis|penis grab|hand on penis|fellatio|licking penis|deepthroat|irrumatio|penis on face|ball licking|licking testicles|testicle sucking|putting on condom)$/i;
 /** ...unless it's sex, or her own body is in it after all */
 const HER_BODY_IN_VIEW = /\b(?:sex|vaginal|anal|paizuri|titjob|cunnilingus|fingering|masturbation|pussy|vulva|vagina|cowgirl|missionary|straddling|breasts?|nipples?|areolae|cleavage)\b/i;
-const HER_BODY_SAID = /\b(?:sex|fucks?|fucking|riding|rides|inside (?:her|me)|breasts?|tits|boobs|nipples?|cleavage|pussy|thighs?|lap|knees?|stomach|navel|belly|legs?)\b/i;
+// (a knee or her tee's hem at the edge doesn't count, nor a stomach, mostly his: "a bare knee at the bottom edge"
+// brought her whole body back in, and the cock grew out of her lap)
+const HER_BODY_SAID = /\b(?:sex|fucks?|fucking|riding|rides|inside (?:her|me)|breasts?|tits|boobs|nipples?|cleavage|pussy)\b/i;
 
 /** A top she wears; in her own view only its sleeves show */
 const HER_TOP = /^(?:(\w+) )?(?:(\w+) )?(?:shirt|t-shirt|tee|tank top|hoodie|sweater|sweatshirt|cardigan|jacket|blouse|top|crop top|dress|coat|clothes)$/i;
@@ -893,12 +895,27 @@ export function herViewOfHim(prompt) {
     }
     const start = sentenceStart(tags);
     const words = start < 0 ? tags : tags.slice(0, start);
-    const sentence = start < 0 ? [] : tags.slice(start);
-    const standing = has(/^standing$/i) || /\bstand(?:s|ing)\b/i.test(sentence.join(', '));
+    const said = start < 0 ? '' : tags.slice(start).join(', ');
+    const standing = has(/^standing$/i) || /\bstand(?:s|ing)\b/i.test(said);
+    // The sentence too: her hand at "the base of" his cock put the base at the camera, on the viewer; "from low on the
+    // bed" laid the viewer down; her knee or her tee's hem at the bottom edge drew her lap (eight of eight right without)
+    const sentence = said ? [said
+        .replace(/\s+at the base\b|\bthe base of\s+/gi, '')
+        .replace(/\bfrom low (?:on|in|against) the (?:bed|mattress|couch|sofa|floor)\b/gi, standing ? 'from below' : '$&')
+        .replace(/(?:,\s*|\s+and\s+)her\b[^,.;]*?\b(?:knees?|thighs?|legs?|lap|hem)\b[^,.;]*/gi, '')
+        .replace(/(?:,\s*|\s+and\s+)the hem of\b[^,.;]*/gi, '')] : [];
     const colors = new Set();
     const kept = words.filter((tag) => {
         // A man's pov, and her drawn whole
         if (/^(?:pov|1girl|solo focus)$/i.test(tag) || (standing && /^(?:from below|on bed)$/i.test(tag))) {
+            return false;
+        }
+        // ...and nothing else of her: her knee or her tee's hem at the edge brought her body back, the cock out of her lap
+        if (/\b(?:knees?|thighs?|legs?|lap|hem)\b/i.test(tag)) {
+            // (her top's hem keeps its colour, as sleeves)
+            if (/\b(?:shirt|t-shirt|tee|hoodie|sweater|top|dress)\s+hem\b/i.test(tag)) {
+                tag.split(/\s+/).filter(word => SLEEVE_COLOR.test(word)).forEach(word => colors.add(word.toLowerCase()));
+            }
             return false;
         }
         const top = tag.match(HER_TOP);
@@ -4699,11 +4716,18 @@ export function describeInSentence({ kind, description }) {
  */
 export function endWithSentence(prompt, sentence, marker) {
     const tags = splitTags(prompt);
-    if (!tags.length || tags.some(tag => tag.split(/\s+/).length > 6 || (/\.$/.test(tag) && /\s/.test(tag)))) {
+    const long = tag => tag.split(/\s+/).length > 6 || (/\.$/.test(tag) && /\s/.test(tag));
+    const said = String(sentence ?? '').replace(/\s+/g, ' ').trim();
+    // The writer's own sentence line goes in, and a long phrase among its tags, which says the same, goes: taken for
+    // the sentence, it had the real one dropped ("standing" with it), and the tags after it counted as sentence (a
+    // sentence it wrote into the prompt itself, ending in a full stop, stays instead)
+    if (tags.length && said.split(' ').length > 3 && !tags.some(tag => /\.$/.test(tag))) {
+        return [...tags.filter(tag => !long(tag)), `${said[0].toUpperCase()}${said.slice(1).replace(/[\s.]+$/, '')}.`].join(', ');
+    }
+    if (!tags.length || tags.some(long)) {
         return String(prompt ?? '');
     }
-    const said = String(sentence ?? '').replace(/\s+/g, ' ').trim();
-    const closing = said.split(' ').length > 3 ? `${said[0].toUpperCase()}${said.slice(1).replace(/[\s.]+$/, '')}.` : describeInSentence(marker);
+    const closing = describeInSentence(marker);
     return [...tags, ...(closing ? [closing] : [])].join(', ');
 }
 
