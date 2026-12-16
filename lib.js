@@ -4004,6 +4004,12 @@ export function breastsFromBehind(prompt, description = '') {
             kept.push('top-down bottom-up', 'face down');
         }
     }
+    // Up on her hands is not chest down: "all fours" with the writer's "top-down bottom-up" too (her ponytail pulled,
+    // her head back) got her breasts squashed out at her sides (the user's Ayla chat). Unless the description puts her
+    // down on her forearms or her cheek to the bed (above), all fours wins and her breasts hang
+    if (!FOREARMS.test(String(description ?? '')) && kept.some(tag => /^(?:all fours|on all fours)$/i.test(tag))) {
+        kept = kept.filter(tag => !/^(?:top-down bottom-up|face down|head on bed|breasts squished)$/i.test(tag));
+    }
     // Her chest down on the bed: her breasts squash under her, they don't hang or push out sideways
     if (kept.some(tag => /^(?:top-down bottom-up|face down|lying on stomach|on stomach|prone bone)$/i.test(tag))) {
         kept = kept.filter(tag => !/^(?:hanging breasts|breasts apart|bouncing breasts)$/i.test(tag));
@@ -4195,6 +4201,7 @@ export function fixOverEdgeView(prompt) {
 const LEGS_AROUND = /^(?:her )?legs? (?:wrapped |locked )?around (?:his |the man's |another's |partner's )?(?:waist|hips|back)$/i;
 /** What holds him up off her: with it he kneeled upright and her legs went up in the air */
 const HELD_UP = /^(?:leaning forward|hands on bed|arm support|arms support|straight arms)$/i;
+const PINNED_WRISTS = /^(?:pinned wrists|pinned down|wrists held above head|arms held above head|hand on another's wrists?|holding another's wrists?|grabbing another's wrists?|restrained|arms pinned)$/i;
 
 /**
  * Her legs wrapped around him as she lies on her back, both of them seen whole: leg lock alone came out as her legs
@@ -4218,9 +4225,13 @@ export function fixLegLock(prompt) {
     // The writer's words for it become the tag where they were
     const named = tags.some(tag => /^leg lock$/i.test(tag));
     const first = tags.findIndex(tag => LEGS_AROUND.test(tag));
-    const kept = tags.map((tag, i) => (!named && i === first ? 'leg lock' : tag)).filter(tag => !HELD_UP.test(tag) && !LEGS_AROUND.test(tag));
+    // Her wrists pinned above her head by his hand: he can't hug her too, and drawn with "hug" the pinning went (the
+    // user's Ayla chat); and her legs locked round him aren't spread wide
+    const pinned = tags.some(tag => PINNED_WRISTS.test(tag));
+    const kept = tags.map((tag, i) => (!named && i === first ? 'leg lock' : tag))
+        .filter(tag => !HELD_UP.test(tag) && !LEGS_AROUND.test(tag) && !/^spread legs$/i.test(tag) && !(pinned && /^hug$/i.test(tag)));
     const at = kept.findIndex(tag => /^leg lock$/i.test(tag));
-    kept.splice(at + 1, 0, ...['crossed ankles', 'hug'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    kept.splice(at + 1, 0, ...['crossed ankles', ...(pinned ? [] : ['hug'])].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
     // (a tag joined to the sentence by a full stop, "hands on bed. A woman…", goes alone)
     return [...kept, ...dropTags(sentence.slice(0, 1), tag => HELD_UP.test(tag)), ...sentence.slice(1)].join(', ');
 }
