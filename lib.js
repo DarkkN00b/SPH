@@ -1057,6 +1057,100 @@ function withoutPhoneInSentence(tags, selfie) {
     return kept;
 }
 
+/** Framing that crops her above the thighs; a close-up does so only with her face in it */
+const ABOVE_THIGHS = /^(?:upper body|portrait|face focus|head shot|headshot|bust shot|upper torso)$/i;
+/** Framing that takes her thighs in, or is about her lower body */
+const TAKES_THIGHS = /^(?:cowboy shot|full body|wide shot|very wide shot|lower body|(?:thigh|thighs|leg|legs|ass|hip|hips|crotch|pussy|feet|foot) focus)$/i;
+/** Her thighs, lap, knees or legs in the description or the sentence (thigh-highs are clothes, said of any shot) */
+const THIGHS_SAID = /\b(?:thighs?(?![- ]?highs?\b)|laps?|knees?|legs?)\b/gi;
+/** ...said to be out of the picture right after ("her legs out of frame") */
+const THEN_OUT = /^[^.;!?]{0,40}?\b(?:out of (?:the )?(?:frame|shot|view|picture|photo)|outside (?:of )?the frame|below the (?:frame|shot|edge)|off[- ](?:frame|camera|screen)|cropped (?:out|off|away)|hidden|unseen)\b/i;
+/** ...or before ("no legs", "without her knees") */
+const BEFORE_NO = /\b(?:no|not|without|never)\s+(?:[\w'’-]+\s+){0,2}$/i;
+/** The description asks for the tight framing itself */
+const TIGHT_SAID = /\b(?:close-?ups?|upper body|portrait|(?:from|at) the (?:chest|waist|shoulders|neck) up|cropped (?:at|above) the (?:waist|chest|hips?|shoulders|neck)|head and shoulders|(?:just|only) (?:her|his|their) face)\b/i;
+/** A touch or a hem at her thighs, in the tags */
+const AT_HER_THIGHS = /^(?:hands? on (?:another's |own |his |her )?(?:thighs?|lap)|grabbing (?:another's |own |his |her )?thighs?|thigh grab|hand between (?:another's |own |her )?(?:legs|thighs)|hands? under (?:another's |her )?(?:skirt|dress)|(?:skirt|dress) lift|lifting (?:own |her )?(?:skirt|dress)|sitting on (?:another's |his )?lap|on lap|lap pillow)$/i;
+
+/**
+ * Whether a text puts thighs, a lap, knees or legs in the picture, and not out of it.
+ * @param {string} text
+ * @returns {boolean}
+ */
+function thighsInText(text) {
+    const said = String(text ?? '');
+    return [...said.matchAll(THIGHS_SAID)].some((match) => {
+        const at = match.index ?? 0;
+        return !THEN_OUT.test(said.slice(at + match[0].length)) && !BEFORE_NO.test(said.slice(Math.max(0, at - 30), at));
+    });
+}
+
+/**
+ * A picture of her whose description or sentence has her thighs, lap, knees or legs in it, or whose tags touch them
+ * (a hand on her thigh, under her skirt), is framed to them: cowboy shot, in place of a framing that crops above them
+ * (upper body, portrait; a close-up with her face in it), or added when there's none. Ayla's corridor selfie, a man's
+ * hand pushed up under her hem high on her thigh and a heel dangling from her fingers, was tagged "upper body,
+ * close-up". A framing on her lower body (thigh focus, lower body), or a description that asks for the close-up
+ * itself, stays as it is.
+ * @param {string} prompt
+ * @param {string} [description] The photo's description
+ * @param {{ selfie?: boolean }} [how] selfie: an arm's-length selfie, which always has her face in it
+ * @returns {string}
+ */
+export function frameToThighs(prompt, description = '', { selfie = false } = {}) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const sentence = start < 0 ? [] : all.slice(start);
+    if (tags.some(tag => TAKES_THIGHS.test(tag)) || TIGHT_SAID.test(String(description ?? ''))) {
+        return String(prompt ?? '');
+    }
+    if (!thighsInText(description) && !thighsInText(sentence.join(', ')) && !tags.some(tag => AT_HER_THIGHS.test(tag))) {
+        return String(prompt ?? '');
+    }
+    const faceIn = selfie || tags.some(tag => FACE_SHOWN.test(tag)) || tags.some(tag => ABOVE_THIGHS.test(tag));
+    const crops = tag => ABOVE_THIGHS.test(tag) || (faceIn && /^close-?up$/i.test(tag));
+    const at = tags.findIndex(crops);
+    // (a close-up of the thigh itself, with no face in it, is left as it is)
+    if (at < 0 && tags.some(tag => /^close-?up$/i.test(tag))) {
+        return String(prompt ?? '');
+    }
+    const kept = tags.filter(tag => !crops(tag));
+    kept.splice(at < 0 ? kept.length : at, 0, 'cowboy shot');
+    return [...kept, ...sentence].join(', ');
+}
+
+/** Eyes on the camera, in the kind's tags (a selfie's "looking at viewer") */
+const AT_VIEWER = /^(?:looking at viewer|looking at (?:the )?camera|eye contact)$/i;
+/** Her eyes shut, a kiss on the mouth, or her eyes on someone in it */
+const EYES_ELSEWHERE = /^(?:closed eyes|eyes closed|sleeping|asleep|(?:french |deep |passionate )?kiss(?:ing)?|looking at (?:another|each other|him|partner)|looking away|looking to the side)$/i;
+/** A kiss on his cheek, neck or jaw (not on his cock, which she can look up from): hers only when the description says so */
+const PART_KISS = /^(?:kissing (?!(?:another's |his )?(?:penis|testicles|balls|cock)\b)[\w'’ -]+|(?:neck|cheek|forehead|jaw|chin|hand|shoulder) kiss)$/i;
+/** ...her mouth on him ("mouth on the jaw of a man", "she kisses his neck"); his on her neck leaves her eyes free */
+const HER_KISS_SAID = /\b\w+\s+(?:kiss(?:es|ing)|presses her (?:mouth|lips))\s+(?:on\s+|to\s+)?(?:his|him|the man|a man)\b|(?<!\b(?:his|man['’]s|guy['’]s)\s+)\b(?:mouth|lips)\s+(?:on|against|pressed (?:to|against)|to)\s+(?:his|him|the|a)\b/i;
+/** ...or on the camera after all: the writer's own, or a wink at it */
+const EYES_ON_CAMERA = /^(?:looking at viewer|looking (?:up|back|down) at viewer|eye contact|looking at (?:the )?camera|looking into (?:the )?camera|wink|one eye closed)$/i;
+
+/**
+ * The tags every picture of a kind gets (a selfie's "selfie, looking at viewer"), for this one: with her eyes closed,
+ * her mouth on him in a kiss, or asleep, no eyes on the camera, which then go into the negative prompt (Ayla's corridor
+ * kiss had "looking at viewer" next to "closed eyes" and her mouth on his jaw). Eyes the writer put on the camera stay,
+ * and so does the default when it's him kissing her neck.
+ * @param {string} prompt
+ * @param {string[]} kindTags
+ * @param {string} [description] The photo's description: whose kiss it is
+ * @returns {{ tags: string[], negative: string[] }}
+ */
+export function kindTagsFor(prompt, kindTags, description = '') {
+    const tags = splitTags(prompt);
+    const away = tags.some(tag => EYES_ELSEWHERE.test(tag)) || (tags.some(tag => PART_KISS.test(tag)) && HER_KISS_SAID.test(String(description ?? '')));
+    if (!away || tags.some(tag => EYES_ON_CAMERA.test(tag))) {
+        return { tags: kindTags, negative: [] };
+    }
+    const kept = kindTags.filter(tag => !AT_VIEWER.test(tag));
+    return { tags: kept, negative: kept.length < kindTags.length ? ['looking at viewer'] : [] };
+}
+
 /**
  * Makes the prompt match how the camera is held: in an arm's-length selfie the phone is the camera, so none
  * shows and it isn't anyone's eyes; through someone's own eyes it's their pov (female pov for a woman, pov
@@ -1802,6 +1896,11 @@ const ACT_WORDS = {
     facial: ['cum facial', 'facial cumshot'],
     // (a red nose is a clown's round one to a tag model; a cold or flushed one is nose blush)
     'nose blush': ['red nose', 'pink nose', 'cold nose'],
+    // Kisses Danbooru has no tag for ("kissing jaw"), by the nearest one it has (a jaw with his face cropped off is his neck: see croppedMan)
+    kiss: ['kissing lips', 'kissing mouth', 'lip kiss', 'mouth kiss', 'making out', 'mid-kiss', 'mid kiss'],
+    'kissing cheek': ['cheek kiss', 'kissing jaw', 'kissing jawline', 'kissing chin', 'jaw kiss', 'chin kiss'],
+    'kissing neck': ['neck kiss', 'neck kissing', 'kissing throat'],
+    'kissing forehead': ['forehead kiss'],
 };
 const ACT_FIXES = new Map(Object.entries(ACT_WORDS).flatMap(([tag, words]) => words.map(word => [word, tag])));
 /** A look someone doesn't have: tag models read "no piercings" as piercings, so such tags are dropped */
@@ -2899,17 +2998,66 @@ const FACE_SHOWN = /^(?:looking (?:at viewer|up|back|away|to the side|at another
  * Settles whether a face the writer left out of a picture ("torso only, the edge of a smirk") is out of it. A
  * phone set down takes a couple whole, and a smirk or eyes at the camera draw a face: with "head out of frame"
  * gone or ignored and her hair left out with it, the model drew a stranger (a black-haired woman came out silver).
+ * A woman with a man the frame cuts off ("1girl, 1boy, faceless male") isn't alone, though only she has a base prompt:
+ * her closed eyes took his faceless male out (a writer's reply for Ayla kissing a cropped man's jaw lost it so).
  * @param {string} prompt The writer's tags
- * @param {{ propped?: boolean, people?: number }} how propped: no one holds the camera; people: how many with a base
- *   prompt are in it, but for a hand
+ * @param {{ propped?: boolean, people?: number, genders?: string[] }} how propped: no one holds the camera; people: how
+ *   many with a base prompt are in it, but for a hand; genders: theirs, when known
  * @returns {{ prompt: string, shown: boolean, alone: boolean }} shown: the face is in it after all, and the tags that
  *   left it out are gone; alone: only one person is in it
  */
-export function settleFaces(prompt, { propped = false, people = 1 }) {
+export function settleFaces(prompt, { propped = false, people = 1, genders = [] }) {
     const tags = splitTags(prompt);
-    const alone = people <= 1 && (countPeople(tags) ?? 1) <= 1;
+    // (a faceless man where the only one with looks is a woman is someone else, with no base prompt of his own)
+    const someoneElse = tags.some(tag => FACELESS_MAN.test(tag)) && genders.length > 0 && !genders.includes('male');
+    const alone = people <= 1 && !someoneElse && (countPeople(tags) ?? 1) <= 1;
     const shown = alone ? tags.some(tag => FACE_SHOWN.test(tag)) : propped;
     return { prompt: shown && tags.some(tag => FACE_OUT.test(tag)) ? tags.filter(tag => !FACE_OUT.test(tag)).join(', ') : prompt, shown, alone };
+}
+
+/** A man the frame cuts off, so part of him is in it: "a man cut off by the edge of the frame", "a man whose face is
+ * cropped out above the jaw" (one only "out of frame", or "taken by a man out of frame", isn't in it at all) */
+const CROPPED_MAN = /\b(?:a|the|another)\s+(?:[\w-]+\s+){0,2}?(?:man|guy|stranger|boyfriend|husband|lover)\b(?!['’]s)(?:(?!\b(?:her|hers|she|herself)\b)[^.;:!?]){0,40}?\b(?:cut off|cropped|faceless|(?:face|head)\s+(?:is\s+)?(?:out of (?:the )?(?:frame|shot|picture)|hidden|blurred)|(?:by|at|past) the (?:(?:top|upper|bottom|lower|left|right|side) )?(?:edge|border)s?|by the frame)\b/i;
+/** ...or his face or head said to be out of it ("his face out of frame", "a man's head cut off by the top edge"), or him faceless */
+const CROPPED_FACE = /\b(?:his|whose|(?:a|the) (?:man|guy)['’]s)\s+(?:face|head)\s+(?:is\s+|was\s+)?(?:cut off|cropped|hidden|blurred|out of (?:the )?(?:frame|shot|picture)|out of focus|above the (?:frame|edge))\b|\bfaceless (?:man|guy|stranger)\b/i;
+/** Only his hand or arm is in it: "the man out of frame except his hand and wrist" */
+const ONLY_HAND_SAID = /\b(?:except|but|save|apart from|other than|only|just)\s+(?:for\s+)?(?:his|a|the|one)?\s*(?:[\w-]+\s+)?(?:hands?|arms?|wrists?|fingers?|forearms?)\b/i;
+/** ...unless more of him is: her mouth on him, his jaw, his chest */
+const MORE_OF_HIM = /\bkiss(?:es|ing|ed)?\b|\b(?:mouth|lips) (?:on|against|pressed to)\b|\b(?:his|a man['’]s|the man['’]s)\s+(?:[\w-]+\s+){0,2}?(?:jaw|jawline|chin|mouth|lips|neck|throat|chest|shoulders?|torso|body|back|collar|shirt)\b/i;
+/** Her mouth on his jaw or chin, which Danbooru has no tag for */
+const JAW_KISS = /^(?:kissing (?:another's |his )?(?:jaw|jawline|chin)|(?:jaw|chin) kiss)$/i;
+
+/**
+ * A man the description has the frame cut off ("her mouth on the jaw of a man cut off by the edge of the frame") is in
+ * the picture, cropped: the man counted, faceless male and head out of frame (his head beyond the frame's edge), and
+ * her kiss on his jaw a tag the model knows. Ayla's corridor kiss had none of them: two of two drew her alone against
+ * the wall, a hand on her thigh from nowhere. With faceless male alone he came in, but kneeling at her thigh (four of
+ * four, kissing neck or kissing cheek alike); with head out of frame too, two of four had his face cut off at the top
+ * edge and her mouth on his jaw, the other two still had him at her thigh. His face "cropped out above the jaw",
+ * untagged, was drawn whole. Only his hand in it ("the man out of frame except his hand") stays as it is: faceless
+ * male would ask for his body.
+ * @param {string} prompt The writer's tags, before the base prompts go in
+ * @param {string} description The photo's description
+ * @returns {string}
+ */
+export function croppedMan(prompt, description = '') {
+    const said = String(description ?? '');
+    if (!(CROPPED_MAN.test(said) || CROPPED_FACE.test(said)) || (ONLY_HAND_SAID.test(said) && !MORE_OF_HIM.test(said))) {
+        return String(prompt ?? '');
+    }
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    // (and with a man in it, she isn't solo)
+    const tags = (start < 0 ? all : all.slice(0, start)).filter(tag => !/^solo$/i.test(tag)).map(tag => (JAW_KISS.test(tag) ? 'kissing neck' : tag));
+    const sentence = start < 0 ? [] : all.slice(start);
+    const counts = tags.map((tag, i) => (COUNT_TAG.test(tag) ? i : -1)).filter(i => i >= 0);
+    if (!counts.some(i => /boy/i.test(tags[i]))) {
+        tags.splice(counts.length ? counts[counts.length - 1] + 1 : 0, 0, '1boy');
+    }
+    // (right after the count, the first of the scene's tags, not at the end among the place's)
+    const missing = ['faceless male', 'head out of frame'].filter(tag => !tags.some(own => own.toLowerCase() === tag));
+    tags.splice(tags.findLastIndex(tag => COUNT_TAG.test(tag)) + 1, 0, ...missing);
+    return [...tags, ...sentence].join(', ');
 }
 
 /** A man whose face the writer left out of the picture ("head out of frame" could be anyone's) */

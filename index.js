@@ -55,6 +55,9 @@ import {
     getPhotoHour,
     dropTakenOff,
     fixCamera,
+    frameToThighs,
+    kindTagsFor,
+    croppedMan,
     fixLookTags,
     fixSelfiePhone,
     getDimensions,
@@ -1877,7 +1880,11 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     let alone = false;
     let sideView = false;
     if (written && tagModel && cameraMode !== 'pov' && marker.kind !== 'pov') {
-        const faces = settleFaces(body, { propped: cameraMode === 'propped', people: inIt.length });
+        // A man the frame cuts off is in it, cropped: faceless male and counted, or her face showing took him out
+        if (cameraMode !== 'propped') {
+            body = croppedMan(body, marker.description);
+        }
+        const faces = settleFaces(body, { propped: cameraMode === 'propped', people: inIt.length, genders: inIt.map(base => guessGender(base.prompt)) });
         body = faces.prompt;
         alone = faces.alone;
         if (faces.shown) {
@@ -1924,10 +1931,17 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // Her hair down when the description says so, over the style her looks give; her glasses off likewise
             ['looseHair', prompt => looseHair(prompt, marker.description)],
             ['glassesOff', prompt => glassesOff(prompt, marker.description)],
-            ['kindTags', prompt => ensureTags(prompt, kindTags.split(',').map(tag => tag.trim().toLowerCase()).filter(Boolean))],
+            // ...without eyes on the camera when hers are closed or on him in a kiss (in the negative then)
+            ['kindTags', (prompt) => {
+                const kind = kindTagsFor(prompt, kindTags.split(',').map(tag => tag.trim().toLowerCase()).filter(Boolean), marker.description);
+                return { prompt: ensureTags(prompt, kind.tags), negative: kind.negative };
+            }],
             // The writer still slips in words like chestnut hair, which tag models draw orange, and "nothing explicit";
             // and a closing sentence about whoever takes the photo, which draws them in it
             ['fixLookTags', prompt => withoutCameraTalk(fixLookTags(prompt))],
+            // Her thighs in the description (his hand up her hem high on her thigh) are in the picture: cowboy shot, not
+            // upper body or a close-up of her face (not through anyone's eyes, nor a phone set down)
+            ['frameToThighs', prompt => (['selfie', 'mirror', 'other'].includes(cameraMode) && marker.kind !== 'pov' ? frameToThighs(prompt, marker.description, { selfie: cameraMode === 'selfie' }) : null)],
             // An arm's-length selfie is taken with the phone, so none shows in it and it's no one's eyes; someone
             // else's photo of them isn't a selfie, or the phone ends up in their hand
             ['fixCamera', prompt => fixCamera(prompt, cameraMode, { ...holderLooks, alone })],
