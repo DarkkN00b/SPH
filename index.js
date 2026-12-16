@@ -58,6 +58,7 @@ import {
     frameToThighs,
     kindTagsFor,
     croppedMan,
+    colorsFromMessage,
     fixLookTags,
     fixSelfiePhone,
     getDimensions,
@@ -1882,7 +1883,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     if (written && tagModel && cameraMode !== 'pov' && marker.kind !== 'pov') {
         // A man the frame cuts off is in it, cropped: faceless male and counted, or her face showing took him out
         if (cameraMode !== 'propped') {
-            body = croppedMan(body, marker.description);
+            body = croppedMan(body, marker.description, { selfie: cameraMode === 'selfie' });
         }
         const faces = settleFaces(body, { propped: cameraMode === 'propped', people: inIt.length, genders: inIt.map(base => guessGender(base.prompt)) });
         body = faces.prompt;
@@ -1929,6 +1930,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         /** @type {[string, (prompt: string) => string | { prompt: string, negative?: string | string[] } | null][]} */
         const steps = [
             // Her hair down when the description says so, over the style her looks give; her glasses off likewise
+            // The colours the message gives a garment win over her saved outfit's (a red stiletto, not the outfit's black heels)
+            ['colorsFromMessage', prompt => colorsFromMessage(prompt, marker.description)],
             ['looseHair', prompt => looseHair(prompt, marker.description)],
             ['glassesOff', prompt => glassesOff(prompt, marker.description)],
             // ...without eyes on the camera when hers are closed or on him in a kiss (in the negative then)

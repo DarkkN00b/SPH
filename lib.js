@@ -3009,7 +3009,8 @@ const FACE_SHOWN = /^(?:looking (?:at viewer|up|back|away|to the side|at another
 export function settleFaces(prompt, { propped = false, people = 1, genders = [] }) {
     const tags = splitTags(prompt);
     // (a faceless man where the only one with looks is a woman is someone else, with no base prompt of his own)
-    const someoneElse = tags.some(tag => FACELESS_MAN.test(tag)) && genders.length > 0 && !genders.includes('male');
+    // (or a man who is only a silhouette: the kiss with a man whose face is hidden)
+    const someoneElse = tags.some(tag => FACELESS_MAN.test(tag) || /^(?:silhouette|male silhouette|silhouette male)$/i.test(tag)) && genders.length > 0 && !genders.includes('male');
     const alone = people <= 1 && !someoneElse && (countPeople(tags) ?? 1) <= 1;
     const shown = alone ? tags.some(tag => FACE_SHOWN.test(tag)) : propped;
     return { prompt: shown && tags.some(tag => FACE_OUT.test(tag)) ? tags.filter(tag => !FACE_OUT.test(tag)).join(', ') : prompt, shown, alone };
@@ -3026,37 +3027,86 @@ const ONLY_HAND_SAID = /\b(?:except|but|save|apart from|other than|only|just)\s+
 const MORE_OF_HIM = /\bkiss(?:es|ing|ed)?\b|\b(?:mouth|lips) (?:on|against|pressed to)\b|\b(?:his|a man['’]s|the man['’]s)\s+(?:[\w-]+\s+){0,2}?(?:jaw|jawline|chin|mouth|lips|neck|throat|chest|shoulders?|torso|body|back|collar|shirt)\b/i;
 /** Her mouth on his jaw or chin, which Danbooru has no tag for */
 const JAW_KISS = /^(?:kissing (?:another's |his )?(?:jaw|jawline|chin)|(?:jaw|chin) kiss)$/i;
+/** His face lost in shadow, or him only a silhouette: hidden, the way that works in a kiss */
+const SHADOW_MAN = /\b(?:a|the)\s+(?:(?:dark|backlit|black)\s+)*silhouette\b|\b(?:man|guy)\s+(?:who\s+is\s+)?(?:only\s+)?(?:as\s+)?a\s+(?:(?:dark|backlit|black)\s+)*silhouette\b|\b(?:his|whose)\s+face\s+(?:is\s+)?(?:lost\s+)?in\s+(?:deep\s+)?shadow\b/i;
+/** A kiss in the picture: the description's, her mouth on him, or a kiss tag */
+const KISS_SAID = /\bkiss(?:es|ing|ed)?\b|\b(?:mouth|lips)\s+(?:on|against|pressed to|to)\s+(?:(?:the\s+)?(?:dark\s+)?(?:blurred\s+)?(?:jaw|mouth|lips|cheek|neck)\s+of\s+)?(?:his|him|a man|the man|a man['’]s|the man['’]s)\b/i;
+const KISS_TAG = /^(?:kiss|kissing|french kiss|deep kiss|kissing (?:another's )?(?:cheek|neck))$/i;
+/** What his hand holds ("his large hand holding her red heels"): his, though a holding tag would put it in her hand */
+const HIS_HOLD = /\b(?:his|the man['’]s|a man['’]s)\s+(?:(?:large|big|other|free|left|right|masculine)\s+)*hands?\s+(?:is\s+|are\s+)?(?:holding|holds|carrying|carries|dangling|dangles)\s+((?:her|a|the|his|two|one)\s+[^,.;]{2,50}?)(?=\s*(?:[,.;]|$|\band\b|\bwhile\b|\bby\b|\bat\b))/i;
+/** Thigh-grab tags, which pulled a cropped man down to her leg instead of her mouth */
+const THIGH_GRAB = /^(?:thigh grab|grabbing another's thigh|fingers[_ ]sinking[_ ]in[_ ]thigh|thigh[_ ]grab[_ ]skindentation)$/i;
 
 /**
  * A man the description has the frame cut off ("her mouth on the jaw of a man cut off by the edge of the frame") is in
- * the picture, cropped: the man counted, faceless male and head out of frame (his head beyond the frame's edge), and
- * her kiss on his jaw a tag the model knows. Ayla's corridor kiss had none of them: two of two drew her alone against
- * the wall, a hand on her thigh from nowhere. With faceless male alone he came in, but kneeling at her thigh (four of
- * four, kissing neck or kissing cheek alike); with head out of frame too, two of four had his face cut off at the top
- * edge and her mouth on his jaw, the other two still had him at her thigh. His face "cropped out above the jaw",
- * untagged, was drawn whole. Only his hand in it ("the man out of frame except his hand") stays as it is: faceless
- * male would ask for his body.
+ * the picture, cropped: the man counted, faceless male and head out of frame (his head beyond the frame's edge). Ayla's
+ * corridor kiss had none of them: two of two drew her alone against the wall, a hand on her thigh from nowhere.
+ *
+ * In a kiss his head can't be out of the frame: the kiss went with it (his mouth near her cheek, or him kneeling at her
+ * thigh). Hidden the way that worked, he is a dark backlit silhouette with no face (silhouette, backlighting, and a
+ * sentence saying so), kissing her for real; in a selfie her arm reaches to the camera (reaching towards viewer), or it
+ * turned into someone's photo of the couple. Of rim light, her hair over his face and the silhouette, only the
+ * silhouette hid his face, two of two (and a faceless male tag drew his face anyway). The thigh-grab tags go then: they
+ * pulled him down to her leg. A man also seen as a silhouette or with his face in shadow in the description counts.
+ *
+ * What the description puts in his hand ("his hand holding her heels") is said to be his in the sentence, and a
+ * holding tag for it goes: holding high heels drew them in her hand, three of four.
+ *
+ * Only his hand in it ("the man out of frame except his hand") stays as it is: faceless male would ask for his body.
  * @param {string} prompt The writer's tags, before the base prompts go in
  * @param {string} description The photo's description
+ * @param {{ selfie?: boolean }} [how] selfie: an arm's-length selfie
  * @returns {string}
  */
-export function croppedMan(prompt, description = '') {
+export function croppedMan(prompt, description = '', { selfie = false } = {}) {
     const said = String(description ?? '');
-    if (!(CROPPED_MAN.test(said) || CROPPED_FACE.test(said)) || (ONLY_HAND_SAID.test(said) && !MORE_OF_HIM.test(said))) {
+    if (!(CROPPED_MAN.test(said) || CROPPED_FACE.test(said) || SHADOW_MAN.test(said)) || (ONLY_HAND_SAID.test(said) && !MORE_OF_HIM.test(said))) {
         return String(prompt ?? '');
     }
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     // (and with a man in it, she isn't solo)
-    const tags = (start < 0 ? all : all.slice(0, start)).filter(tag => !/^solo$/i.test(tag)).map(tag => (JAW_KISS.test(tag) ? 'kissing neck' : tag));
+    let tags = (start < 0 ? all : all.slice(0, start)).filter(tag => !/^solo$/i.test(tag));
     const sentence = start < 0 ? [] : all.slice(start);
+    const kiss = KISS_SAID.test(said) || tags.some(tag => KISS_TAG.test(tag) || JAW_KISS.test(tag));
     const counts = tags.map((tag, i) => (COUNT_TAG.test(tag) ? i : -1)).filter(i => i >= 0);
     if (!counts.some(i => /boy/i.test(tags[i]))) {
         tags.splice(counts.length ? counts[counts.length - 1] + 1 : 0, 0, '1boy');
     }
+    /** @type {string[]} */
+    const said2 = [];
+    let wanted;
+    if (kiss) {
+        tags = tags.filter(tag => !/^(?:faceless male|head out of frame|head back)$/i.test(tag) && !THIGH_GRAB.test(tag)).map(tag => (JAW_KISS.test(tag) ? 'kissing' : tag));
+        wanted = ['silhouette', 'backlighting', ...(selfie ? ['reaching towards viewer'] : []), ...(tags.some(tag => /^(?:kiss|kissing|french kiss|deep kiss)$/i.test(tag)) ? [] : ['kissing'])];
+        said2.push('The man is only a dark backlit silhouette with no visible face.');
+        // (the writer's "cropped by the frame edge" would cut his head off again)
+        for (let i = 0; i < sentence.length; i++) {
+            sentence[i] = sentence[i].replace(/\b(?:cropped|cut off)\s+(?:out\s+)?(?:by|at)\s+(?:the\s+)?(?:(?:top|upper)\s+)?(?:edge\s+of\s+the\s+)?(?:frame|picture|shot)(?:['’]s)?(?:\s+edge)?\b/gi, 'lost in shadow');
+        }
+    } else {
+        wanted = ['faceless male', 'head out of frame'];
+    }
+    const hold = HIS_HOLD.exec(said);
+    if (hold) {
+        const object = hold[1].trim();
+        const noun = object.split(/\s+/).pop().toLowerCase().replace(/(?:es|s)$/, '');
+        const about = new RegExp(`\\b${noun.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i');
+        const alike = /^(?:heel|stiletto|pump|shoe)$/.test(noun) ? /\b(?:heels?|stilettos?|pumps?|shoes?)\b/i : about;
+        tags = tags.filter(tag => !(alike.test(tag) && /\bholding\b|\bin (?:her )?hands?\b/i.test(tag)));
+        said2.push(`His large masculine hand holds ${object}.`);
+    }
     // (right after the count, the first of the scene's tags, not at the end among the place's)
-    const missing = ['faceless male', 'head out of frame'].filter(tag => !tags.some(own => own.toLowerCase() === tag));
+    const missing = wanted.filter(tag => !tags.some(own => own.toLowerCase() === tag));
     tags.splice(tags.findLastIndex(tag => COUNT_TAG.test(tag)) + 1, 0, ...missing);
+    if (said2.length) {
+        if (sentence.length) {
+            const last = sentence.length - 1;
+            sentence[last] = `${sentence[last].replace(/\s+$/, '')}${/[.!?]$/.test(sentence[last].trim()) ? ' ' : '. '}${said2.join(' ')}`;
+        } else {
+            sentence.push(said2.join(' '));
+        }
+    }
     return [...tags, ...sentence].join(', ');
 }
 
@@ -3217,6 +3267,48 @@ const IN_HER_MOUTH = /\b(?:his|the man's|a man's|the viewer's|the)\s+(?:(?:hard|
 const HAIR_LOOSE = /\b(?:hair\s+(?:is\s+|now\s+|falls?\s+|falling\s+|spills?\s+|spilling\s+|hangs?\s+|hanging\s+|all\s+)?(?:loose|down|unbound|undone)|(?:loose|unbound|let-down|undone)\s+(?:\w+\s+){0,3}hair|let\s+(?:her|my)\s+hair\s+down|hair\s+(?:out\s+of|free\s+of)\s+(?:its|her|the|my)\s+(?:twintails|ponytail|braids?|buns?))\b/i;
 /** How hair is tied, not its state (messy hair stays) */
 const TIED_HAIR = /^(?:(?:high|low|side|tight)\s+)?(?:ponytail|twintails|pigtails|braids?|twin braids|french braid|crown braid|single braid|side braid|hair bun|single hair bun|double bun|bun|updo|half updo|hair up|tied hair|hair tied)$/i;
+
+/** Colours a garment can have in a description or a tag */
+const COLOUR_WORD = '(?:wine-red|wine red|dark red|deep red|cherry red|red|black|white|hot pink|pale pink|pink|navy|light blue|baby blue|blue|emerald|green|purple|lavender|grey|gray|silver|gold|golden|beige|nude|brown|yellow|orange|burgundy|cream|ivory|teal|maroon|champagne)';
+/** Garments by kind: a red stiletto in the message and black high heels in her outfit are the same shoes */
+const GARMENT_KINDS = [['heels', 'high heels', 'stiletto', 'stilettos', 'pumps', 'shoes'], ['dress'], ['skirt'], ['panties', 'knickers', 'thong'], ['bra'], ['stockings', 'thighhighs', 'thigh-highs', 'tights'], ['lipstick'], ['nails', 'nail polish'], ['blouse', 'top'], ['coat', 'jacket']];
+
+/**
+ * The colour the message gives a garment wins over her saved outfit's: "a red stiletto dangling from her fingers" and
+ * the outfit's "black high heels in hand" drew black heels, in most of ten pictures. Only when the description gives
+ * that kind of garment one colour, and not for a tag that is a man's.
+ * @param {string} prompt
+ * @param {string} description The photo's description
+ * @returns {string}
+ */
+export function colorsFromMessage(prompt, description = '') {
+    const said = String(description ?? '');
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const end = start < 0 ? all.length : start;
+    let changed = false;
+    for (const kind of GARMENT_KINDS) {
+        const nouns = kind.map(noun => noun.replace(/-/g, '[- ]?')).join('|');
+        const inText = new RegExp(`\\b(${COLOUR_WORD})(?:[\\s-]+(?:satin|lace|lacy|silk|leather|patent|velvet|sequin(?:ed)?|sheer|strappy|little|mini|slip|wrap|high))*\\s+(?:${nouns})\\b`, 'gi');
+        const colours = [...new Set([...said.matchAll(inText)].map(m => m[1].toLowerCase().replace(' ', '-')))];
+        if (colours.length !== 1) {
+            continue;
+        }
+        const want = colours[0];
+        const inTag = new RegExp(`^(.*?)\\b(${COLOUR_WORD})(\\b(?:[\\s-]+[\\w-]+){0,3}?\\s+(?:${nouns})\\b.*)$`, 'i');
+        for (let i = 0; i < end; i++) {
+            if (/\b(?:male|his|man['’]s|boy)\b/i.test(all[i])) {
+                continue;
+            }
+            const m = inTag.exec(all[i]);
+            if (m && m[2].toLowerCase().replace(' ', '-') !== want) {
+                all[i] = `${m[1]}${want}${m[3]}`;
+                changed = true;
+            }
+        }
+    }
+    return changed ? all.join(', ') : String(prompt ?? '');
+}
 
 /**
  * Her hair down when the description says so, over the twintails or ponytail her looks give: the base prompt wins
