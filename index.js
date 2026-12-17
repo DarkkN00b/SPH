@@ -112,7 +112,10 @@ import {
     keepNippleTone,
     condomInMouth,
     roughSex,
+    roughSexSkin,
     herRimming,
+    herViewOral,
+    mouthFinishFocus,
     strayCondoms,
     findBodyState,
     carryBodyState,
@@ -2043,6 +2046,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // Her face in sex with some range, as hot as it is; not posing for a phone set down
             // Rough sex that looks it: hard and deep, her body jolting, her face strained
             ['roughSex', prompt => roughSex(prompt, marker.description)],
+            // (its LoRAs draw men brown and condoms green)
+            ['roughSexSkin', prompt => roughSexSkin(prompt)],
             ['sexFace', prompt => sexFace(prompt, { propped: cameraMode === 'propped', posing: cameraMode === 'selfie' || cameraMode === 'pov' || marker.kind === 'pov', description: marker.description })],
             ['restingFront', prompt => restingFront(prompt)],
             ['seatedRide', prompt => seatedRide(prompt)],
@@ -2052,7 +2057,9 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // A condom he's wearing in any picture with his cock in it, sex or not (a used one once he's finished in it)
             ['wornCondom', (prompt) => {
                 const on = wornCondom(prompt, marker.description);
-                return on === prompt ? null : { prompt: on, negative: ['pink condom', 'colored condom', 'condom wrapper'] };
+                // (a condom the writer already put on him needs them kept out too: wrappers lay scattered on the sheet)
+                const worn = /(?:^|, )(?:condom on penis|used condom on penis|transparent condom)(?=,|$)/i.test(on);
+                return on === prompt && !worn ? null : { prompt: on, negative: ['pink condom', 'colored condom', 'condom wrapper', 'condom packet'] };
             }],
             // His cock beside her face, not in her mouth
             ['penisBesideFace', prompt => penisBesideFace(prompt, marker.description)],
@@ -2071,8 +2078,20 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // A used condom on her tongue as the model knows it: in her mouth, not her tongue made a condom
             ['condomInMouth', prompt => condomInMouth(prompt)],
             // Her tongue on his ass, not his cock
-            ['herRimming', prompt => herRimming(prompt)],
+            ['herRimming', (prompt) => {
+                const rim = herRimming(prompt);
+                sideView = sideView || rim.side;
+                return rim.prompt;
+            }],
+            // His mouth on her thighs or pussy in her own view: drawn from the side, where her legs hold
+            ['herViewOral', (prompt) => {
+                const oral = herViewOral(prompt);
+                sideView = sideView || oral.side;
+                return oral.prompt;
+            }],
             ['wetWithSpit', prompt => wetWithSpit(prompt)],
+            // A finish in her mouth or on her face is a picture of her face, not a creampie below it
+            ['mouthFinishFocus', prompt => mouthFinishFocus(prompt, marker.description)],
             ['creampieLook', prompt => creampieLook(prompt)],
             ['clearCondom', prompt => clearCondom(prompt)],
             ['breastsFromBehind', prompt => breastsFromBehind(prompt, marker.description)],

@@ -8,6 +8,28 @@ const POLL_INTERVAL_MS = 2000;
 /** Waited out after a 429; its Retry-After header can't be read from another site */
 const RATE_LIMIT_WAIT_MS = 5000;
 const TIMEOUT_MS = 5 * 60 * 1000;
+/**
+ * Kyrune takes 60 requests a minute per key, for all the pictures being made at once: two drawing together (two photos
+ * in a message, a photo and your view) polled 60 a minute between them, and a picture started then failed with "over
+ * its limit" (2026-12-17). Every request waits its turn, about 54 a minute at most.
+ */
+const REQUEST_GAP_MS = 1100;
+/** How many times a picture turned away by the limit is asked for again before it fails */
+const CREATE_RETRIES = 6;
+let nextRequestAt = 0;
+
+/**
+ * Waits for this request's turn among all Kyrune requests from this page.
+ * @param {AbortSignal} [signal]
+ */
+async function turn(signal) {
+    const now = Date.now();
+    const at = Math.max(now, nextRequestAt);
+    nextRequestAt = at + REQUEST_GAP_MS;
+    if (at > now) {
+        await wait(at - now, signal);
+    }
+}
 
 /**
  * @param {number} ms
@@ -102,8 +124,12 @@ export async function listKyruneLoras(key, signal) {
  */
 export async function generateKyruneImage({ key, prompt, negative = '', model = '', width, height, loras = [], sampling = {}, onStatus = () => {}, signal }) {
     const auth = { Authorization: `Bearer ${key}` };
-    // No Idempotency-Key: Kyrune doesn't allow that header from browsers, and the request is never retried
-    const created = await fetch(`${IMAGES_URL}/generations`, {
+    // No Idempotency-Key: Kyrune doesn't allow that header from browsers. Only a request turned away by the rate limit is
+    // made again (it made no picture)
+    let created;
+    for (let attempt = 0; ; attempt++) {
+        await turn(signal);
+        created = await fetch(`${IMAGES_URL}/generations`, {
         method: 'POST',
         headers: { ...auth, 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -117,7 +143,13 @@ export async function generateKyruneImage({ key, prompt, negative = '', model = 
             ...sampling,
         }),
         signal,
-    });
+        });
+        if (created.status !== 429 || attempt >= CREATE_RETRIES) {
+            break;
+        }
+        onStatus('waiting');
+        await wait(RATE_LIMIT_WAIT_MS, signal);
+    }
     if (!created.ok) {
         throw await toError(created);
     }
@@ -133,6 +165,7 @@ export async function generateKyruneImage({ key, prompt, negative = '', model = 
     const deadline = Date.now() + TIMEOUT_MS;
     while (Date.now() < deadline) {
         await wait(POLL_INTERVAL_MS, signal);
+        await turn(signal);
         const response = await fetch(statusUrl, { headers: auth, signal });
         if (response.status === 429) {
             await wait(RATE_LIMIT_WAIT_MS, signal);
@@ -164,6 +197,7 @@ export async function generateKyruneImage({ key, prompt, negative = '', model = 
 
         const fileUrl = new URL(picture.url, KYRUNE_ORIGIN);
         try {
+            await turn(signal);
             const file = await fetch(fileUrl, { headers: fileUrl.origin === KYRUNE_ORIGIN ? auth : {}, signal });
             if (!file.ok) {
                 throw await toError(file);

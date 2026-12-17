@@ -1,5 +1,5 @@
 {
- "version": "2026-12-17T00:41:27.613Z",
+ "version": "2026-12-17T02:06:06.162Z",
  "exportedFrom": "pp-mxm75wtf-e3pl019p",
  "note": "Phone Photos settings without the Kyrune key. Applied once per version on any other install; paste your key in the panel.",
  "settings": {
@@ -112,6 +112,16 @@
     "name": "Valentina",
     "prompts": {
      "anima": "1girl, mature female, red hair, very long hair, wavy hair, green eyes, olive skin, mole on breast, red lips, slim, long legs, large breasts"
+    },
+    "auto": true,
+    "undressed": {
+     "anima": "pink nipples, shaved pussy"
+    }
+   },
+   "Sofia-Bull.png": {
+    "name": "Sofia",
+    "prompts": {
+     "anima": "1girl, blonde hair, long hair, wavy hair, blue eyes, fair skin, slim, medium breasts"
     },
     "auto": true,
     "undressed": {
@@ -1624,9 +1634,9 @@
     "architecture": "anima",
     "category": "Character",
     "strength": 0.7,
-    "when": "pussy, spread pussy, pussy focus, vulva, pussy juice on penis, cum in pussy, cumdrip, anus, presenting",
+    "when": "pussy grip, anal grip = 0; pussy, spread pussy, pussy focus, vulva, cum in pussy, cumdrip, anus, spread anus, presenting",
     "add": "vulva",
-    "presetChecked": "0.7|pussy grip, anal grip = 0; pussy, spread pussy, pussy focus, vulva, cum in pussy, cumdrip, anus, presenting|vulva"
+    "presetChecked": "0.7|pussy grip, anal grip = 0; pussy, spread pussy, pussy focus, vulva, cum in pussy, cumdrip, anus, spread anus, presenting|vulva"
    },
    {
     "id": "user:9567e6b5f3e86ddc",
@@ -1634,7 +1644,56 @@
     "architecture": "anima",
     "category": "Style",
     "strength": 0.8,
-    "when": "pussy grip, anal grip, extremely pussy grip, extremely anal grip"
+    "when": "pussy grip, anal grip, extremely pussy grip, extremely anal grip",
+    "presetChecked": "0.8|pussy grip, anal grip, extremely pussy grip, extremely anal grip|"
+   },
+   {
+    "id": "user:28486b20eaccccbb",
+    "name": "Silouhette s 2",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 0.7,
+    "when": "silhouette + sex, silhouette + vaginal, silhouette + standing sex, silhouette + sex from behind, silhouette + cowgirl position, silhouette + fellatio",
+    "presetChecked": "0.7|silhouette + sex, silhouette + vaginal, silhouette + standing sex, silhouette + sex from behind, silhouette + cowgirl position, silhouette + fellatio|"
+   },
+   {
+    "id": "user:bd0310950af4b548",
+    "name": "SSRipple",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 0.6,
+    "when": "ass ripple",
+    "presetChecked": "0.6|ass ripple|"
+   },
+   {
+    "id": "user:149d901a4b2bcfbd",
+    "name": "Fsenseless",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 0.5,
+    "when": "rough sex",
+    "add": "FSSV1, fucked senseless",
+    "presetChecked": "0.5|rough sex|FSSV1, fucked senseless"
+   },
+   {
+    "id": "user:6c89b3ab028ab07f",
+    "name": "Anning",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 1,
+    "when": "sucking anus, anilingus + penis, anilingus + testicles, anilingus + handjob",
+    "add": "sucking anus, rimming, tongue",
+    "presetChecked": "1|sucking anus, anilingus + penis, anilingus + testicles, anilingus + handjob|sucking anus, rimming, tongue"
+   },
+   {
+    "id": "user:529944df55096b1e",
+    "name": "Anningulus Male POV Anima",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 0.8,
+    "when": "handjob, fellatio, penis, testicles, licking penis = 0; anilingus",
+    "add": "AnilingusSP",
+    "presetChecked": "0.8|handjob, fellatio, penis, testicles, licking penis = 0; anilingus|AnilingusSP"
    }
   ],
   "samplingByModel": {},

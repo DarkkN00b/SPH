@@ -2643,7 +2643,8 @@ export function condomInMouth(prompt) {
 
 /** What makes sex rough, in the tags or the description's words */
 const ROUGH_TAG = /^(?:rough sex|hair pull|hair pulling|grabbing another's hair|pinned|pinned down|wrist grab|holding another's wrists?|spanking|spanked|restrained|full nelson)$/i;
-const ROUGH_SAID = /\b(?:hard(?:er)?|rough(?:ly|er)?|pound(?:s|ed|ing)?|slam(?:s|med|ming)?|ram(?:s|med|ming)?|brutal(?:ly)?|takes? her hard|fucks? her hard|pinning|pinned)\b/i;
+// (only what he does: "his hard cock" or "rock hard" isn't rough sex, so "hard" counts only after an act)
+const ROUGH_SAID = /\b(?:harder|rough(?:ly|er)?|pound(?:s|ed|ing)?|slam(?:s|med|ming)?|ramm?(?:s|ed|ing)? (?:into|in)|brutal(?:ly)?|pinning|pinned|(?:fucks?|fucked|fucking|takes?|took|taking|thrusts?|thrusting|drives?|driving|goes|going|rides?|riding)\b[^.,]{0,20}\bhard\b)/i;
 
 /**
  * Rough sex that looks it: the writer's "pinned" with her laughing into the pillow came out as a gentle lie-down (the
@@ -2665,9 +2666,17 @@ export function roughSex(prompt, description = '') {
     const lying = tags.some(tag => /^(?:lying|lying on stomach|on stomach|prone bone|lying on back|on back|missionary|mating press|face down|top-down bottom-up)$/i.test(tag));
     const behind = tags.some(tag => /^(?:doggystyle|sex from behind|all fours|on all fours|bent over|standing sex|prone bone)$/i.test(tag));
     // (a grin or a laugh led even with the rest added: rough sex shows on her face)
-    const kept = tags.filter(tag => !/^(?:happy|playful|laughing|cheerful|relaxed|peaceful|smile|light smile|grin|wide grin|smirk|closed mouth)$/i.test(tag));
+    // (him on her seen from the side with his head cut off came out as a headless torso across her: his head in it, his
+    // face turned away, held one of two)
+    const onHerSide = tags.some(tag => /^(?:lying on person|on top|prone bone)$/i.test(tag)) && !tags.some(tag => POV_TAG.test(tag));
+    const kept = tags.filter(tag => !/^(?:happy|playful|laughing|cheerful|relaxed|peaceful|smile|light smile|grin|wide grin|smirk|closed mouth)$/i.test(tag) && !(onHerSide && /^head out of frame$/i.test(tag)));
+    if (onHerSide && !kept.some(tag => /^face turned away$/i.test(tag))) {
+        kept.push('face turned away');
+    }
     const watching = kept.some(tag => /^looking at viewer$/i.test(tag));
-    const add = ['rough sex', 'deep penetration', ...(lying ? ['sheet grab'] : []), ...(behind && !lying ? ["hands on another's hips"] : []),
+    // (his hand in her hair is one of his two: with both on her hips too, a third hand appeared in her hair)
+    const hairPull = tags.some(tag => /^(?:hair pull|hair pulling|grabbing another's hair|ponytail pull|ponytail pulled|hand in another's hair)$/i.test(tag));
+    const add = ['rough sex', 'deep penetration', ...(lying ? ['sheet grab'] : []), ...(behind && !lying ? [hairPull ? "hand on another's hip" : "hands on another's hips"] : []),
         'moaning', 'mouth wide open', watching ? 'clenched teeth' : 'eyes squeezed shut', 'tears', 'very sweaty', 'motion lines'];
     // Her bottom to the camera: it ripples with each thrust (the Thrust Ripple LoRA's trigger for this view)
     const pov = tags.some(tag => POV_TAG.test(tag));
@@ -2680,28 +2689,100 @@ export function roughSex(prompt, description = '') {
     if (ripple && tags.some(tag => /^(?:nude|completely nude|naked|ass|bottomless|bare ass)$/i.test(tag))) {
         add.push('ass ripple', ripple);
     }
-    const line = `He takes her hard and deep, his hips slamming into her, her whole body jolting and her flesh rippling with the impact of each thrust${lying ? ', her fingers twisting in the sheets' : behind ? ', his hands gripping her hips' : ''}.`;
+    const pov2 = tags.some(tag => POV_TAG.test(tag));
+    // (in his own view the fist in her hair is on his arm, reaching up from the bottom of the frame, not from a corner)
+    // (her face to the camera: the fist "near her head" covered it, Sofia's photo; at the back of her head it shows)
+    const faceShows = tags.some(tag => /^(?:face turned toward viewer|looking at viewer|looking back|head turned toward viewer)$/i.test(tag));
+    const grip = hairPull ? (pov2 ? `, his arm reaching up from the bottom of the frame to his fist wrapped in her hair ${faceShows ? 'at the back of her head, pulling it back so her face turns toward the camera' : 'near her head, pulling it back'}, his other hand gripping her hip`
+        : ', one fist wrapped in her hair near her head pulling it back, his other hand gripping her hip')
+        : lying ? ', her fingers twisting in the sheets' : behind ? ', his hands gripping her hips' : '';
+    // (him lying on her seen from the side came out as a headless torso across her: his body said where it is)
+    const onHer = tags.some(tag => /^(?:lying on person|on top|prone bone)$/i.test(tag)) && !tags.some(tag => POV_TAG.test(tag));
+    const body = onHer ? ', his body pressed down along her back, his chest against her shoulders and his arms braced either side of her' : '';
+    const line = `He takes her hard and deep, his hips slamming into her, her whole body jolting and her flesh rippling with the impact of each thrust${body}${grip}.`;
     return [...kept, ...add.filter(tag => !kept.some(own => own.toLowerCase() === tag)), ...sentence, line].join(', ');
 }
 
 /**
- * Her tongue on his ass seen through his eyes: with his cock in her hand in the picture the model put her tongue on
- * his cock instead (the test set, 2026-12-17). Her face goes low under his balls between his lifted thighs, his cock
- * above it; licking it and precum go. Him on her is the Anilingus LoRA's.
+ * Her tongue on his ass, drawn as the Vacuum Rimjob LoRA learned it: from the side, him on his back with his knees
+ * pulled to his chest, her face pressed between his buttocks. Through his own eyes it can't be drawn (his balls hide his
+ * ass): her tongue went on his cock, or under his balls (the test set, 2026-12-17), so his view becomes the side shot
+ * (the user's call: "we won't do pov"). Two of two showed it. Her hands hold the backs of his thighs: "her hand stroking his
+ * cock" from behind him drew a second cock in her hand. Him on her is the Anilingus LoRA's.
  * @param {string} prompt
- * @returns {string}
+ * @returns {{ prompt: string, side: boolean }}
  */
 export function herRimming(prompt) {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
-    if (!tags.some(tag => /^anilingus$/i.test(tag)) || !tags.some(tag => /^(?:penis|testicles|handjob|1boy)$/i.test(tag))
-        || !tags.some(tag => /^(?:pov|kneeling|between legs)$/i.test(tag))) {
+    if (!tags.some(tag => /^anilingus$/i.test(tag)) || !tags.some(tag => /^(?:penis|testicles|handjob)$/i.test(tag))) {
+        return { prompt: String(prompt ?? ''), side: false };
+    }
+    // His view's framing, her chest (pressed down, out of sight: her breasts' tags made her bottom loom behind her head),
+    // and the writer's sentence of his view all go
+    const kept = tags.filter(tag => !/^(?:pov|pov hands|female pov|from above|from below|foreshortening|upper body|close-up|looking at viewer|male torso|stomach|arm|between legs|legs up|spread legs|precum|licking penis|fellatio|tongue on penis|penis on tongue|tongue out|hanging breasts|sagging breasts|breasts|nipples|(?:small|medium|large|huge) breasts|head out of frame|kneeling|handjob|penis grab|holding penis|hand on penis)$/i.test(tag));
+    const at = kept.findIndex(tag => /^(?:night|day|indoors|outdoors|bedroom|living room|bed|couch|sofa)$/i.test(tag));
+    const act = ['sucking anus', 'rimming', 'tongue', 'piledriver variant', 'from side', 'on back', 'upside-down', 'faceless male'].filter(tag => !kept.some(own => own.toLowerCase() === tag));
+    kept.splice(at < 0 ? kept.length : at, 0, ...act);
+    const sentence = (start < 0 ? [] : all.slice(start)).filter(piece => !/\b(?:seen through|through his eyes|his view|toward the camera|towards the camera|up at the camera)\b/i.test(piece));
+    return { prompt: [...kept, 'From the side, the man lies on his back with his knees pulled toward his chest, and she kneels behind him with her face pressed between his buttocks, licking his ass, her hands holding the backs of his thighs.', ...sentence.map(piece => piece.replace(/,?\s*(?:one|her) hand (?:wrapped around|stroking|on|around|pumping) his (?:cock|shaft|penis)[^,.]*/gi, ''))].join(', '), side: true };
+}
+
+/**
+ * His mouth on her thighs or her pussy seen through her own eyes: the Female POV LoRA warped her legs, and without it the
+ * view turned to the front anyway (the test set, 2026-12-17). Drawn from the side it held, two of two: her sitting on the
+ * edge (or lying back) with her knees apart, him kneeling between them, his face turned into her (the user's call).
+ * @param {string} prompt
+ * @returns {{ prompt: string, side: boolean }}
+ */
+export function herViewOral(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const oral = tags.find(tag => /^(?:cunnilingus|licking pussy|kissing thigh|licking thigh|face between thighs|head between thighs|head between legs|thigh kiss)$/i.test(tag));
+    if (!oral || !tags.some(tag => /^female pov$/i.test(tag))) {
+        return { prompt: String(prompt ?? ''), side: false };
+    }
+    const lying = tags.some(tag => /^(?:lying|lying on back|on back|spread legs on bed)$/i.test(tag)) && !tags.some(tag => /^sitting/i.test(tag));
+    const surface = (tags.find(tag => /^sitting on (?:counter|kitchen counter|table|desk|bed|couch|sofa|chair|edge of bed)$/i.test(tag)) ?? '').replace(/^sitting on /i, '');
+    const kept = tags.filter(tag => !/^(?:pov|female pov|female pov looking down her breasts|pov hands|looking down|from above|close-up|head out of frame|leaning forward|head down)$/i.test(tag));
+    const at = kept.findIndex(tag => /^(?:night|day|indoors|outdoors|bedroom|kitchen|living room|apartment)$/i.test(tag));
+    kept.splice(at < 0 ? kept.length : at, 0, ...['from side', 'faceless male'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    const mouth = /cunnilingus|licking pussy/i.test(oral) ? 'his mouth on her pussy' : 'his face turned into her inner thigh, kissing it';
+    const her = lying ? 'she lies back with her knees apart' : `she sits on the edge of the ${surface || 'bed'} with her knees apart`;
+    const sentence = (start < 0 ? [] : all.slice(start)).filter(piece => !/\b(?:seen through her|her own eyes|her view|looking down at|down at him)\b/i.test(piece));
+    return { prompt: [...kept, `From the side, ${her}, and he kneels between her thighs, ${mouth}, one hand on her knee.`, ...sentence].join(', '), side: true };
+}
+
+/**
+ * A finish in her mouth or on her face is a picture of her face: the writer framed one whole from above, her looks
+ * brought her pussy in, and the Cum Bubbles LoRA (cum in her mouth, but trained on creampies too) put cum dripping from
+ * her pussy when he'd finished in her mouth (the user's Ayla chat, 2026-12-17). Unless the description names her lower
+ * body, it's framed to her upper body and her pussy's tags go.
+ * @param {string} prompt
+ * @param {string} [description]
+ * @returns {string}
+ */
+export function mouthFinishFocus(prompt, description = '') {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    // (read whole: a long tag the writer put early, "pink hand wraps on wrists tied to headboard", read as where the
+    // sentences start, and hid "cum in mouth" after it)
+    const has = re => all.some(piece => re.test(piece));
+    const mouth = has(/^(?:cum in mouth|cum on tongue|facial|cum on face|cum on lips|cum in throat|swallowing)$/i);
+    const lowerSaid = /\b(?:pussy|thighs?|legs?|hips|knees|creampie|dripping from her|between her legs|full body|whole body|lap|ass|bottom)\b/i.test(String(description ?? ''));
+    const sexNow = has(/^(?:sex|vaginal|anal|cum in pussy|cumdrip|creampie)$/i);
+    if (!mouth || lowerSaid || sexNow || has(/^(?:full body|wide shot|very wide shot)$/i)) {
         return String(prompt ?? '');
     }
-    const kept = tags.filter(tag => !/^(?:licking penis|precum|fellatio|tongue on penis|penis on tongue)$/i.test(tag));
-    kept.push(...['legs up', 'testicles', 'spread legs'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
-    return [...kept, ...(start < 0 ? [] : all.slice(start)), 'Her face is pressed low beneath his balls between his lifted thighs, her tongue on his ass, his cock standing above her face in her hand.'].join(', ');
+    const lower = /^(?:pussy|shaved pussy|spread legs|pussy juice|wet pussy|pussy juice drip|cleft of venus|female pubic hair|pubic hair|navel|thighs)$/i;
+    const kept = tags.filter(tag => !lower.test(tag));
+    if (!has(/^(?:upper body|close-up|portrait|cowboy shot)$/i)) {
+        kept.push('upper body');
+    }
+    return [...kept, ...(start < 0 ? [] : all.slice(start).filter(piece => !lower.test(piece)))].join(', ');
 }
 
 /** A face that says something in sex (bland ones, blush, open mouth, a smile, don't count) */
@@ -2866,6 +2947,22 @@ export function strayCondoms(prompt) {
         return null;
     }
     return { prompt: String(prompt ?? ''), negative: ['condom', 'condom wrapper', 'used condom', 'pink condom'] };
+}
+
+/**
+ * The rough-sex LoRAs (Thrust Ripple, Fucked Senseless) draw men brown and condoms green: in rough sex, a man whose skin
+ * isn't asked for stays out of dark-skinned, and the condom stays clear (2026-12-17).
+ * @param {string} prompt
+ * @returns {{ prompt: string, negative: string[] } | null}
+ */
+export function roughSexSkin(prompt) {
+    const tags = splitTags(prompt);
+    if (!tags.some(tag => /^rough sex$/i.test(tag))) {
+        return null;
+    }
+    const negative = [...(tags.some(tag => /^dark-skinned male$/i.test(tag)) ? [] : ['dark-skinned male']),
+        ...(tags.some(tag => /\bcondom\b/i.test(tag)) ? ['green condom', 'blue condom', 'purple condom', 'pink condom', 'colored condom'] : [])];
+    return negative.length ? { prompt: String(prompt ?? ''), negative } : null;
 }
 
 /** Her nipples' colour as her looks give it: the scene's light darkened brown ones nearly black (Ayla, 2026-12-17) */
@@ -3059,6 +3156,8 @@ export function hisLooks(prompt, looks) {
     if (/\b(?:dark|black|brown|ebony|deep brown|dark brown)\b[^,.;\]]{0,15}\bskin\b|\bdark-skinned\b/i.test(text)) {
         add.push('dark-skinned male');
     } else if (/\b(?:pale|fair|light|white|porcelain|light-skinned)\b[^,.;\]]{0,15}\bskin\b/i.test(text)) {
+        // (asked for too: the negative alone barely held against the rough-sex LoRAs' brown men)
+        add.push('light-skinned male');
         negative.push('dark-skinned male');
     }
     if (/\b(?:muscular|broad[- ]shouldered|bulky|burly|built)\b/i.test(text)) {
@@ -4716,18 +4815,21 @@ export function noShadowMan(prompt) {
     const sentence = start < 0 ? [] : all.slice(start);
     const kiss = tags.some(tag => KISS_TAG.test(tag));
     const man = tags.some(tag => /^(?:\d\+?boys?|1boy|multiple boys|hetero)$/i.test(tag));
-    const said = sentence.some(piece => /\bsilhouette\b/i.test(piece));
+    // ("dark silhouetted man", "dark silhouette": Sofia's frame kept a separate dark man)
+    const said = sentence.some(piece => /\bsilhouett/i.test(piece));
     // (both of them dark shapes against a lit curtain or window is a silhouette scene, not him hidden: it stays)
     // ("both wrists pinned… a man who is only a dark silhouette" is him hidden, not the two of them: it took a plural)
     const both = sentence.some(piece => /\bsilhouettes\b|\btheir (?:dark )?silhouettes?\b|\bboth (?:of them )?(?:as |are |only )?(?:dark )?silhouett|\bsilhouetted together\b/i.test(piece))
         || (tags.some(tag => /^backlighting$/i.test(tag)) && tags.some(tag => /^(?:curtains|see-through curtains|window|shoji|sliding doors?|against glass)$/i.test(tag)));
-    if (kiss || both || !man || !(tags.some(tag => /^silhouette$/i.test(tag)) || said)) {
+    const shadowTag = /^(?:(?:dark|black|backlit) )?silhouett(?:e|ed)(?: man)?$/i;
+    if (kiss || both || !man || !(tags.some(tag => shadowTag.test(tag)) || said)) {
         return String(prompt ?? '');
     }
-    const kept = tags.filter(tag => !/^(?:silhouette|backlighting)$/i.test(tag));
+    const kept = tags.filter(tag => !shadowTag.test(tag) && !/^backlighting$/i.test(tag));
     kept.push(...['faceless male', 'head out of frame'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
     const plain = sentence.map(piece => piece
         .replace(/,?\s*(?:who is |he is )?only (?:as )?a (?:(?:dark|backlit|black|shadowy)\s+)*silhouette(?: over her| above her)?/gi, '')
+        .replace(/\ba (?:(?:dark|backlit|black|shadowy)\s+)*silhouetted man\b/gi, 'a man')
         .replace(/\ba (?:(?:dark|backlit|black|shadowy)\s+)*silhouette(?: of a man)?\b/gi, 'a man whose face is out of the picture')
         .replace(/\s{2,}/g, ' '));
     return [...kept, ...plain].join(', ');
@@ -4747,7 +4849,9 @@ export function pinnedClose(prompt) {
     const tags = start < 0 ? all : all.slice(0, start);
     const pinned = tags.some(tag => /^holding another's wrists?$/i.test(tag)) && tags.some(tag => /^(?:arms above head|pinned)$/i.test(tag));
     const onBack = tags.some(tag => /^(?:on back|lying on back|missionary|mating press)$/i.test(tag));
-    if (!pinned || !onBack || !isSexAct(tags)) {
+    // (him holding her wrists before sex too: Sofia's frame drew him kneeling apart, her wrists free)
+    const him = tags.some(tag => /^(?:1boy|hetero|faceless male|\d\+?boys)$/i.test(tag));
+    if (!pinned || !onBack || !(isSexAct(tags) || him)) {
         return { prompt: String(prompt ?? ''), changed: false };
     }
     // (her legs locked round him can't show from above: leg lock and crossed ankles crossed her legs in front of her)
@@ -6518,13 +6622,14 @@ export const LORA_PRESETS = [
     // Ass ripple (civitai.com/models/2634049, Anima 1.0; the user's upload "SSRipple"): her bottom rippling with the impact
     // of his thrust, trained on stills, with a trigger per view that roughSex adds (Ripple doggystyle POV / sideview,
     // Ripple pronebone POV / sideview, Ripple reverse cowgirl, Ripple standing doggystyle). Not the retired one (2625147),
-    // which showed nothing in a still. For rough sex: the user wanted the impact of each thrust (2026-12-17)
+    // which showed nothing in a still. For rough sex: the user wanted the impact of each thrust (2026-12-17). With
+    // Fucked Senseless it turned the man brown and her greyer at 0.8 (his hands 0.64 bright without, 0.38 with): 0.6
     { label: 'Thrust Ripple', match: /\bss[\s_-]*ripple\b|^ass[\s_-]*ripple[\s_-]*$/i, architecture: 'anima',
-        when: 'ass ripple', strength: 0.8 },
+        when: 'ass ripple', strength: 0.6, was: [0.8] },
     // Rough Sex / Fucked Senseless (civitai.com/models/1332917, Anima version; the user's upload "Fsenseless"): the
-    // pounded look of rough sex; FSSV1 its trigger
+    // pounded look of rough sex; FSSV1 its trigger. 0.5: higher, it browned him, greyed her and tinted condoms green
     { label: 'Fucked Senseless', match: /fsenseless|fucked[\s_-]*sens(?:e)?less|fucked[\s_-]*silly/i, architecture: 'anima',
-        when: 'rough sex', add: 'FSSV1, fucked senseless', strength: 0.8 },
+        when: 'rough sex', add: 'FSSV1, fucked senseless', strength: 0.5, was: [0.8] },
     // Vacuum Rimjob (civitai.com/models/2753299, Anima; the user's upload "Anning"): her mouth on his ass, him on his back
     // with his knees up or bent forward; "rimming, tongue" shows her tongue, about 1 by its author. Him on her is the
     // Anilingus one. 6 of its 104 training images are tagged shota: the child negatives stay
