@@ -2765,6 +2765,23 @@ export function addLighting(prompt, { hour = null, message = '' } = {}) {
     return [...tags, ...add, ...sentence, light, ...(weather ? [weather] : [])].join(', ');
 }
 
+/**
+ * A condom the writer names that isn't on him ("his cock in his hand and the condom off") came out as pink scraps
+ * scattered over the bed (2026-12-17): when no condom is in the tags, loose ones and wrappers are kept out.
+ * @param {string} prompt
+ * @returns {{ prompt: string, negative: string[] } | null}
+ */
+export function strayCondoms(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const said = (start < 0 ? [] : all.slice(start)).some(piece => /\bcondoms?\b/i.test(piece));
+    if (!said || tags.some(tag => /\bcondom\b/i.test(tag))) {
+        return null;
+    }
+    return { prompt: String(prompt ?? ''), negative: ['condom', 'condom wrapper', 'used condom', 'pink condom'] };
+}
+
 /** Her nipples' colour as her looks give it: the scene's light darkened brown ones nearly black (Ayla, 2026-12-17) */
 export function keepNippleTone(prompt) {
     const tags = splitTags(prompt);
@@ -2864,7 +2881,9 @@ export function carryBodyState(prompt, state) {
     const bareBack = back && has(/^(?:nude|completely nude|naked|bottomless|ass|bare ass|panties around legs|panty pull|skirt lift)$/i);
     const bareLegs = has(/^(?:nude|completely nude|naked|bottomless|thighs|spread legs|panties|bare legs)$/i);
     const shows = { face: faceShows, chest: bareFront, back: bareBack, legs: bareLegs, body: true };
-    const kept = state.filter(item => shows[item.area] && !tags.some(own => own.toLowerCase() === item.tag));
+    // (a finish in this picture is fresh cum, not what's left from before)
+    const fresh = tags.some(tag => /^(?:ejaculation|cum|facial|cumshot|projectile cum|cum on \w+)$/i.test(tag));
+    const kept = state.filter(item => shows[item.area] && !(fresh && item.kind === 'fluid') && !tags.some(own => own.toLowerCase() === item.tag));
     if (!kept.length) {
         return String(prompt ?? '');
     }
@@ -2907,8 +2926,11 @@ export function roomTellsStory(prompt, { outfitBefore = '', message = '', proppe
     // (only where she took them off: the picture before was in this same room)
     if (undressed && outfitBefore && sameRoom) {
         const worn = all.join(', ').toLowerCase();
-        const off = [...new Set([...String(outfitBefore).matchAll(GARMENT)].map(m => m[1].trim().toLowerCase()))]
-            .filter(garment => !worn.includes(garment.split(/\s+/).pop())).slice(0, 2);
+        const seen = new Set();
+        const off = [...String(outfitBefore).matchAll(GARMENT)].map(m => m[1].trim().toLowerCase())
+            .filter(garment => !worn.includes(garment.split(/\s+/).pop()))
+            .filter((garment) => { const noun = garment.split(/\s+/).pop(); if (seen.has(noun)) { return false; } seen.add(noun); return true; })
+            .slice(0, 2);
         if (off.length) {
             props.push(`her ${off.join(' and her ')} lying where they were dropped on the floor`);
             add.push('clothes on floor');

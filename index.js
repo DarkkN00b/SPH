@@ -110,6 +110,7 @@ import {
     addLighting,
     messageHour,
     keepNippleTone,
+    strayCondoms,
     findBodyState,
     carryBodyState,
     roomTellsStory,
@@ -2068,8 +2069,10 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['addLighting', prompt => addLighting(prompt, { hour: messageHour(message?.mes), message: String(message?.mes ?? '') })],
             // Her nipples as her looks give them: the scene's light darkened brown ones
             ['keepNippleTone', prompt => keepNippleTone(prompt)],
+            // A condom named that isn't on him: no scraps of one scattered about
+            ['strayCondoms', prompt => strayCondoms(prompt)],
             // The room tells what happened, in a picture that takes it in
-            ['roomTellsStory', prompt => roomTellsStory(prompt, { outfitBefore: hers.map(base => base.outfit ?? '').join(', '), message: String(message?.mes ?? ''), propped: cameraMode === 'propped', sameRoom })],
+            ['roomTellsStory', prompt => roomTellsStory(prompt, { outfitBefore: hers[0]?.outfit ?? '', message: String(message?.mes ?? ''), propped: cameraMode === 'propped', sameRoom })],
             ['addDepthOfField', prompt => addDepthOfField(prompt, { propped: cameraMode === 'propped' })],
             ['ratePicture', (prompt) => {
                 if (!settings.ratingTags) {
