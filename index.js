@@ -117,6 +117,17 @@ import {
     herViewOral,
     mouthFinishFocus,
     takenFromBehind,
+    eyesToLens,
+    dropFramingLeaks,
+    oralDepth,
+    closerSex,
+    noGhostReflection,
+    glassTags,
+    hairShadeAsTagged,
+    marksOutOfView,
+    wetCock,
+    eyesShut,
+    shoesOutOfView,
     strayCondoms,
     findBodyState,
     carryBodyState,
@@ -2029,6 +2040,20 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
                 avoid.splice(0, avoid.length, ...avoid.filter(tag => tag !== 'pov hands'));
                 return close.prompt;
             }],
+            // Her reflection outside a mirror picture drew a second her
+            ['noGhostReflection', prompt => noGhostReflection(prompt)],
+            // A shade on her hair in the sentence that her own tag doesn't have ("dark-blonde" drew black roots)
+            ['hairShadeAsTagged', prompt => hairShadeAsTagged(prompt)],
+            // Pressed to a window, in the tags the model knows
+            ['glassTags', prompt => glassTags(prompt)],
+            // Sex from a phone set down: from the thighs up, not small in a wide room shot
+            ['closerSex', (prompt) => {
+                if (cameraMode !== 'propped') {
+                    return null;
+                }
+                const close = closerSex(prompt);
+                return close.changed ? close.prompt : null;
+            }],
             // A man hidden as a silhouette outside a kiss: his face out of the picture instead (the tag drew him dark-skinned or not at all)
             ['noShadowMan', prompt => noShadowMan(prompt)],
             ['addSkinContrast', prompt => addSkinContrast(prompt)],
@@ -2045,6 +2070,10 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['hisLooks', prompt => hisLooks(prompt, maleLooks)],
             // "Taken from the pillow behind her": seen from behind, whichever other camera she faces
             ['takenFromBehind', prompt => takenFromBehind(prompt, marker.description)],
+            // Her eyes on the lens while her head is turned away from it
+            ['eyesToLens', prompt => eyesToLens(prompt, marker.description)],
+            // A writer's note about someone's framing that leaked in as a tag ("john: silhouette")
+            ['dropFramingLeaks', prompt => dropFramingLeaks(prompt)],
             ['addSexHeat', prompt => addSexHeat(prompt)],
             // Her face in sex with some range, as hot as it is; not posing for a phone set down
             // Rough sex that looks it: hard and deep, her body jolting, her face strained
@@ -2077,6 +2106,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             }],
             // His finish caught as it happens: his cock and the ejaculation in it, the condom off for it
             ['addCumshot', prompt => addCumshot(prompt, marker.description)],
+            // Both her eyes shut when the description says so (a finish winked, an eye colour opened them)
+            ['eyesShut', prompt => eyesShut(prompt, marker.description)],
             // (after the finish: it adds her tongue under his tip, which wets him too)
             // A used condom on her tongue as the model knows it: in her mouth, not her tongue made a condom
             ['condomInMouth', prompt => condomInMouth(prompt)],
@@ -2093,8 +2124,22 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
                 return oral.prompt;
             }],
             ['wetWithSpit', prompt => wetWithSpit(prompt)],
+            // His cock wet whenever it's been in play, dry only before anything has happened
+            ['wetCock', (prompt) => {
+                const text = String(message?.mes ?? '');
+                const cut = text.indexOf(marker.description);
+                const at = fullChat.indexOf(message);
+                const before = [...fullChat.slice(Math.max(0, at - 2), Math.max(0, at)).map(entry => String(entry?.mes ?? '')), cut < 0 ? text : text.slice(0, cut)].join('\n');
+                return wetCock(prompt, `${marker.description}\n${before}`);
+            }],
             // A finish in her mouth or on her face is a picture of her face, not a creampie below it
             ['mouthFinishFocus', prompt => mouthFinishFocus(prompt, marker.description)],
+            // Spanking or grip marks in a close picture that doesn't name them: drawn on whatever skin showed
+            ['marksOutOfView', prompt => marksOutOfView(prompt, marker.description)],
+            // Shoes in a picture that doesn't reach her feet drew them floating beside her
+            ['shoesOutOfView', prompt => shoesOutOfView(prompt)],
+            // How much of him is in her mouth, by what the story says (the model draws only the tip)
+            ['oralDepth', prompt => oralDepth(prompt, marker.description)],
             ['creampieLook', prompt => creampieLook(prompt)],
             ['clearCondom', prompt => clearCondom(prompt)],
             ['breastsFromBehind', prompt => breastsFromBehind(prompt, marker.description)],
