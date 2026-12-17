@@ -2599,8 +2599,16 @@ export function addSexHeat(prompt) {
     // (no motion lines: they drew white spark marks on her belly, 2026-12-12)
     const bounce = level !== 'soft' && tags.some(tag => BOUNCING.test(tag)) && !tags.some(tag => NO_BOUNCE.test(tag))
         && tags.some(tag => /^(?:nude|completely nude|topless|breasts out|nipples|bare breasts|breasts)$/i.test(tag)) ? ['bouncing breasts'] : [];
-    const extra = [...sweat, ...wet, ...bounce].filter(tag => !tags.some(own => own.toLowerCase() === tag));
-    return [...tags, ...extra, ...(start < 0 ? [] : all.slice(start))].join(', ');
+    // Him inside her where it shows: her lips stretched round him, his cock (or the condom on it) wet with her. In the
+    // user's Ayla chat it sat beside her pussy, dry; these tags and this sentence drew both (2026-12-17)
+    const pov = tags.some(tag => POV_TAG.test(tag));
+    const inside = level !== 'soft' && !anal && tags.some(tag => /^(?:vaginal|sex|sex from behind|doggystyle|missionary|cowgirl position|reverse cowgirl position|mating press|prone bone|standing sex)$/i.test(tag))
+        && (shown || (pov && tags.some(tag => BOUNCING.test(tag) || /^(?:prone bone|all fours|on all fours)$/i.test(tag))));
+    const condom = tags.some(tag => /^condom on penis$/i.test(tag));
+    const stretched = inside && !all.some(piece => /\bstretched\b[^.]*\baround\b/i.test(piece))
+        ? [`Her pussy lips are stretched tight around his cock, ${condom ? 'the condom on it' : 'which is'} glistening wet with her juices.`] : [];
+    const extra = [...sweat, ...wet, ...bounce, ...(inside ? ['pussy juice on penis', 'vulva'] : [])].filter(tag => !tags.some(own => own.toLowerCase() === tag));
+    return [...tags, ...extra, ...(start < 0 ? [] : all.slice(start)), ...stretched].join(', ');
 }
 
 /** Framings close enough for a phone camera's soft background, and those that take everything in */
@@ -5951,6 +5959,11 @@ export const LORA_PRESETS = [
     // Her wetness (civitai.com/models/540855, v1.0 anima): the tag alone barely showed; with it her pussy glistened and
     // flushed (two scenes, two seeds, 2026-12-12). Not "Pussy Juice Extraction", another upload. It also blows her
     // breasts up, even at 0.35 (Ayla and Sofia riding him, two seeds each), so only where her pussy is the picture
+    // Better pussy and anus (civitai.com/models/2441235, v2.0 Anima; the user's upload is "PS1"): no trigger, 0.7 to 1
+    // by its author and lower beside other LoRAs, helped by "vulva" in the prompt. Where her pussy is in the picture:
+    // in the doggy test (2026-12-17) at 0.6 and 0.7 her lips wrapped round him instead of sitting beside him
+    { label: 'Better Pussy', match: /^ps1$|better[\s_-]*pussy|pussy[\s_-]*(?:and|&)[\s_-]*anus/i, architecture: 'anima',
+        when: 'pussy, spread pussy, pussy focus, vulva, pussy juice on penis, cum in pussy, cumdrip, anus, presenting', add: 'vulva', strength: 0.7 },
     { label: 'Pussy Juice', match: /^p(?:ussy)?[\s_-]*juice(?![\s_-]*extraction)/i, architecture: 'anima',
         when: 'spread pussy, pussy focus', add: 'pussy juice', strength: 0.6, was: [1, 0.7],
         wasWhen: ['pussy juice, wet pussy, pussy juice trail, pussy juice drip', 'pussy juice drip, pussy juice trail = 0.85; wet pussy = 0.7; pussy juice = 0.5'] },
