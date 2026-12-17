@@ -106,6 +106,7 @@ import {
     asFrame,
     isVideoStill,
     addSexHeat,
+    addLighting,
     pinnedWrists,
     noShadowMan,
     pinnedClose,
@@ -2041,6 +2042,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['calmShyFace', prompt => calmShyFace(prompt)],
             ['withoutComicEffects', prompt => withoutComicEffects(fixFlaccid(withoutCumRope(prompt)))],
             ['addBreastWeight', prompt => addBreastWeight(prompt)],
+            // Lit like a film shot by the light the place already has (its lamp, neon, window, candles), from one side
+            ['addLighting', prompt => addLighting(prompt)],
             ['addDepthOfField', prompt => addDepthOfField(prompt, { propped: cameraMode === 'propped' })],
             ['ratePicture', (prompt) => {
                 if (!settings.ratingTags) {

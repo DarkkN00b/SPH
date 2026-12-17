@@ -2613,8 +2613,60 @@ export function addSexHeat(prompt) {
     return [...tags, ...extra, ...(start < 0 ? [] : all.slice(start)), ...stretched].join(', ');
 }
 
+/** A colour named for a neon light, as the place says it */
+const NEON_COLOUR = /\b(purple|pink|magenta|violet|blue|cyan|teal|red|green|orange|yellow|white)\s+neon\b|\bneon\s+(?:light\s+)?(?:in\s+)?(purple|pink|magenta|violet|blue|cyan|teal|red|green|orange|yellow|white)\b/i;
+
+/**
+ * The scene lit the way a film shot is: by the light the place already has, named with where it falls. "Low warm
+ * light, dim room" alone lit everything flat and even; a sheer curtain lit from behind by a lamp, or the city
+ * lights behind a window, gave the user's favourite pictures (2026-12-17). Faces stay lit: the light is from one
+ * side, a rim along her, the rest of the room in shadow. Only where the place names its light: a lamp, neon, candles,
+ * city lights through a window, daylight or sunset, moonlight. A flash photo or a silhouette scene keeps its own.
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function addLighting(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const sentence = start < 0 ? [] : all.slice(start);
+    const text = all.join(', ');
+    // (her wrists held down is a pose the model only just holds: the light's line loosened his grip, two of three)
+    if (tags.some(tag => /^(?:flash|camera flash|silhouette|backlighting|no humans|scenery|holding another's wrists?)$/i.test(tag))
+        || sentence.some(piece => /\b(?:the only light|lit from the side|rim of light)\b/i.test(piece))) {
+        return String(prompt ?? '');
+    }
+    const night = /\b(?:night|nighttime|midnight|dim room|dark room|late at night)\b/i.test(text);
+    const neon = NEON_COLOUR.exec(text);
+    /** @type {string} */
+    let light = '';
+    if (neon) {
+        const colour = (neon[1] ?? neon[2]).toLowerCase();
+        light = `The light is the ${colour} neon to one side, a bright ${colour} rim along her hair, cheek and shoulder, the rest falling into deep shadow.`;
+    } else if (/\bneon\b/i.test(text)) {
+        light = 'The light is the neon to one side, a bright coloured rim along her hair, cheek and shoulder, the rest falling into deep shadow.';
+    } else if (/\bcandle(?:s|light|lit)?\b/i.test(text)) {
+        light = 'The light is warm flickering candlelight low to one side, soft golden highlights on her skin, the room around in shadow.';
+    } else if (/\b(?:city lights|cityscape|skyline|night city)\b/i.test(text)) {
+        light = 'The city lights glow through the window behind, a cool rim of light along her outline, her front softly lit.';
+    } else if (/\b(?:sunset|golden hour|dusk)\b/i.test(text)) {
+        light = 'Low golden sunset light comes from the side, warm highlights along her skin and long soft shadows.';
+    } else if (/\bmoonlight|moonlit\b/i.test(text)) {
+        light = 'Pale moonlight falls from the window to one side, a silver rim along her skin, the rest in soft blue shadow.';
+    } else if (/\b(?:lamp|lamplight|bedside light|low warm light|warm light|fairy lights|string lights)\b/i.test(text)) {
+        light = 'The light comes from the warm lamp to one side, lighting her from the side with a soft rim of light along her body, the rest of the room falling into shadow.';
+    } else if (!night && /\b(?:daylight|daytime|sunlight|sunlit|sunny|morning|afternoon|day|window light|bright room)\b/i.test(text)) {
+        light = 'Soft daylight comes through the window to one side, warm highlights and gentle shadows across her.';
+    }
+    if (!light) {
+        return String(prompt ?? '');
+    }
+    const add = ['cinematic lighting', 'rim lighting', ...(night ? ['dramatic lighting'] : [])].filter(tag => !tags.some(own => own.toLowerCase() === tag));
+    return [...tags, ...add, ...sentence, light].join(', ');
+}
+
 /** Framings close enough for a phone camera's soft background, and those that take everything in */
-const CLOSE_SHOT = /^(?:selfie|mirror selfie|close-up|portrait|upper body|cowboy shot|pov|female pov|face focus|breast focus|ass focus|food focus)$/i;
+const CLOSE_SHOT =/^(?:selfie|mirror selfie|close-up|portrait|upper body|cowboy shot|pov|female pov|face focus|breast focus|ass focus|food focus)$/i;
 const WIDE_SHOT = /^(?:wide shot|very wide shot|full body|scenery|landscape|cityscape|panorama|no humans)$/i;
 
 /**
