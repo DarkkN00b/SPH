@@ -106,7 +106,14 @@ import {
     asFrame,
     isVideoStill,
     addSexHeat,
+    sexFace,
     addLighting,
+    messageHour,
+    keepNippleTone,
+    findBodyState,
+    carryBodyState,
+    roomTellsStory,
+    hisLooks,
     pinnedWrists,
     noShadowMan,
     pinnedClose,
@@ -1932,6 +1939,14 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         const hisView = viewer === 'male' && !others.includes('male');
         const hers = bases.filter(base => framing[base.avatar] !== 'out' && guessGender(base.prompt) === 'female');
         /** @type {[string, (prompt: string) => string | { prompt: string, negative?: string | string[] } | null][]} */
+        // What the latest picture of her before left on her, and who the man with her is (his looks, or yours when it's you)
+        const fullChat = getContext().chat ?? [];
+        const bodyState = findBodyState(fullChat, fullChat.indexOf(message), { excludeKey: marker.key, name: String(message?.name ?? ''), description: marker.description });
+        // (her clothes from before lie on this floor only when the picture before was in this same room)
+        const roomWord = text => (String(text ?? '').toLowerCase().match(/\b(?:bedroom|hotel room|hotel|living room|bathroom|kitchen|office|studio)\b/) ?? [''])[0];
+        const sameRoom = !!roomWord(place) && roomWord(place) === roomWord(findLatestPlace(fullChat, fullChat.indexOf(message), { excludeKey: marker.key }));
+        const himBase = bases.find(base => guessGender(base.prompt) === 'male' && framing[base.avatar] !== 'out');
+        const maleLooks = himBase?.prompt ?? ((marker.kind === 'pov' || /-bull\b/i.test(String(character?.avatar ?? ''))) ? String(personaSubject()?.text ?? '') : '');
         const steps = [
             // Her hair down when the description says so, over the style her looks give; her glasses off likewise
             // The colours the message gives a garment win over her saved outfit's (a red stiletto, not the outfit's black heels)
@@ -2010,11 +2025,16 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // Walking away to another room: that room ahead of her, not the bed behind him
             ['towardRoom', prompt => towardRoom(prompt, marker.description, marker.kind === 'pov' ? String(marker.doing ?? '') : '')],
             ['shirtHem', prompt => shirtHem(prompt)],
+            // What the story left on her (his cum, her mascara, a love bite) until she cleans up
+            ['carryBodyState', prompt => carryBodyState(prompt, bodyState)],
+            // The man with her, his skin and build as his looks give them, picture to picture
+            ['hisLooks', prompt => hisLooks(prompt, maleLooks)],
             ['addSexHeat', prompt => addSexHeat(prompt)],
+            // Her face in sex with some range, as hot as it is; not posing for a phone set down
+            ['sexFace', prompt => sexFace(prompt, { propped: cameraMode === 'propped', posing: cameraMode === 'selfie' || cameraMode === 'pov' || marker.kind === 'pov', description: marker.description })],
             ['restingFront', prompt => restingFront(prompt)],
             ['seatedRide', prompt => seatedRide(prompt)],
             ['strokesTheBase', prompt => strokesTheBase(prompt)],
-            ['wetWithSpit', prompt => wetWithSpit(prompt)],
             // His mouth on her breast: sucking hard, his face buried in it, not a lick at the tip
             ['suckingHard', prompt => suckingHard(prompt)],
             // A condom he's wearing in any picture with his cock in it, sex or not (a used one once he's finished in it)
@@ -2035,6 +2055,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             }],
             // His finish caught as it happens: his cock and the ejaculation in it, the condom off for it
             ['addCumshot', prompt => addCumshot(prompt, marker.description)],
+            // (after the finish: it adds her tongue under his tip, which wets him too)
+            ['wetWithSpit', prompt => wetWithSpit(prompt)],
             ['creampieLook', prompt => creampieLook(prompt)],
             ['clearCondom', prompt => clearCondom(prompt)],
             ['breastsFromBehind', prompt => breastsFromBehind(prompt, marker.description)],
@@ -2043,7 +2065,11 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['withoutComicEffects', prompt => withoutComicEffects(fixFlaccid(withoutCumRope(prompt)))],
             ['addBreastWeight', prompt => addBreastWeight(prompt)],
             // Lit like a film shot by the light the place already has (its lamp, neon, window, candles), from one side
-            ['addLighting', prompt => addLighting(prompt)],
+            ['addLighting', prompt => addLighting(prompt, { hour: messageHour(message?.mes), message: String(message?.mes ?? '') })],
+            // Her nipples as her looks give them: the scene's light darkened brown ones
+            ['keepNippleTone', prompt => keepNippleTone(prompt)],
+            // The room tells what happened, in a picture that takes it in
+            ['roomTellsStory', prompt => roomTellsStory(prompt, { outfitBefore: hers.map(base => base.outfit ?? '').join(', '), message: String(message?.mes ?? ''), propped: cameraMode === 'propped', sameRoom })],
             ['addDepthOfField', prompt => addDepthOfField(prompt, { propped: cameraMode === 'propped' })],
             ['ratePicture', (prompt) => {
                 if (!settings.ratingTags) {
