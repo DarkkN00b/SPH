@@ -4293,8 +4293,17 @@ export function bentOverEdge(prompt, description = '') {
     const at = kept.findIndex(tag => /^(?:sex from behind|doggystyle|from behind|from side|sex|vaginal|anal)$/i.test(tag));
     kept.splice(at < 0 ? kept.length : at + 1, 0, ...add);
     const what = over[1].toLowerCase();
+    // Through his eyes the bed was a flat sheet filling the picture, with no height and no room round it (the user's
+    // catch): its far side, headboard and the wall said, it's a bed in a room, two of two (without "from above" it turned
+    // into a view from the side, four of four, so the angle stays)
+    const hisEyes = kept.some(tag => /^pov$/i.test(tag)) && /^(?:bed|mattress)$/.test(what);
+    if (hisEyes) {
+        const bedAt = kept.findIndex(tag => /^(?:bed|on bed|bedroom)$/i.test(tag));
+        kept.splice(bedAt < 0 ? kept.length : bedAt + 1, 0, ...['headboard', 'wall'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    }
+    const room = hisEyes ? ' Past her the bed is an ordinary double bed, its mattress at the height of her hips: its far side, the headboard and the bedroom wall behind it show at the top of the picture.' : '';
     return {
-        prompt: [...kept, ...sentence, `She stands on the floor at the edge of the ${what} with her legs straight, bent forward at the waist over it, her hips at its edge.`].join(', '),
+        prompt: [...kept, ...sentence, `She stands on the floor at the edge of the ${what} with her legs straight, bent forward at the waist over it, her hips at its edge.${room}`].join(', '),
         negative: ['all fours', 'kneeling', 'lying'],
     };
 }
