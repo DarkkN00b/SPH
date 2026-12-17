@@ -2785,6 +2785,32 @@ export function mouthFinishFocus(prompt, description = '') {
     return [...kept, ...(start < 0 ? [] : all.slice(start).filter(piece => !lower.test(piece)))].join(', ');
 }
 
+/**
+ * "Taken from the pillow behind her": this photo's camera is behind her, whatever other camera she faces (her phone on
+ * the dresser, filming). The writer read "facing the camera on the dresser" as facing this one and drew her from the
+ * front (Sofia, 2026-12-17). From behind, riding him is reverse cowgirl from his place, her back to the viewer, and the
+ * other camera is in the scene ahead of her.
+ * @param {string} prompt
+ * @param {string} [description]
+ * @returns {string}
+ */
+export function takenFromBehind(prompt, description = '') {
+    const said = String(description ?? '');
+    if (!/\btaken from (?:the |a |his |her )?(?:\w+ )?(?:\w+ )?behind her\b|\bfrom (?:right )?behind her\b(?![^.]{0,20}\bback\b)/i.test(said)) {
+        return String(prompt ?? '');
+    }
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const riding = tags.some(tag => /^(?:cowgirl position|girl on top|straddling|riding|reverse cowgirl position)$/i.test(tag));
+    const kept = tags.filter(tag => !/^(?:from front|looking at viewer|facing viewer|eye contact|straight-on)$/i.test(tag))
+        .map(tag => (riding && /^cowgirl position$/i.test(tag) ? 'reverse cowgirl position' : tag));
+    kept.push(...['from behind', 'back', 'facing away', ...(riding ? ['reverse cowgirl position'] : [])].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    const other = /\b(?:camera|phone)\b[^.,]{0,30}\b(?:on|against|propped on)\b[^.,]{0,10}\b(?:the )?(dresser|nightstand|shelf|desk|table|lamp|wall)\b/i.exec(said);
+    const sentence = (start < 0 ? [] : all.slice(start)).map(piece => piece.replace(/\bfacing the camera\b/gi, 'facing away from the viewer'));
+    return [...kept, ...sentence, ...(other ? [`Ahead of her, her phone stands on the ${other[1].toLowerCase()} filming her, its small red recording light on.`] : [])].join(', ');
+}
+
 /** A face that says something in sex (bland ones, blush, open mouth, a smile, don't count) */
 const STRONG_FACE = /^(?:moaning|closed eyes|eyes closed|half-closed eyes|rolling eyes|eyes rolled back|ahegao|head back|tongue out|drooling|tears|crying|biting lip|biting own lip|clenched teeth|furrowed brow|eyes squeezed shut|panting|torogao|wince|pleasure face|wavy mouth|mouth wide open|parted lips)$/i;
 const FACE_POOLS = {
@@ -5409,7 +5435,9 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
             + 'a three-quarter view) or distance (close-up, upper body, cowboy shot, full body). A phone propped in the same spot keeps its angle. '
             + 'In sex, pick the angle that shows the act best and wasn\'t the last one: riding him, from below (his view up at her) or from the side; '
             + 'taken from behind, from above, over his shoulder, or her face in a mirror beside them; on her back, from above or from the side at the level of the bed; '
-            + 'oral, from above (his view down) or from the side. Her face shows what she feels, as hot as it is: not the same look in every picture.',
+            + 'oral, from above (his view down) or from the side. Her face shows what she feels, as hot as it is: not the same look in every picture. '
+            + 'A camera the description names that isn\'t taking this photo (her phone on the dresser filming, a mirror) is part of the scene, not the viewpoint: '
+            + '"taken from the pillow behind her" puts this camera behind her, so she\'s seen from behind even while she faces the other one.',
         'Only what a camera sees: no sounds, smells, thoughts, feelings or backstory.',
         'No marks on anyone (handprints, bruises, hickeys, bite marks, scratches) unless the photo description, scene notes or latest messages give them. '
             + 'A touch is a pose (finger on stomach, hand on chest), never the shape it traces (circles, lines), which the image model draws on the skin.',

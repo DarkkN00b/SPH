@@ -116,6 +116,7 @@ import {
     herRimming,
     herViewOral,
     mouthFinishFocus,
+    takenFromBehind,
     strayCondoms,
     findBodyState,
     carryBodyState,
@@ -2042,6 +2043,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['carryBodyState', prompt => carryBodyState(prompt, bodyState)],
             // The man with her, his skin and build as his looks give them, picture to picture
             ['hisLooks', prompt => hisLooks(prompt, maleLooks)],
+            // "Taken from the pillow behind her": seen from behind, whichever other camera she faces
+            ['takenFromBehind', prompt => takenFromBehind(prompt, marker.description)],
             ['addSexHeat', prompt => addSexHeat(prompt)],
             // Her face in sex with some range, as hot as it is; not posing for a phone set down
             // Rough sex that looks it: hard and deep, her body jolting, her face strained
