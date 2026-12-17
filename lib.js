@@ -2607,7 +2607,9 @@ export function addSexHeat(prompt) {
     const condom = tags.some(tag => /^condom on penis$/i.test(tag));
     const stretched = inside && !all.some(piece => /\bstretched\b[^.]*\baround\b/i.test(piece))
         ? [`Her pussy lips are stretched tight around his cock, ${condom ? 'the condom on it' : 'which is'} glistening wet with her juices.`] : [];
-    const extra = [...sweat, ...wet, ...bounce, ...(inside ? ['pussy juice on penis', 'vulva'] : [])].filter(tag => !tags.some(own => own.toLowerCase() === tag));
+    // (and in his ass where it shows, her ring gripping him: the Pussy Grip LoRA's anal grip)
+    const inAss = level !== 'soft' && anal && tags.some(tag => /^anal$/i.test(tag)) && pov && tags.some(tag => BACK_TO_HIM.test(tag));
+    const extra = [...sweat, ...wet, ...bounce, ...(inside ? ['pussy juice on penis', 'vulva', 'pussy grip'] : []), ...(inAss ? ['anal grip'] : [])].filter(tag => !tags.some(own => own.toLowerCase() === tag));
     return [...tags, ...extra, ...(start < 0 ? [] : all.slice(start)), ...stretched].join(', ');
 }
 
@@ -6042,8 +6044,15 @@ export const LORA_PRESETS = [
     // Better pussy and anus (civitai.com/models/2441235, v2.0 Anima; the user's upload is "PS1"): no trigger, 0.7 to 1
     // by its author and lower beside other LoRAs, helped by "vulva" in the prompt. Where her pussy is in the picture:
     // in the doggy test (2026-12-17) at 0.6 and 0.7 her lips wrapped round him instead of sitting beside him
+    // Pussy grip and anal grip (civitai.com/models/2631313, v1.0 Anima; the user's upload "PA Grip"): her flesh clinging
+    // round his cock as he's inside her, where it shows; its triggers are the tags (pussy grip, anal grip; "extremely"
+    // for puffier). At 0.8 on the doggy test (2026-12-17) it gripped him where PS1 only wrapped. About 14 of its ~230
+    // training images are tagged loli: the pictures came out as the same adult women, and the child negatives stay
+    { label: 'Pussy Grip', match: /pussy[\s_-]*grip|anal[\s_-]*grip|^pa[\s_-]*grip$/i, architecture: 'anima',
+        when: 'pussy grip, anal grip, extremely pussy grip, extremely anal grip', strength: 0.8 },
+    // (its author says it can garble limbs in sex, so with him inside her Pussy Grip takes over)
     { label: 'Better Pussy', match: /^ps1$|better[\s_-]*pussy|pussy[\s_-]*(?:and|&)[\s_-]*anus/i, architecture: 'anima',
-        when: 'pussy, spread pussy, pussy focus, vulva, pussy juice on penis, cum in pussy, cumdrip, anus, presenting', add: 'vulva', strength: 0.7 },
+        when: 'pussy grip, anal grip = 0; pussy, spread pussy, pussy focus, vulva, cum in pussy, cumdrip, anus, presenting', add: 'vulva', strength: 0.7 },
     { label: 'Pussy Juice', match: /^p(?:ussy)?[\s_-]*juice(?![\s_-]*extraction)/i, architecture: 'anima',
         when: 'spread pussy, pussy focus', add: 'pussy juice', strength: 0.6, was: [1, 0.7],
         wasWhen: ['pussy juice, wet pussy, pussy juice trail, pussy juice drip', 'pussy juice drip, pussy juice trail = 0.85; wet pussy = 0.7; pussy juice = 0.5'] },
