@@ -298,6 +298,32 @@ export function chooseStyle(characterStyle, defaultStyle) {
 /** Added to every picture's negative prompt, whatever the card or scene says */
 export const SAFETY_NEGATIVE = 'child, loli, shota, aged down';
 
+/** Danbooru's own tags for something not there, which the models know: they stay in the prompt */
+const DANBOORU_NO = /^no (?:bra|panties|shoes|humans|pants|headwear|nose|mouth|pupils|eyes|shirt|socks|gloves|underwear|legwear|hat|bangs)$/i;
+/** Something not in the picture said as a tag ("clothes out of frame"): a body part out of frame is how it's framed, and stays */
+const OUT_OF_VIEW_TAG = /^(?!(?:(?:[\w-]+ )?(?:head|heads|face|faces|feet|foot|arm|arms|hand|hands|legs?|eyes|body|lower body|upper body)) out of)(?:[\w'-]+ ){1,3}out of (?:frame|view|shot|sight)$/i;
+/** The writer's note on a tag that the thing isn't in the picture */
+const NOT_IN_VIEW_NOTE = /\((?:not (?:in view|visible|shown|in (?:the )?(?:picture|photo|frame|shot))|out of (?:view|frame|shot|the picture)|off[- ]?(?:screen|camera|frame)|hidden|unseen)\)\s*$/i;
+
+/**
+ * What a tag says isn't there: "not looking at viewer" is looking at viewer, "no condom" condom, "no man visible" man,
+ * "no blazer (dropped by the door)" blazer. Danbooru's own "no bra" or "no humans" is a tag, not an absence.
+ * @param {string} tag
+ * @returns {string | null} '' when it names nothing to keep out ("no one"), null when it isn't such a tag
+ */
+function absentTag(tag) {
+    const not = tag.match(/^(?:not|without|never)\s+(.+)$/i)?.[1];
+    if (not) {
+        return not;
+    }
+    const no = DANBOORU_NO.test(tag) ? null : tag.match(/^no\s+(.+)$/i)?.[1];
+    if (!no) {
+        return null;
+    }
+    const what = no.replace(/\s*\([^()]*\)\s*$/, '').replace(/\s+(?:visible|in view|in sight|in (?:the )?(?:frame|picture|photo|shot)|shown|present|at all)$/i, '').trim();
+    return /^(?:one|body|thing|people|person)$/i.test(what) ? '' : what;
+}
+
 /**
  * A prompt and negative that agree, put together once at the end: a step that negated a tag never took it out of the
  * prompt (prone bone's "doggystyle", her front's "from behind"), and nothing compared the two.
@@ -312,14 +338,16 @@ export const SAFETY_NEGATIVE = 'child, loli, shota, aged down';
 export function reconcileNegative(prompt, { style = [], rules = [], safety = [] } = {}) {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
-    const tags = start < 0 ? all : all.slice(0, start);
+    // (tags the writer ran together with a semicolon, "no bra; twintails", each their own)
+    const tags = (start < 0 ? all : all.slice(0, start)).flatMap(tag => tag.split(/\s*;\s*/)).filter(Boolean);
     const rest = start < 0 ? [] : all.slice(start);
     const each = (/** @type {string[]} */ list) => list.flatMap(item => splitTags(item));
-    // A tag that says what isn't there draws it ("not looking at viewer"): what it names goes to the negative instead.
-    // Danbooru's own "no bra", "no humans" stay: the models know them
-    const negated = tags.map(tag => tag.match(/^(?:not|without|never)\s+(.+)$/i)?.[1]).filter(Boolean);
+    // A tag that says what isn't there draws it ("not looking at viewer", "no condom", "no man visible"): what it names
+    // goes to the negative instead. Danbooru's own "no bra", "no humans" stay: the models know them. A note the writer
+    // put on a tag that it isn't in view ("curly black hair (not in view)") leaves with its tag
+    const negated = tags.map(absentTag).filter(Boolean);
     const strong = new Set([...each(rules), ...each(safety)].map(tag => tag.toLowerCase()));
-    const kept = tags.filter(tag => !strong.has(tag.toLowerCase()) && !/^(?:not|without|never)\s+/i.test(tag));
+    const kept = tags.filter(tag => !strong.has(tag.toLowerCase()) && absentTag(tag) === null && !NOT_IN_VIEW_NOTE.test(tag) && !OUT_OF_VIEW_TAG.test(tag));
     rules = [...rules, ...negated];
     const shown = new Set(kept.map(tag => tag.toLowerCase()));
     const seen = new Set();
@@ -354,12 +382,18 @@ function splitTags(text) {
 }
 
 /**
- * Whether a piece of a prompt is (part of) its closing sentence, not a tag: long, capitalised or ending in a full stop.
+ * Whether a piece of a prompt is (part of) its closing sentence, not a tag: long, ending in a full stop, or
+ * capitalised prose. A capitalised name the writer tags (Tokyo Tower, Times Square billboard) has no word of prose in
+ * it and is a tag: taken for the sentence, every tag after it was hidden from the tag rules.
  * @param {string} tag
  * @returns {boolean}
  */
 function isSentence(tag) {
-    return tag.split(/\s+/).length > 6 || /\.\s*$/.test(tag) || (/^\p{Lu}[\p{Ll}\s]/u.test(tag) && /\s/.test(tag));
+    // Words of prose that tags don't have: an article, a pronoun, a verb's helper ("Times Square billboard" has none).
+    // (Kept here, not beside it: the audit's tools read this function alone)
+    const PROSE_WORD = /\b(?:a|an|the|is|are|was|were|her|his|their|its|she|he|they|him|them|it|my|your|our|me|we|you|who|whose|while|as|one|both|each|two)\b/i;
+    return tag.split(/\s+/).length > 6 || /\.\s*$/.test(tag)
+        || (/^\p{Lu}[\p{Ll}\s]/u.test(tag) && /\s/.test(tag) && (tag.split(/\s+/).length > 3 || PROSE_WORD.test(tag)));
 }
 
 /**
@@ -373,14 +407,37 @@ export function lowerTags(text) {
 }
 
 /**
- * Where a prompt's closing sentence starts, or -1: at its first long piece, or at the name it opens with. Split at its
- * commas, "Jade, a pink-haired woman, lies on her back…" starts with two short pieces, and the place's tags went in
- * between them and the rest.
+ * Where a prompt's closing sentence starts, or -1: at its first piece that opens it, or at the name it opens with.
+ * Split at its commas, "Jade, a pink-haired woman, lies on her back…" starts with two short pieces, and the place's
+ * tags went in between them and the rest. A piece opens it when it ends in a full stop or is capitalised prose (see
+ * isSentence); a sentence's opening word with its end close by ("A flushed, grinning brown-haired woman kneels,
+ * smiling up."), as the prompt writer's reply is read (parseWriterReply); a name and what she does ("Kiki kneels")
+ * with more of the sentence after it, but not a name the writer tags ("Tokyo Tower", "Times Square billboard"); and a
+ * long piece only with the sentence going on right after it, the name it tells of just before it, or as the last
+ * piece: "black dress on floor around her feet, hair down" is the writer's tag, and taken for the sentence it hid
+ * every tag after it.
  * @param {string[]} tags
  * @returns {number}
  */
 function sentenceStart(tags) {
-    const first = tags.findIndex(isSentence);
+    // (as in isSentence; and a sentence's first word, as parseWriterReply reads the writer's reply)
+    const PROSE_WORD = /\b(?:a|an|the|is|are|was|were|her|his|their|its|she|he|they|him|them|it|my|your|our|me|we|you|who|whose|while|as|one|both|each|two)\b/i;
+    const SENTENCE_OPENER = /^(?:a|an|the|she|he|her|his|their|they|it|we|i|seen|through|from|in|on|at|with|as|while|under|over|inside|outside|behind|beside|up|close|here|there|this|that)\b/i;
+    const words = (/** @type {string} */ tag) => tag.split(/\s+/).length;
+    const prose = (/** @type {string} */ tag) => isSentence(tag) || PROSE_WORD.test(tag);
+    const ends = (/** @type {string} */ tag) => words(tag) > 6 || /\.\s*$/.test(tag);
+    const name = (/** @type {string} */ tag) => /^\p{Lu}[\p{Ll}'’-]+$/u.test(tag);
+    const opens = (/** @type {string} */ tag, /** @type {number} */ i) => {
+        if (/\.\s*$/.test(tag)) {
+            return true;
+        }
+        if (/^\p{Lu}[\p{Ll}\s]/u.test(tag) && /\s/.test(tag)) {
+            return isSentence(tag) || (SENTENCE_OPENER.test(tag) && tags.slice(i + 1, i + 4).some(ends))
+                || (/\s\p{Ll}+(?:s|ing|ed)$/u.test(tag) && tags.slice(i + 1, i + 4).some(prose));
+        }
+        return words(tag) > 6 && (i + 1 >= tags.length || prose(tags[i + 1]) || tags.slice(Math.max(0, i - 3), i).some(name));
+    };
+    const first = tags.findIndex(opens);
     if (first > 0 && !/^\p{Lu}/u.test(tags[first])) {
         for (let i = first - 1; i >= Math.max(0, first - 3); i--) {
             if (/^\p{Lu}[\p{Ll}'’-]+$/u.test(tags[i])) {
@@ -546,6 +603,41 @@ export function ratePicture(prompt, { style, rating = '' }) {
     return { prompt: rest, rating: name, tags: preset.ratings[name] ?? '', negative };
 }
 
+/** A natural-language prompt's words for nudity and sex that no tag's rating sign has, strongest first */
+const SAFETY_WORDS = [
+    ['explicit', /\b(?:fuck\w*|dick|unclothed|without (?:any |a stitch of |her |his |their )?cloth(?:es|ing)|no clothes)\b/i],
+    ['questionable', /\b(?:undress\w*|sexual\w*|erotic\w*|lewd\w*|aroused|arousal)\b/i],
+];
+
+/**
+ * How much a picture shows, for keeping someone who is a child in the story out of nude and sexual pictures, for
+ * every model type: read from tags and sentences alike, the stronger of the writer's rating and what the words
+ * show (ratePicture gives nothing for a natural-language model type). A rating given that can't be read, or no
+ * prompt at all, is explicit: when in doubt, no picture.
+ * @param {string} prompt Tags, sentences, or both
+ * @param {{ rating?: string }} [options] rating: the writer's Rating line, if any
+ * @returns {string} One of RATINGS
+ */
+export function rateForSafety(prompt, { rating = '' } = {}) {
+    const text = String(prompt ?? '').trim();
+    const given = String(rating ?? '').trim();
+    const writer = given ? readRating(given) : -1;
+    if (!text || (given && writer < 0)) {
+        return 'explicit';
+    }
+    // Every piece between commas, a sentence's too: the rating signs find their words anywhere in it
+    const pieces = splitTags(text);
+    const own = pieces.filter(tag => RATING_TAG.test(tag)).map(readRating);
+    const view = pieces.filter(tag => !RATING_TAG.test(tag));
+    // Men only by the count tags: a bare chest is no more than general, as in ratePicture
+    const counts = view.filter(tag => COUNT_TAG.test(tag)).join(' ');
+    const menOnly = /\d+\s*boys?\b/i.test(counts) && !/\d+\s*girls?\b/i.test(counts);
+    const rated = menOnly ? view.filter(tag => !/\b(?:topless|shirtless|nipples?|areolae?|bare chest|pectorals|no shirt)\b/i.test(tag)) : view;
+    const words = Math.max(0, ...SAFETY_WORDS.filter(([, sign]) => rated.some(piece => sign.test(piece))).map(([name]) => RATINGS.indexOf(name)));
+    const told = SEX_TOLD.test(view.join(', ')) ? 3 : 0;
+    return RATINGS[Math.max(writer, rateTags(rated.join(', ')), words, told, ...own)];
+}
+
 /**
  * Takes the "Rating: …" line out of the prompt writer's reply.
  * @param {string} reply
@@ -651,24 +743,74 @@ export function takePlaceLine(reply) {
 }
 
 /**
- * The place tags of the latest picture at or before a message, as saved with it, so the next picture there
- * starts from the same place.
- * @param {{ extra?: any }[]} chat
- * @param {number} messageId
- * @param {{ excludeKey?: string }} [options] excludeKey: the picture being made again, in messageId
- * @returns {string} '' when no picture before has one
+ * A message's pictures of the swipe it shows: a new swipe keeps the message's extra, the swiped-away swipe's
+ * pictures with it (as getPhotos in index.js reads them). One saved before pictures carried their swipe, the user's
+ * view on a swiped message, is the swipe's when made after it began.
+ * @param {any} message
+ * @returns {[string, any][]}
  */
-export function findLatestPlace(chat, messageId, { excludeKey = '' } = {}) {
+function shownPictures(message) {
+    const photos = message?.extra?.phone_photos;
+    if (!photos || typeof photos !== 'object') {
+        return [];
+    }
+    const swipe = Number(message.swipe_id) || 0;
+    const started = Date.parse(String(message.gen_started ?? '')) || 0;
+    return Object.entries(photos).filter(([key, entry]) => entry && typeof entry === 'object' && ('swipe' in entry
+        ? (Number(entry.swipe) || 0) === swipe
+        : !(key === POV_KEY && (message.swipes?.length ?? 0) > 1 && started > 0 && Number(entry.created) < started)));
+}
+
+/**
+ * The pictures before one, latest first, as the story has them: only the swipe each message shows, and within a
+ * message in the order of their markers in its text (the user's own view, 👁, last, since it sees the whole message),
+ * not by when each was made: marker 1 drawn again after marker 2 took marker 2's facial, bedroom and nude outfit, and
+ * a picture drawn again became the latest for every message after it (2026-12-17 review). In the picture's own
+ * message only those before it count.
+ * @param {any[]} chat
+ * @param {number} messageId The picture's message
+ * @param {string} [key] The picture's key; '' stands at the end of its message
+ * @returns {Generator<{ index: number, key: string, photo: any, message: any }>}
+ */
+function* picturesBefore(chat, messageId, key = '') {
     for (let i = Math.min(Number(messageId), chat.length - 1); i >= 0; i--) {
-        const photos = chat[i]?.extra?.phone_photos;
-        if (!photos || typeof photos !== 'object') {
+        const message = chat[i];
+        const shown = shownPictures(message);
+        if (!shown.length) {
             continue;
         }
-        const latest = Object.entries(photos)
-            .filter(([key, photo]) => !(i === messageId && key === excludeKey) && typeof photo?.place === 'string' && photo.place.trim())
-            .sort(([, a], [, b]) => (b.created ?? 0) - (a.created ?? 0))[0];
-        if (latest) {
-            return latest[1].place.trim();
+        const markers = parseMarkers(String(message?.mes ?? '')).map(marker => marker.key);
+        // (one whose marker is no longer in the text goes first, by when it was made)
+        const order = (/** @type {string} */ own) => (own === POV_KEY ? Infinity : markers.indexOf(own));
+        const at = key === '' || i !== Number(messageId) ? Infinity : order(key);
+        const before = shown
+            .filter(([own]) => i !== Number(messageId) || (own !== key && (key === '' || at < 0 || order(own) < at)))
+            .sort(([a, one], [b, two]) => (order(a) - order(b)) || ((one.created ?? 0) - (two.created ?? 0)));
+        for (const [own, photo] of before.reverse()) {
+            yield { index: i, key: own, photo, message };
+        }
+    }
+}
+
+/**
+ * The place tags of the latest picture before this one, as saved with it, so the next picture there starts from the
+ * same place: only from the same sender's pictures (or the user's own view), as another character in a group chat is
+ * somewhere else (Mina's kitchen reached Yui's office), and never a screenshot's. Clothes in it go (see
+ * withoutLooseClothes): a place saved before kept "red thong on rug", drawn worn.
+ * @param {any[]} chat
+ * @param {number} messageId
+ * @param {{ excludeKey?: string, sender?: string }} [options] excludeKey: the picture being made (again), in messageId;
+ *   sender: the name of the one who sends it, '' for the user's own message
+ * @returns {string} '' when no picture before has one
+ */
+export function findLatestPlace(chat, messageId, { excludeKey = '', sender = '' } = {}) {
+    for (const { photo, message } of picturesBefore(chat, messageId, excludeKey)) {
+        if (photo.kind === 'screenshot' || typeof photo.place !== 'string' || (sender && !message?.is_user && message?.name && message.name !== sender)) {
+            continue;
+        }
+        const place = withoutLooseClothes(photo.place.trim());
+        if (place) {
+            return place;
         }
     }
     return '';
@@ -678,25 +820,23 @@ export function findLatestPlace(chat, messageId, { excludeKey = '' } = {}) {
 const SHOT_TAG = /^(?:from (?:above|below|side|behind|the side|outside)|straight-on|three-quarter view|high angle|low angle|dutch angle|dynamic angle|close-up|portrait|upper body|cowboy shot|full body|wide shot|lower body|selfie|mirror selfie|pov|female pov)$/i;
 
 /**
- * How the latest picture at or before a message was framed, from its prompt, so the next one can be framed
- * another way: photos in a row came out alike.
- * @param {{ extra?: any }[]} chat
+ * How the latest picture before this one was framed, from its prompt, so the next one can be framed another way:
+ * photos in a row came out alike. The same sender's photos, or for the user's own view (👁) the views before it; never
+ * a screenshot.
+ * @param {any[]} chat
  * @param {number} messageId
- * @param {{ excludeKey?: string }} [options] excludeKey: the picture being made again, in messageId
+ * @param {{ excludeKey?: string, sender?: string }} [options] excludeKey: the picture being made (again), in messageId;
+ *   sender: the name of the one who sends it, '' for the user's own message
  * @returns {string} '' when no picture before has a prompt
  */
-export function findLatestShot(chat, messageId, { excludeKey = '' } = {}) {
-    for (let i = Math.min(Number(messageId), chat.length - 1); i >= 0; i--) {
-        const photos = chat[i]?.extra?.phone_photos;
-        if (!photos || typeof photos !== 'object') {
+export function findLatestShot(chat, messageId, { excludeKey = '', sender = '' } = {}) {
+    const view = excludeKey === POV_KEY;
+    for (const { key, photo, message } of picturesBefore(chat, messageId, excludeKey)) {
+        if (typeof photo.prompt !== 'string' || !photo.prompt.trim() || photo.kind === 'screenshot' || (key === POV_KEY) !== view
+            || (!view && sender && message?.name && message.name !== sender)) {
             continue;
         }
-        const latest = Object.entries(photos)
-            .filter(([key, photo]) => !(i === messageId && key === excludeKey) && typeof photo?.prompt === 'string' && photo.prompt.trim())
-            .sort(([, a], [, b]) => (b.created ?? 0) - (a.created ?? 0))[0];
-        if (latest) {
-            return [...new Set(splitTags(latest[1].prompt).filter(tag => SHOT_TAG.test(tag)).map(tag => tag.toLowerCase()))].join(', ');
-        }
+        return [...new Set(splitTags(photo.prompt).filter(tag => SHOT_TAG.test(tag)).map(tag => tag.toLowerCase()))].join(', ');
     }
     return '';
 }
@@ -705,6 +845,9 @@ export function findLatestShot(chat, messageId, { excludeKey = '' } = {}) {
 const NOT_NIGHT = /^(?:(?:late |early )?(?:evening|afternoon|morning|dusk|dawn|sunset|sunrise|twilight)(?: light| sky| sun)?|golden hour|day|daytime|daylight|sunlight|sunbeam|sunny|blue sky|noon)$/i;
 /** A description that says when it is: it wins over the clock */
 const SAYS_WHEN = /\b(?:sun(?:light|lit|rise|set|ny|beam)?|golden hour|daylight|dawn|dusk|twilight|morning|noon|afternoon|daytime|this evening|earlier today)\b/i;
+/** A time of day in a picture's tags that is evening or night, and a description that says it is */
+const NOT_DAY = /^(?:(?:late )?night(?: sky|time)?|midnight|(?:late )?evening(?: light| sky| sun)?|dusk|twilight|sunset(?: light| sky)?|starry sky|night city|city lights|moonlight|moonlit)$/i;
+const SAYS_LATE = /\b(?:night|tonight|midnight|evening|dusk|twilight|sunset|moon\w*|city lights|stars|street ?lights?|street ?lamps?|neon|glitter\w*)\b/i;
 
 /**
  * The hour a photo is sent: the last time the message gives before it ("**[Ayla 21:34]**"), else the scene notes'.
@@ -736,14 +879,19 @@ export function getPhotoHour(before, values = []) {
 }
 
 /**
- * A picture made late at night is night: the writer's evening, at 21:34, put the sun in the window. What the
- * description says about the light wins.
+ * A picture made late at night is night: the writer's evening, at 21:34, put the sun in the window. By day it's
+ * the other way round: a place carried over from last night kept "night, city lights" at 09:00. What the description
+ * says about the light wins.
  * @param {string} tags The prompt or the place tags
  * @param {number} hour From getPhotoHour
  * @param {string} [description]
  * @returns {string}
  */
 export function fixTimeOfDay(tags, hour, description = '') {
+    if (hour >= 8 && hour < 17 && !SAYS_LATE.test(description)) {
+        const all = splitTags(tags);
+        return all.some(tag => NOT_DAY.test(tag)) ? all.filter(tag => !NOT_DAY.test(tag)).join(', ') : String(tags ?? '');
+    }
     if (hour < 0 || (hour >= 5 && hour < 21) || SAYS_WHEN.test(description)) {
         return String(tags ?? '');
     }
@@ -782,7 +930,8 @@ export function addPlace(prompt, place) {
 const CAMERA_HOW = [
     ['mirror', /\bmirror\b/i],
     ['propped', /\b(?:propped|prop(?:s|ping)?|(?:self-)?timer|tripod|set (?:up|down)|(?:on a|phone) stand)\b/i],
-    ['pov', /\b(?:pov|point of view|first[- ]person|own (?:view|eyes|perspective)|(?:his|her|their) (?:view|eyes|perspective)|through (?:his|her|their|my) (?:own )?eyes|looking down at (?:her|him|them)sel(?:f|ves))\b/i],
+    // (their eyes only through them: "her eyes on the lens" is where she looks, and an arm's-length selfie turned her own view)
+    ['pov', /\b(?:pov|point of view|first[- ]person|own (?:view|eyes|perspective)|(?:his|her|their) (?:view|perspective)|through (?:his|her|their|my) (?:own )?eyes|looking down at (?:her|him|them)sel(?:f|ves))\b/i],
     ['selfie', /\b(?:arm'?s'? length|selfie|one[- ]handed|outstretched|held out|holds? (?:it|the phone) out|front camera|own hand)\b/i],
 ];
 
@@ -832,9 +981,12 @@ export function readCamera(camera, { kind, description = '', prompt = '', photog
     const sender = () => people.find(item => getNameVariants(item.name).some(variant => getNameVariants(photographer).includes(variant)));
     const person = people.find(item => named(item.name)) ?? (self ? sender() : null);
     const holder = person?.name ?? '';
-    const said = CAMERA_HOW.find(([, words]) => words.test(how) || (!how && words.test(who.replace(/^\S+\s*/, ''))));
+    // (a line that starts with how and names no one, "propped up (phone lying flat on the floor)", is how it's held:
+    // read as a name, 12 of the replayed set-down phones became someone else's photo)
+    const howFirst = !person && !self ? CAMERA_HOW.find(([, words]) => words.test(who)) : undefined;
+    const said = CAMERA_HOW.find(([, words]) => words.test(how) || (!how && words.test(who.replace(/^\S+\s*/, '')))) ?? howFirst;
     if (said?.[0] === 'mirror' || said?.[0] === 'propped') {
-        return { mode: /** @type {CameraMode} */ (said[0]), holder, self: self || !who };
+        return { mode: /** @type {CameraMode} */ (said[0]), holder, self: self || !who || !!howFirst };
     }
     // Someone's own view, by the description: theirs, whatever the line says
     const povName = String(description).match(NAMED_POV)?.[1] ?? '';
@@ -846,7 +998,7 @@ export function readCamera(camera, { kind, description = '', prompt = '', photog
         return { mode: 'pov', holder: own?.name ?? (holder || (!who && !povName ? sender()?.name ?? '' : '')), self: senderPov };
     }
     if (said) {
-        return { mode: /** @type {CameraMode} */ (said[0]), holder, self: self || !who };
+        return { mode: /** @type {CameraMode} */ (said[0]), holder, self: self || !who || !!howFirst };
     }
     const looksLike = /\bmirror\b/i.test(`${description} ${prompt}`) ? 'mirror' : 'selfie';
     if (!who) {
@@ -923,7 +1075,9 @@ export function herViewOfHim(prompt) {
             [top[1], top[2]].filter(word => word && SLEEVE_COLOR.test(word)).forEach(word => colors.add(word.toLowerCase()));
             return false;
         }
-        return true;
+        // ...nor his face, whose head is above the frame: his smirk and eyes on the viewer drew it back in
+        // (looking up is her camera's, up at him)
+        return !(FACE_SHOWN.test(tag) && !/^looking up$/i.test(tag));
     });
     const wanted = [
         ...[...colors].map(color => `${color} sleeves`),
@@ -1011,7 +1165,8 @@ const PHONE_ARM_TAG = /^(?:one )?(?:arm (?:up|raised|extended|stretched(?: up| o
 /** A selfie's sentence that says where the arm with the phone is, or that both hands are busy */
 const FREE_ARM = /\barm['’]?s[- ]length\b|\barm\b[^,.]*\b(?:out of (?:the )?frame|outstretched|stretched|extended|reach\w*)|\boutstretched arm\b|\bboth (?:her |his )?(?:hands|arms)\b/i;
 /** "looking up at her phone" in a sentence */
-const EYES_ON_PHONE = /\b((?:look|smil|grin|smirk|gaz|star|glanc|pout|wink)\w*(?:\s+(?:up|down|back|straight|over|right|directly))?)\s+(?:in)?(?:to|at|toward|towards)\s+(?:(?:the|her|his|their|a)\s+)?(?:held\s+)?(?:cell\s?|smart)?phone(?:'s)?(?:\s+(?:screen|camera|lens))?\b/gi;
+// (with where the phone is: "the viewer in his hand" or "the viewer he holds over her" drew the phone's hand and holder)
+const EYES_ON_PHONE = /\b((?:look|smil|grin|smirk|gaz|star|glanc|pout|wink)\w*(?:\s+(?:up|down|back|straight|over|right|directly))?)\s+(?:in)?(?:to|at|toward|towards)\s+(?:(?:the|her|his|their|a)\s+)?(?:held\s+)?(?:cell\s?|smart)?phone(?:'s)?(?:\s+(?:screen|camera|lens))?\b(?:\s+(?:(?:held|raised|lifted|pointed|aimed|propped)\b[^,.;]*|(?:in|on)\s+(?:his|her|their|my|one)\s+(?:[\w-]+\s+)?hands?\b|(?:that\s+)?(?:he|she|they)\s+(?:holds?|raises?|points?|aims?|lifts?)\b[^,.;]*))?/gi;
 /** ...and "looking up into it", once the phone is gone */
 const EYES_ON_IT = /\b((?:look|smil|grin|smirk|gaz|star|glanc|pout|wink)\w*(?:\s+(?:up|down|back|straight|over|right|directly))?)\s+(?:in)?(?:to|at|toward|towards)\s+it\b/gi;
 /** Whoever holds the phone, up to the end of that part of the sentence or its "and" */
@@ -1042,10 +1197,15 @@ function withoutPhoneInSentence(tags, selfie) {
         if (PHONE_WORD.test(text)) {
             const arm = PHONE_ARM.test(text);
             const [held] = text.match(HOLDS_PHONE) ?? [''];
-            const rest = (arm ? text.slice(text.indexOf(held) + held.length) : text.replace(held, ' '))
-                .replace(/\s+/g, ' ').replace(/^\s*(?:and|while)\s+/i, '').replace(/\s+(?:and|while|with)\s*$/i, '')
-                .replace(/^(?:the|her|his|their) other(?: (?:hand|arm))?\b/i, 'one hand').trim();
-            text = [arm && selfie ? 'one arm out of frame at arm\'s length' : '', rest].filter(Boolean).join(' and ');
+            const at = text.indexOf(held);
+            // (the "and" that joined the holding to what she does goes with it: "She holds the phone up and smiles
+            // into it" was "She and smiles into it"; and "into it" is the viewer now, in this same piece)
+            const after = text.slice(at + held.length).replace(/^\s*(?:and|while)\s+/i, ' ');
+            const rest = (arm ? after : `${text.slice(0, at)} ${after}`)
+                .replace(/\s+/g, ' ').trim().replace(/^\s*(?:and|while)\s+/i, '').replace(/\s+(?:and|while|with)\s*$/i, '')
+                .replace(/^(?:the|her|his|their) other(?: (?:hand|arm))?\b/i, 'one hand').replace(EYES_ON_IT, '$1 at the viewer').trim();
+            // (the arm reaches to the viewer: "out of frame" names it gone, and what's named gets drawn)
+            text = [arm && selfie ? 'one arm stretched out toward the viewer' : '', rest].filter(Boolean).join(' and ');
             gone = true;
         }
         if (text) {
@@ -1067,6 +1227,8 @@ const THIGHS_SAID = /\b(?:thighs?(?![- ]?highs?\b)|laps?|knees?|legs?)\b/gi;
 const THEN_OUT = /^[^.;!?]{0,40}?\b(?:out of (?:the )?(?:frame|shot|view|picture|photo)|outside (?:of )?the frame|below the (?:frame|shot|edge)|off[- ](?:frame|camera|screen)|cropped (?:out|off|away)|hidden|unseen)\b/i;
 /** ...or before ("no legs", "without her knees") */
 const BEFORE_NO = /\b(?:no|not|without|never)\s+(?:[\w'’-]+\s+){0,2}$/i;
+/** ...or a man's ("between his legs", "the man's thighs") */
+const HIS_BEFORE = /\b(?:his|him|man['’]s|guy['’]s)\s+(?:(?!her\b)[\w'’-]+\s+){0,2}$/i;
 /** The description asks for the tight framing itself */
 const TIGHT_SAID = /\b(?:close-?ups?|upper body|portrait|(?:from|at) the (?:chest|waist|shoulders|neck) up|cropped (?:at|above) the (?:waist|chest|hips?|shoulders|neck)|head and shoulders|(?:just|only) (?:her|his|their) face)\b/i;
 /** A touch or a hem at her thighs, in the tags */
@@ -1081,7 +1243,9 @@ function thighsInText(text) {
     const said = String(text ?? '');
     return [...said.matchAll(THIGHS_SAID)].some((match) => {
         const at = match.index ?? 0;
-        return !THEN_OUT.test(said.slice(at + match[0].length)) && !BEFORE_NO.test(said.slice(Math.max(0, at - 30), at));
+        const before = said.slice(Math.max(0, at - 30), at);
+        // (hers, her own or no one's: "she kneels between his legs" is his, and her close shot stays one)
+        return !THEN_OUT.test(said.slice(at + match[0].length)) && !BEFORE_NO.test(before) && !HIS_BEFORE.test(before);
     });
 }
 
@@ -1127,7 +1291,9 @@ const EYES_ELSEWHERE = /^(?:closed eyes|eyes closed|sleeping|asleep|(?:french |d
 /** A kiss on his cheek, neck or jaw (not on his cock, which she can look up from): hers only when the description says so */
 const PART_KISS = /^(?:kissing (?!(?:another's |his )?(?:penis|testicles|balls|cock)\b)[\w'’ -]+|(?:neck|cheek|forehead|jaw|chin|hand|shoulder) kiss)$/i;
 /** ...her mouth on him ("mouth on the jaw of a man", "she kisses his neck"); his on her neck leaves her eyes free */
-const HER_KISS_SAID = /\b\w+\s+(?:kiss(?:es|ing)|presses her (?:mouth|lips))\s+(?:on\s+|to\s+)?(?:his|him|the man|a man)\b|(?<!\b(?:his|man['’]s|guy['’]s)\s+)\b(?:mouth|lips)\s+(?:on|against|pressed (?:to|against)|to)\s+(?:his|him|the|a)\b/i;
+// (the one kissing is she or a name, not any word: "he kisses his way down her neck" is his kiss; case by hand, as a
+// name is capitalised)
+const HER_KISS_SAID = /(?:\b[Ss]he|(?<!\p{L})(?!(?:He|His|Him|The|A|An|And|Then|While|As|When)\b)\p{Lu}\p{Ll}+)\s+(?:kiss(?:es|ing)|presses her (?:mouth|lips))\s+(?:on\s+|to\s+)?(?:his|him|the man|a man)\b|(?<!\b(?:[Hh]e|[Hh]e's|[Hh]e is|man|guy)\s+)\bkissing\s+(?:on\s+|to\s+)?(?:his|him|the man|a man)\b|(?<!\b(?:[Hh]is|man['’]s|guy['’]s)\s+)\b(?:[Mm]outh|[Ll]ips)\s+(?:on|against|pressed (?:to|against)|to)\s+(?:his|him|the|a)\b/u;
 /** ...or on the camera after all: the writer's own, or a wink at it */
 const EYES_ON_CAMERA = /^(?:looking at viewer|looking (?:up|back|down) at viewer|eye contact|looking at (?:the )?camera|looking into (?:the )?camera|wink|one eye closed)$/i;
 
@@ -1158,12 +1324,14 @@ export function kindTagsFor(prompt, kindTags, description = '') {
  * no selfie.
  * @param {string} prompt
  * @param {CameraMode} mode
- * @param {{ female?: boolean, hands?: boolean, own?: boolean, alone?: boolean }} [holder] For a pov: whether whoever holds it is a
- *   woman, whether only their hands show, and whether it's the sender's view of themself; alone: only one person is
- *   in a picture no one holds the camera for, so it can be as close as the writer has it
+ * @param {{ female?: boolean, hands?: boolean, own?: boolean, self?: boolean, alone?: boolean }} [holder] For a pov: whether
+ *   whoever holds it is a woman, whether only their hands show, whether it's the sender's view of themself with no one
+ *   else in it (no one to look at the viewer), and self: whether it's the sender's own view at all (someone else in it
+ *   too), which looking down is at herself; alone: only one person is in a picture no one holds the camera for, so it
+ *   can be as close as the writer has it
  * @returns {{ prompt: string, negative: string[] }}
  */
-export function fixCamera(prompt, mode, { female = false, hands = false, own = false, alone = false } = {}) {
+export function fixCamera(prompt, mode, { female = false, hands = false, own = false, self = own, alone = false } = {}) {
     // Held by someone, eye contact is with them; propped up, it's between the two in it
     const tags = mode && mode !== 'propped' && !own ? eyesOnCamera(splitTags(prompt)) : splitTags(prompt);
     const shortPhone = tag => PHONE_WORD.test(tag) && tag.split(/\s+/).length <= 7;
@@ -1176,7 +1344,8 @@ export function fixCamera(prompt, mode, { female = false, hands = false, own = f
     };
     if (mode === 'selfie') {
         // An arm doesn't reach far enough to take all of them: thighs up at most
-        const kept = [...new Set(dropTags(withoutPhoneInSentence(tags, true), tag => shortPhone(tag) || POV_TAG.test(tag) || PHONE_ARM_TAG.test(tag)).map(tag => (/^(?:full body|wide shot|very wide shot)$/i.test(tag) ? 'cowboy shot' : tag)))];
+        // (and the writer's arm out of frame, which names the arm: no tag the model knows, and it drew one)
+        const kept = [...new Set(dropTags(withoutPhoneInSentence(tags, true), tag => shortPhone(tag) || POV_TAG.test(tag) || PHONE_ARM_TAG.test(tag) || /^(?:one )?(?:arms?|hands?) out of frame$/i.test(tag)).map(tag => (/^(?:full body|wide shot|very wide shot)$/i.test(tag) ? 'cowboy shot' : tag)))];
         // Her legs from her looks pulled the camera back to all of her on a stool, both hands busy: no selfie
         // (one of six with "long legs", none of six without). Kept when it's framed to her thighs or her legs are what's shown.
         const legsShown = kept.some(tag => /^cowboy shot$/i.test(tag) || (isSentence(tag) && /\b(?:legs?|thighs?|knees?)\b/i.test(tag)));
@@ -1186,7 +1355,7 @@ export function fixCamera(prompt, mode, { female = false, hands = false, own = f
         // With a glass in one hand, no arm of hers was left for the phone: the sentence says where the other one is
         const start = sentenceStart(kept);
         if (alone && start >= 0 && kept.slice(0, start).some(tag => /^holding (?!phone\b)/i.test(tag)) && !FREE_ARM.test(kept.slice(start).join(', '))) {
-            kept.push(`${String(kept.pop()).replace(/[.!\s]+$/, '')}, the other arm out of frame at arm's length.`);
+            kept.push(`${String(kept.pop()).replace(/[.!\s]+$/, '')}, the other arm stretched out toward the viewer.`);
         }
         return { prompt: (kept.some(tag => /\bselfie\b/i.test(tag)) ? kept : ensure(kept, ['selfie'])).join(', '), negative: ['holding phone', 'cellphone', 'smartphone'] };
     }
@@ -1196,7 +1365,10 @@ export function fixCamera(prompt, mode, { female = false, hands = false, own = f
             || (own && /^(?:looking at viewer|eye contact|looking at camera)$/i.test(tag)));
         // ...and looking down at herself, her head is out of frame: without it the model drew a face, with no hair
         // tags to go by (a black-haired stranger)
-        const atHerself = own && female && kept.some(tag => /^(?:looking down|from above)$/i.test(tag));
+        // (not with a man in her view: there the tag turned it into a view of her from the front, her head cropped, two
+        // of two, where without it it stayed her own view down her body, her hair at its edges; Ayla's hallway, 2026-12-17)
+        // (not riding him: her view of that is what she sees of him, fixHerRide's, and it took this out again)
+        const atHerself = self && female && !kept.some(tag => /^(?:\d+boys?|faceless male)$/i.test(tag)) && kept.some(tag => /^(?:looking down|from above)$/i.test(tag)) && !(kept.some(tag => RIDES_HIM.test(tag)) && kept.some(tag => /^1boy$/i.test(tag)));
         // A man's pov of someone else: his face isn't in it
         const hisEyes = !female && !own && kept.some(tag => /^(?:1girl|\d+girls)\b/i.test(tag));
         return {
@@ -1221,9 +1393,12 @@ export function fixCamera(prompt, mode, { female = false, hands = false, own = f
         // stands, no one's eyes and no one holding it
         // (one person alone can be framed closer: "torso only" stays that)
         const close = alone && tags.some(tag => /^(?:close-up|portrait|upper body|torso|head out of frame|lower body)$/i.test(tag));
+        // (a man who is only a silhouette keeps his face out: noShadowMan put faceless male back after this took it out)
+        const shadowMan = tags.some(tag => /\bsilhouett/i.test(tag));
         const kept = dropTags(tags, tag => shortPhone(tag) || POV_TAG.test(tag) || SELFIE_TAG.test(tag) || /^mirror selfie$/i.test(tag)
-            || (close ? /^(?:landscape|landscape orientation)$/i : /^(?:close-up|portrait|faceless male|faceless female|head out of frame|landscape|landscape orientation)$/i).test(tag));
-        const framed = close || kept.some(tag => /^(?:wide shot|very wide shot|full body|cowboy shot)$/i.test(tag));
+            || (close ? /^(?:landscape|landscape orientation)$/i : /^(?:close-up|portrait|faceless male|faceless female|head out of frame|landscape|landscape orientation)$/i).test(tag) && !(shadowMan && /^faceless male$/i.test(tag)));
+        // (sex is framed closer by closerSex, which reads it unframed: a wide shot here was only taken out there)
+        const framed = close || kept.some(tag => /^(?:wide shot|very wide shot|full body|cowboy shot)$/i.test(tag)) || sceneFacts(kept.join(', ')).intercourse;
         return { prompt: (framed ? kept : ensure(kept, ['wide shot'])).join(', '), negative: ['holding phone', 'selfie', 'pov', 'pov hands', ...(close ? [] : ['close-up'])] };
     }
     if (mode === 'other') {
@@ -1510,8 +1685,11 @@ export function findTrackerOutfit(values, names) {
 const GARMENTS = [
     /\b(?:dress|gown|sundress|minidress)\b/i, /\b(?:bra|bralette)\b/i, /\b(?:panties|thong|knickers|underwear|g-string)\b/i, /\b(?:boxers?|boxer briefs|briefs|underpants)\b/i,
     /\b(?:jeans|trousers|pants|joggers|sweatpants)\b/i, /\bleggings\b/i, /\bshorts\b/i, /\bskirt\b/i, /\b(?:shirt|t-shirt|tee|blouse)\b/i, /\b(?:sweater|jumper|turtleneck|pullover)\b/i,
-    /\bhoodie\b/i, /\b(?:tank top|crop top|top|camisole)\b/i, /\b(?:jacket|blazer|coat)\b/i, /\bbodysuit\b/i, /\b(?:robe|bathrobe)\b/i, /\btowel\b/i, /\b(?:heels|pumps|stilettos)\b/i,
+    /\bhoodie\b/i, /\b(?:tank top|crop top|top|camisole)\b/i, /\b(?:jacket|blazer|coat)\b/i, /\bbodysuit\b/i, /\b(?:robe|bathrobe)\b/i, /\btowels?\b/i, /\b(?:heels|pumps|stilettos)\b/i,
     /\bboots\b/i, /\b(?:shoes|sneakers|trainers|sandals|clogs)\b/i, /\b(?:stockings|thighhighs|tights|pantyhose|fishnets)\b/i, /\b(?:socks|kneehighs)\b/i, /\bscrubs\b/i,
+    // (lingerie lying in a place was drawn worn: 2026-12-17)
+    /\b(?:lingerie|negligee|babydoll|chemise)\b/i, /\b(?:nightgown|nightie|nightdress|nightshirt)\b/i, /\b(?:bikini|swimsuit|swimwear)\b/i, /\bapron\b/i, /\b(?:kimono|yukata)\b/i,
+    /\b(?:pajamas|pyjamas)\b/i, /\b(?:cardigan|vest|waistcoat)\b/i, /\b(?:corset|bustier)\b/i, /\bleotard\b/i,
 ];
 /** How someone looks, which a silhouette doesn't show */
 const LOOKISH = /\b(?:hair|eyes|skin|freckles|breasts|nipples|areolae|lips|lipstick|makeup|blush|tattoos?|piercings?|beard|stubble|muscular|abs|pubic)\b/i;
@@ -1532,24 +1710,83 @@ function wearsWords(tags) {
     }).map(tag => (PLURAL_CLOTHES.test(tag) && !/\b(?:dress|sundress|minidress)$/i.test(tag) ? tag : `${/^[aeiou]/i.test(tag) ? 'an' : 'a'} ${tag}`));
     return pieces.length > 1 ? `${pieces.slice(0, -1).join(', ')} and ${pieces.at(-1)}` : pieces[0] ?? '';
 }
-/** GARMENTS on the upper body (the rest are below the waist): dress, bra, shirt, sweater, hoodie, top, jacket, bodysuit, robe, towel */
-const UPPER_PIECES = [0, 1, 8, 9, 10, 11, 12, 13, 14, 15];
+/**
+ * GARMENTS on the upper body (the rest are below the waist): dress, bra, shirt, sweater, hoodie, top, jacket, bodysuit,
+ * robe, towel, lingerie, nightgown, bikini, apron, kimono, pajamas, cardigan, corset, leotard
+ */
+const UPPER_PIECES = [0, 1, 8, 9, 10, 11, 12, 13, 14, 15, 22, 23, 24, 25, 26, 27, 28, 29, 30];
 /** A bare body, in view when someone looks down at themselves */
 const WORN_IN_VIEW = /^(?:(?:completely )?nude|naked|topless|bottomless)$/i;
 /** Clothes that lie somewhere ("green dress on floor") or that no one wears */
 const LAID_DOWN = /\b(?:on|over|under|in|beside|off|unworn|discarded|hanging|pile|heap|rack|hanger)\b/i;
 
+/** Clothes in general, as a place has them ("clothes on floor", "pile of laundry") */
+const CLOTHES_WORD = /^(?:clothes|clothing|garments?|laundry|outfits?)$/i;
+/** The word after a garment that says where it lies: "dress on floor", "blouse draped over chair", "jeans in a heap" */
+const LIES_AFTER = /^(?:on|over|under|in|inside|beside|by|across|at|near|onto|draped|hanging|hung|tossed|thrown|strewn|scattered|folded|piled|lying|left|slung|kicked|dropped|discarded|crumpled)$/i;
+/** ...and before it: "discarded heels", "a pile of clothes" */
+const LIES_BEFORE = /\b(?:discarded|scattered|strewn|crumpled|tossed|dropped|abandoned|folded|piles? of|heaps? of)\b/i;
+/** A garment's word that is part of something else: a table top, a bus top */
+const NOT_WORN_TOP = /^(?:table|counter|desk|work|bench|dresser|cabinet|roof|hill|mountain|bus|car|tree)$/i;
+
 /**
- * Place tags without clothes named on their own: "chair, clothes on chair, black slip dress" drew her still half in
- * the dress, as a tag for clothes is worn by whoever is in the picture. Those with where they lie stay.
+ * Whether a tag names clothes: what it is ("black slip dress") or where it lies ("red thong on rug", "clothes on
+ * floor"), not a thing named after clothes (towel rack, coat hook, clothes hanger).
+ * @param {string} tag
+ * @returns {boolean}
+ */
+function namesClothes(tag) {
+    const words = String(tag ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+    const clothes = (/** @type {string} */ word, /** @type {number} */ at) => CLOTHES_WORD.test(word)
+        || (GARMENTS.some(garment => garment.test(word)) && !(word === 'top' && at > 0 && NOT_WORN_TOP.test(words[at - 1])));
+    if (LIES_BEFORE.test(tag) && words.some(clothes)) {
+        return true;
+    }
+    return words.some((word, at) => clothes(word, at) && (at === words.length - 1 || LIES_AFTER.test(words[at + 1])));
+}
+
+/**
+ * Place tags without clothes: a tag for clothes is drawn worn by whoever is in the picture, wherever it says they lie.
+ * "chair, clothes on chair, black slip dress" drew her still half in the dress; "red thong on rug" put the thong on the
+ * man in a close-up and turned the rug red in a wide shot, and both were clean on two seeds of two without the tag
+ * (2026-12-17). The room tells of clothes on the floor in words (roomTellsStory), never in a tag.
  * @param {string} place
  * @returns {string}
  */
 export function withoutLooseClothes(place) {
-    return splitTags(place).filter((tag) => {
-        const last = tag.split(/\s+/).at(-1) ?? '';
-        return LAID_DOWN.test(tag) || !GARMENTS.some(garment => garment.test(last));
-    }).join(', ');
+    return splitTags(place).filter(tag => !namesClothes(tag)).join(', ');
+}
+
+/**
+ * Whether words say what someone wears, or that they wear nothing ("naked in bed", "in her red dress", "in the shower"):
+ * a description that does says it for a picture the writer didn't write, where the last outfit would go in otherwise.
+ * @param {string} text
+ * @returns {boolean}
+ */
+export function saysWhatsWorn(text) {
+    const words = String(text ?? '').toLowerCase().match(/[\w-]+/g) ?? [];
+    return words.some(word => CLOTHES_WORD.test(word) || GARMENTS.some(garment => garment.test(word)))
+        || /\b(?:naked|nude|topless|bottomless|undress\w*|nothing on|shower\w*|bath|bathtub|bathing|skinny[- ]dipping)\b/i.test(String(text ?? ''));
+}
+
+/** Where clothes lie, in a prompt's tags */
+const CLOTHES_SPOT = '(?:floor|floorboards|ground|rug|carpet|bed|sheets?|chair|armchair|stool|couch|sofa|nightstand|dresser|table|desk|counter|countertop|sink|bathtub|tiles|stairs|door|doorknob|hook|hanger|railing|bedpost|lamp|ottoman|bench|seat|hamper|backrest|armrest)';
+/** A tag for something lying somewhere, or thrown down: "black dress on floor", "discarded clothes", "blouse draped over chair" */
+const LYING_SOMEWHERE = new RegExp(`^(?:(?:[\\w-]+ )*(?:discarded|scattered|strewn|crumpled|tossed|abandoned)\\b.*|(?:piles?|heaps?) of .*|.*\\b(?:clothes|clothing|laundry) (?:piles?|heaps?)|.*\\b(?:on|over|under|beside|by|across|at|onto|near|in a (?:heap|pile)|draped (?:over|on|across)|hanging (?:on|from|over)|hung (?:on|over)|tossed (?:on|over|onto)|thrown (?:on|over)|left on|lying on|piled on|slung (?:over|on))(?: the| a| her| his)? (?:[\\w-]+ )?${CLOTHES_SPOT}s?(?: (?:around|at|by|beside|near|behind|next to|in front of) [\\w' -]+)?)$`, 'i');
+
+/**
+ * A prompt's tags without clothes that lie somewhere ("black dress on floor", "discarded clothes"): the writer's own
+ * prompt line has them too, and they are drawn worn as in a place (see withoutLooseClothes). Clothes she wears, in any
+ * state (panties around one leg, shirt in mouth, towel on head), stay.
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function withoutClothesLying(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const lying = (/** @type {string} */ tag) => LYING_SOMEWHERE.test(tag) && !/^(?:wearing|in|dressed)\b/i.test(tag) && namesClothes(tag);
+    return tags.some(lying) ? [...tags.filter(tag => !lying(tag)), ...(start < 0 ? [] : all.slice(start))].join(', ') : String(prompt ?? '');
 }
 
 /** The notes say a piece is off her: pulled off, dropped, on the floor */
@@ -1602,8 +1839,10 @@ export function dropTakenOff(outfit, clothing, said = '') {
     const clauses = text => String(text ?? '').split(/[;,.\n]|\s[—–-]\s|\bbut\b/).map(part => part.trim()).filter(Boolean);
     const isOff = clause => TAKEN_OFF.test(clause) && !STILL_WORN.test(clause);
     const notes = clauses(clothing);
-    const worn = [...notes, ...clauses(said)].filter(clause => !isOff(clause)).join('; ');
-    const off = notes.filter(isOff).join('; ');
+    // ("tossed on top of the dresser" is no top of hers)
+    const onTop = (/** @type {string} */ text) => text.replace(/\b(?:on|at|from|to|over) (?:the )?top\b(?: of)?/gi, ' ');
+    const worn = onTop([...notes, ...clauses(said)].filter(clause => !isOff(clause)).join('; '));
+    const off = onTop(notes.filter(isOff).join('; '));
     const gone = GARMENTS.filter(garment => garment.test(off) && !garment.test(worn));
     const bare = notes.length > 0 && WEARS_NOTHING.test(notes[0]) && !GARMENTS.some(garment => garment.test(worn));
     const tags = splitTags(outfit);
@@ -1834,13 +2073,35 @@ export function fillFromLooks(base, undressed, looks, style) {
     const shape = ownChest || tags.some(tag => BREAST_SHAPE.test(tag)) ? '' : splitTags(looks.base).find(tag => BREAST_SHAPE.test(tag)) ?? '';
     // Undressed looks it may add: those on a part of the body, not marks the card doesn't give (moles, scars)
     const bare = splitTags(undressed).length ? undressed : splitTags(looks.undressed).filter(tag => undressedPart(tag)).join(', ');
-    const added = [chest, shape].filter(Boolean);
+    // Her fringe too, when the base prompt gives none: without a tag for it the model chose new bangs every picture
+    const fringe = tags.some(tag => FRINGE.test(tag) || /\bbangs\b/i.test(tag)) ? [] : splitTags(looks.base).filter(tag => FRINGE.test(tag));
+    const added = [chest, shape, ...fringe].filter(Boolean);
     if (added.length) {
         // Before a closing sentence, if the base prompt has one
         const sentence = sentenceStart(tags);
         tags.splice(sentence < 0 ? tags.length : sentence, 0, ...added);
     }
     return { base: added.length ? tags.join(', ') : base, undressed: bare };
+}
+
+/**
+ * A base prompt written on its own (not typed by the user) before the card carried looks with a fringe: the card's fringe
+ * tags go with it, after its hair, so the fringe the card now gives reaches a base prompt saved before it did. One
+ * with a fringe of its own, or a card without one, stays as it is.
+ * @param {string} base The saved base prompt
+ * @param {{ base: string } | null} carried What the card carries for them (see readCarriedLooks)
+ * @returns {string}
+ */
+export function withCarriedFringe(base, carried) {
+    const tags = splitTags(base);
+    const fringe = splitTags(carried?.base ?? '').filter(tag => FRINGE.test(tag));
+    if (!fringe.length || tags.some(tag => FRINGE.test(tag) || /\bbangs\b/i.test(tag))) {
+        return String(base ?? '');
+    }
+    const sentence = sentenceStart(tags);
+    const lastHair = tags.findLastIndex((tag, i) => (sentence < 0 || i < sentence) && /\bhair\b/i.test(tag) && !/\bpubic\b/i.test(tag));
+    tags.splice(lastHair >= 0 ? lastHair + 1 : sentence < 0 ? tags.length : sentence, 0, ...fringe);
+    return tags.join(', ');
 }
 
 /**
@@ -1876,9 +2137,12 @@ const HAIR_WORDS = {
     'black hair': ['raven', 'raven black', 'jet black', 'ebony'],
     'orange hair': ['ginger', 'copper'],
 };
+/** What follows hair when it's a thing worn in it, not the hair */
+const HAIR_THING = '(?:(?:ornament|clip|pin|band|tie|bow|flower|ribbon|stick|comb|scrunchie|bobble|bead|ring|bell|tube|net|slide|jewel)s?|accessor(?:y|ies))\\b';
 const HAIR_FIXES = Object.entries(HAIR_WORDS).map(([tag, words]) => {
     const alternatives = [...words].sort((a, b) => b.length - a.length).map(word => word.replace(/ /g, '[ -]')).join('|');
-    return /** @type {[RegExp, string]} */ ([new RegExp(`\\b(?:${alternatives})\\s+hair\\b`, 'gi'), tag]);
+    // (not a hair accessory's colour: golden hair ornament, copper hair clip)
+    return /** @type {[RegExp, string]} */ ([new RegExp(`\\b(?:${alternatives})\\s+hair\\b(?![ -]?${HAIR_THING})`, 'gi'), tag]);
 });
 const SHOULDER_LENGTH = /\bshoulder[ -]length\s+(?:([a-z]+)\s+)?hair\b/gi;
 /** Sex words that aren't Danbooru tags, by the tag they mean: a tag model draws nothing for a word it doesn't know (a "cumshot" with no cum) */
@@ -1903,11 +2167,11 @@ const ACT_WORDS = {
     'kissing forehead': ['forehead kiss'],
 };
 const ACT_FIXES = new Map(Object.entries(ACT_WORDS).flatMap(([tag, words]) => words.map(word => [word, tag])));
-/** A look someone doesn't have: tag models read "no piercings" as piercings, so such tags are dropped */
 /** A field the writer left empty in its own words (a base prompt's "NONE"): no tag at all */
 const PLACEHOLDER_TAG = /^(?:none|n\/a|na|null|undefined|unknown|nothing|empty|-+)$/i;
 /** Who is on top, with no one named: next to missionary, "on top" put her on him (one picture of three; without it none) */
 const ON_TOP_ALONE = /^(?:on top|(?:boy|man|guy|male) on top|on top of her|lying on top)$/i;
+/** A look someone doesn't have: tag models read "no piercings" as piercings, so such tags are dropped */
 const ABSENT_LOOK = /^(?:no|without)\s+(?:visible\s+)?(?:piercings?|tattoos?|scars?|make-?up|freckles|moles?|glasses|eyewear|jewel(?:le)?ry|earrings?|marks?|blemishes|birthmarks?|beard|facial hair|body hair|accessories)$/i;
 /** Something the writer says isn't shown ("no explicit nudity visible", "nothing explicit"), which the model draws anyway */
 const ABSENT_SHOWING = /^(?:no|not|nothing|without|zero|non)\b.*\b(?:nud(?:e|ity)|naked|explicit|nsfw|nipples?|genitals?|pussy|penis|private parts)\b|\bnothing explicit\b|\b(?:not|never) (?:shown|visible)\b/i;
@@ -1960,8 +2224,10 @@ export function fixLookTags(prompt) {
     if (/\b(?:[2-9]|\d\d)\+?girls\b/i.test(counts) && !/boy/i.test(counts)) {
         text = text.split(',').map(part => (/^(?:on top|on top of her|lying on top)$/i.test(part.trim()) ? ' girl on top, lying on person' : part)).join(',');
     }
-    const parts = dropTags(text.split(',').map(part => part.trim()), part => ABSENT_LOOK.test(part) || ABSENT_SHOWING.test(part) || PLACEHOLDER_TAG.test(part) || ON_TOP_ALONE.test(part))
-        .map(part => ACT_FIXES.get(part.toLowerCase()) ?? part);
+    const kept = dropTags(text.split(',').map(part => part.trim()), part => ABSENT_LOOK.test(part) || ABSENT_SHOWING.test(part) || PLACEHOLDER_TAG.test(part) || ON_TOP_ALONE.test(part));
+    // (cumming is hers beside her orgasm, or with no man in it: ejaculation drew him coming)
+    const hers = kept.some(part => /^(?:orgasm|female orgasm|squirting|female ejaculation)$/i.test(part)) || !kept.some(part => /^(?:\d\+?boys?|multiple boys|penis|erection|male focus|hetero)$/i.test(part));
+    const parts = kept.map(part => (/^cumming$/i.test(part) && hers ? 'orgasm' : ACT_FIXES.get(part.toLowerCase()) ?? part));
     return parts.filter((part) => {
         const key = part.toLowerCase();
         if (!part || seen.has(key)) {
@@ -2024,8 +2290,10 @@ export function getViewerGuards(viewer, others) {
 /** A mark on someone's skin, by the words that tell of it in the story */
 const MARK_WORDS = [
     [/^(?:red )?hand ?prints?(?: on \w+)?$/i, /\bhand ?prints?\b|\b(?:spank|slap|smack)\w*/i],
-    [/^(?:hickeys?|love bites?|kiss marks?|neck marks?)$/i, /\bhickeys?\b|\blove bites?\b|\bmarks?\b|\bkiss(?:ed)? mark|\bsuck\w* (?:on |at )?(?:her|his|my|your) neck/i],
-    [/^(?:bite ?marks?|teeth marks?)$/i, /\bbit\w*|\bteeth\b/i],
+    // (marks of love, a kiss or a bite: "question marks" are none)
+    [/^(?:hickeys?|love bites?|kiss marks?|neck marks?)$/i, /\bhickeys?\b|\blove bites?\b|\b(?:love|kiss(?:ed)?|bite|teeth|neck) marks?\b|\bmarks? (?:of|from) (?:his|her|my|your|their) (?:mouth|lips|teeth)\b|\bmarks?\b[^.,;]{0,25}?\b(?:on|at|along|down|across) (?:her|his|my|your|their) (?:neck|throat|collarbone|jaw\w*)\b|\bsuck\w* (?:on |at )?(?:her|his|my|your) neck/i],
+    // (a bite on someone: "a bit shy" is none)
+    [/^(?:bite ?marks?|teeth marks?)$/i, /\bbite ?marks?\b|\bteeth\b|(?<!\b(?:a|little|quite)\s)\bbit(?:e|es|ten|ing)?\b(?:\s+[\w'’]+){0,3}?\s+(?:neck|throat|shoulders?|lips?|breasts?|nipples?|thighs?|skin|collarbone|ass|earlobe|ear|wrist|hip)\b/i],
     [/^(?:bruis\w*|scratch(?:es)?|scratch marks?|nail marks?|red marks?|marks on skin)$/i, /\bbruis\w*|\bscratch\w*|\bnails?\b|\bmarks?\b|\bspank\w*|\bslap\w*/i],
 ];
 
@@ -2066,16 +2334,23 @@ export function marksOutOfView(prompt, description = '') {
 
 /**
  * Shoes in a picture that doesn't reach her feet: "silver high heels" in an upper-body shot from above drew two heels
- * floating either side of her (Tash, 2026-12-17). What isn't seen isn't there; a picture of her feet or legs keeps them.
+ * floating either side of her (Tash, 2026-12-17). What isn't seen isn't there; a picture of her feet keeps them. A
+ * cowboy shot ends at her thighs, so shoes the description doesn't name go there too (they floated, or pulled the
+ * framing wider), unless her feet are tucked up into it (kneeling, sitting, legs up); her legs or thighs in it don't
+ * bring her feet in.
  * @param {string} prompt
+ * @param {string} [description]
  * @returns {string}
  */
-export function shoesOutOfView(prompt) {
+export function shoesOutOfView(prompt, description = '') {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
-    const close = tags.some(tag => /^(?:upper body|portrait|close-up|face focus)$/i.test(tag));
-    const feet = tags.some(tag => /^(?:full body|feet|foot focus|soles|legs|thighs|cowboy shot|wide shot|shoe soles|feet up|toes|from below|kneeling on floor)$/i.test(tag));
+    const cowboy = tags.some(tag => /^cowboy shot$/i.test(tag)) && !tags.some(tag => /^(?:upper body|portrait|close-up|face focus)$/i.test(tag));
+    const tucked = tags.some(tag => /^(?:kneeling|sitting|squatting|seiza|wariza|indian style|legs up|crossed legs|on lap|sitting on lap|straddling)$/i.test(tag));
+    const named = /\b(?:heels|stilettos?|pumps|shoes|boots|sneakers|trainers|sandals|loafers|flats|slippers|footwear)\b/i.test(String(description ?? ''));
+    const close = tags.some(tag => /^(?:upper body|portrait|close-up|face focus)$/i.test(tag)) || (cowboy && !tucked && !named);
+    const feet = tags.some(tag => /^(?:full body|feet|foot focus|soles|wide shot|shoe soles|feet up|legs up|toes|from below|kneeling on floor|footjob|crossed ankles|barefoot)$/i.test(tag));
     if (!close || feet) {
         return String(prompt ?? '');
     }
@@ -2087,8 +2362,9 @@ export function shoesOutOfView(prompt) {
 }
 
 /**
- * Negative tags for marks the image model adds on its own: a red handprint where a hand holds her (on the
- * hips in sex from behind), unless the prompt asks for one.
+ * Negative tags for what the image model adds on its own: a red handprint where a hand holds her (on the hips in sex
+ * from behind), unless the prompt asks for one; blood beside love bites; more cum than there'd be, or the wrong kind;
+ * extra toes in a footjob. The one place a picture's guards against such marks are made (markGuards was a second).
  * @param {string} prompt
  * @returns {string[]}
  */
@@ -2121,6 +2397,14 @@ export function getMarkGuards(prompt) {
     if (/\bflaccid\b/i.test(text) && !/\berection\b/i.test(text)) {
         guards.push('erection');
     }
+    // Love bites: "a trail of love bites down her chest" drew red trickles like blood
+    if (/\b(?:love ?bites?|hickeys?|bite marks?)\b/i.test(text)) {
+        guards.push('blood', 'bleeding', 'blood drip', 'injury');
+    }
+    // Feet at work: the model gives them more toes
+    if (/(?:^|,\s*)footjob(?:,|$)/i.test(text)) {
+        guards.push('extra toes', 'bad feet');
+    }
     return guards;
 }
 
@@ -2134,6 +2418,22 @@ const OVER_UNDERWEAR = [
     [/^(?:[\w-]+ )*(?:leggings|pantyhose|tights)$/i, 'pantyhose pull'],
 ];
 const MOVED = /\b(?:aside|pull|pulled|down|torn|lift|lifted|around|off|removed|no)\b/i;
+/** His clothes, not hers: "male underwear" is no pair of panties to move (it went round one leg), his chest no breast */
+const HIS_WEAR = /\b(?:male|his|men's|boxers?|briefs|jockstrap)\b/i;
+/** Her panties pushed aside in the description, not her phone tossed aside ("her thong pushed aside", "pulls her panties aside") */
+const ASIDE_SAID = /\b(?:panties|panty|thong|knickers|underwear|g-string|gusset|crotch)\b[^.;]{0,40}?\baside\b|\baside\b[^.;]{0,25}?\b(?:panties|panty|thong|knickers|underwear|g-string|gusset)\b/i;
+
+/**
+ * Whether her panties, pushed aside in the description, stay on her, aside: nothing is inside her (hanging off one leg
+ * is for sex). One decision, made once for bareForAct and asideAsSaid: the one put them round her leg, the other back.
+ * @param {string} prompt
+ * @param {string} description
+ * @returns {boolean}
+ */
+function asideStays(prompt, description) {
+    const facts = sceneFacts(prompt);
+    return ASIDE_SAID.test(String(description ?? '')) && !facts.intercourse && !facts.tags.includes('imminent penetration');
+}
 
 /**
  * His mouth on her breast, sucking hard, not licking: the plain tags drew him barely touching it with his tongue, and
@@ -2146,13 +2446,15 @@ export function suckingHard(prompt) {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
-    if (!tags.some(tag => /^(?:breast sucking|nipple sucking|sucking nipple|sucking nipples)$/i.test(tag)) || !tags.some(tag => /^\d*boys?$|^1boy$/i.test(tag))
+    if (!tags.some(tag => /^(?:breast sucking|nipple sucking|sucking nipple|sucking nipples)$/i.test(tag)) || !sceneFacts(prompt).man
         || tags.some(tag => /^(?:self breast sucking|breastfeeding)$/i.test(tag))) {
         return { prompt: String(prompt ?? ''), negative: [] };
     }
     const kept = tags.filter(tag => !/^(?:nipple licking|licking nipple|licking nipples|licking breast)$/i.test(tag));
     const said = "The man's head is at her breast, his face buried deep in it, his lips sealed around her nipple sucking hard, her soft breast squashed out around his face.";
-    return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start)), said].join(', '), negative: ['self breast sucking', 'licking', 'tongue out'] };
+    // (his tongue kept out, not hers: a negative takes its tag out of the prompt, and her own tongue out or ahegao went)
+    const hers = (/** @type {string} */ tag) => kept.some(own => own.toLowerCase() === tag) || (tag === 'tongue out' && kept.some(own => /^(?:ahegao|long tongue|tongue)$/i.test(own)));
+    return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start)), said].join(', '), negative: ['self breast sucking', ...['licking', 'tongue out'].filter(tag => !hers(tag))] };
 }
 
 /**
@@ -2166,10 +2468,11 @@ export function restingFront(prompt) {
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const has = (/** @type {RegExp} */ re) => tags.some(tag => re.test(tag));
-    if (!has(/^pov$/i) || has(/^female pov$/i) || !has(/^(?:on side|lying on side)$/i) || has(REST_ACT) || has(/^(?:upper body|portrait|close-up)$/i)) {
+    if (!has(/^pov$/i) || has(/^female pov$/i) || !has(/^(?:on side|lying on side)$/i) || sceneFacts(prompt).act || has(REST_ACT) || has(/^(?:upper body|portrait|close-up)$/i)) {
         return { prompt: String(prompt ?? ''), negative: [] };
     }
-    const kept = tags.filter(tag => !/^(?:pussy|pussy juice|wet pussy|pussy juice drip|pussy juice trail)$/i.test(tag));
+    // (her upper body in place of the writer's framing: beside "full body" it was both)
+    const kept = tags.filter(tag => !/^(?:pussy|pussy juice|wet pussy|pussy juice drip|pussy juice trail|full body|cowboy shot|wide shot|very wide shot|lower body)$/i.test(tag));
     kept.push(...['upper body', 'facing viewer'].filter(tag => !kept.includes(tag)));
     return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start))].join(', '), negative: ['ass', 'ass focus', 'from behind'] };
 }
@@ -2188,20 +2491,27 @@ export function seatedRide(prompt) {
     const tags = start < 0 ? all : all.slice(0, start);
     const has = (/** @type {RegExp} */ re) => tags.some(tag => re.test(tag));
     const seat = tags.find(tag => /^(?:bench|park bench|chair|couch|sofa|armchair|stool)$/i.test(tag));
-    if (!seat || has(/^(?:pov|female pov)$/i) || !has(/^(?:cowgirl position|straddling)$/i) || has(/^(?:reverse cowgirl position|reverse cowgirl|on back|lying|lying on back)$/i)) {
+    // (a man to ride: alone astride a chair she got his lap and a sentence putting him under her)
+    const facts = sceneFacts(prompt);
+    const him = facts.man || facts.intercourse || has(/^hetero$/i);
+    if (!seat || !him || has(/^(?:pov|female pov)$/i) || !has(/^(?:cowgirl position|straddling)$/i) || has(/^(?:reverse cowgirl position|reverse cowgirl|on back|lying|lying on back)$/i)) {
         return { prompt: String(prompt ?? ''), negative: [] };
     }
     const riding = has(/^cowgirl position$/i);
     const kept = tags.filter(tag => !/^cowgirl position$/i.test(tag));
     // (still sex without "cowgirl position": with no other act tag the condom went, Elena on the bench)
     kept.push(...['sitting on lap', 'upright straddle', ...(riding && !has(SEX_SHOWN) ? ['sex'] : [])].filter(tag => !kept.includes(tag)));
-    const said = `He sits upright on the ${seat.replace(/^park /i, '')} with his back against it, and she straddles his lap facing him.`;
+    // (a stool has no back to lean on)
+    const where = seat.replace(/^park /i, '');
+    const said = `He sits upright on the ${where}${/^stool$/i.test(where) ? '' : ' with his back against it'}, and she straddles his lap facing him.`;
     return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start)), said].join(', '), negative: [`lying on ${seat.replace(/^park /i, '')}`, 'lying'] };
 }
 
 /** Where she's walking to, with her back to the camera, and what that room looks like ahead of her */
-// (any wording that sends her there: "her legs carrying her toward the bathroom" had no walking verb near it)
-const HEADING_TO = /\b(?:to|toward|towards|into|for)\s+(?:the |his |her |their )?(bathroom|shower|kitchen|hallway|hall|living room|lounge|balcony|front door|door|doorway)\b/i;
+// (any wording that sends her there: "her legs carrying her toward the bathroom" had no walking verb near it; but a
+// word that moves her, as "her palms flat to the door" and "her back to the door" don't: they turned sex at the door
+// into her walking off, the bed taken out)
+const HEADING_TO = /\b(?:walk\w*|heads|headed|heading|go|goes|going|went|step\w*|pad\w*|stumbl\w*|wander\w*|hurr\w*|run|runs|running|ran|mov(?:e|es|ed|ing)|mak(?:e|es|ing)|made|leav\w*|left|carr\w*|disappear\w*|slip\w*|sway\w*|strut\w*|saunter\w*|limp\w*|totter\w*|retreat\w*|way|follow\w*)\b(?:\s+[\w'’-]+){0,5}?\s+(?:to|toward|towards|into|for)\s+(?:the |his |her |their )?(bathroom|shower|kitchen|hallway|hall|living room|lounge|balcony|front door|door|doorway)\b/i;
 /** Him walking after her, in his own view */
 const HE_WALKS = /\b(?:walk(?:s|ing)?|follow(?:s|ing)?|trail(?:s|ing)?|on (?:my|his) feet|step(?:s|ping)? (?:after|behind))\b/i;
 const HER_BACK = /^(?:from behind|back|walking away|looking back|looking over shoulder|over shoulder|ass|back to viewer)$/i;
@@ -2214,7 +2524,12 @@ const ROOM_AHEAD = {
     balcony: { tags: ['balcony door', 'balcony'], said: 'Ahead of her is the door out to the balcony.' },
     door: { tags: ['door', 'doorway'], said: 'Ahead of her is the door.' },
 };
-const BEHIND_HIM = /^(?:bedroom|bed|on bed|bedspread|[\w-]+ bedspread|bed sheet|[\w-]+ bed sheets?|pillows?|headboard|blanket|[\w -]+ on (?:the )?bed|bedside|nightstand|bedside table)$/i;
+/**
+ * The bed and what's on it, as tags: what goes with it when the bed is out of the picture (behind him as she walks off,
+ * or behind the viewer sitting on its edge), "messy bed" and "white bedsheet" too
+ */
+const BED_THING = /^(?:(?:[\w'-]+ ){0,3}(?:bed|beds|bedding|bedsheets?|bed ?sheets?|sheets|bedspreads?|duvets?|comforters?|quilts?|blankets?|mattress|headboard|footboard|bedposts?|bed frame|pillows?)|(?:[\w'-]+ )*(?:on|in|across|over) (?:the )?bed|bedside(?: table| lamp)?|nightstand)$/i;
+const BEHIND_HIM = /^bedroom$/i;
 
 /**
  * Walking away from the camera toward another room, that room is ahead of her and the one she's leaving is behind
@@ -2236,8 +2551,9 @@ export function towardRoom(prompt, description = '', doing = '') {
         return { prompt: String(prompt ?? ''), negative: [] };
     }
     const ahead = ROOM_AHEAD[room];
-    const left = tags.some(tag => BEHIND_HIM.test(tag));
-    const kept = tags.filter(tag => !BEHIND_HIM.test(tag));
+    const behind = (/** @type {string} */ tag) => BEHIND_HIM.test(tag) || BED_THING.test(tag);
+    const left = tags.some(behind);
+    const kept = tags.filter(tag => !behind(tag));
     kept.push(...ahead.tags.filter(tag => !kept.some(own => own.toLowerCase() === tag)));
     // Walking after her in his own view: his thighs at the bottom of the frame made him look seated. Only in the negative:
     // a word in the prompt gets drawn ("no lap or thighs of his" drew his knees, "he follows on his feet" drew his leg)
@@ -2247,6 +2563,48 @@ export function towardRoom(prompt, description = '', doing = '') {
         prompt: [...kept, ...rest, ahead.said].join(', '),
         negative: [...(left ? ['bed', 'pillow', 'bedroom'] : []), ...(walking ? ['sitting', 'male thighs', 'lap'] : [])],
     };
+}
+
+/** Her lying on a bed: on her back, side or front, or the act that has her so */
+const LYING_DOWN = /^(?:lying|lying on back|on back|lying on bed|lying on side|on side|lying on stomach|on stomach|missionary|mating press|prone bone)$/i;
+/** Upright on it: "on bed" with one of these is no lying down (Ben sitting on the hotel bed's edge) */
+const UPRIGHT = /^(?:sitting|sitting on bed|kneeling|kneeling on bed|standing|squatting|all fours|on all fours|straddling|cowgirl position|girl on top|seiza)$/i;
+/** ...seen from above, or through his or her own eyes */
+const LOOKING_DOWN = /^(?:from above|high angle|pov|female pov|male pov)$/i;
+/** Her on the floor herself: the floor is where she is, in the picture */
+const ON_FLOOR = /^(?:(?:lying|sitting|kneeling|standing|squatting|seiza) )?on (?:the )?(?:floor|rug|carpet|ground|tatami|mat|floorboards)$/i;
+/** The floor and what lies on it */
+const FLOOR_THING = /^(?!.*\b(?:\d+(?:st|nd|rd|th)?|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|\w+teenth|\w+tieth|top|ground|upper|lower|high) floor\b)(?:(?:[\w'-]+ ){0,3}(?:rugs?|carpets?|carpeting|floors?|floorboards|tatami|floor mat|bath mat|doormat)|(?:[\w'-]+ )+on (?:the )?(?:floor|rug|carpet|floorboards))$/i;
+/** A lamp, a nightstand or other furniture standing by the bed */
+const BY_THE_BED = /^(?:(?:[\w'-]+ ){0,3}(?:lamps?|lampshade|nightstands?|bedside table|side table|end table|dresser|chest of drawers)|(?:[\w'-]+ )+on (?:the )?(?:nightstand|bedside table|side table|dresser))$/i;
+
+/**
+ * Only what this shot's angle shows of the place. The place goes in whole to keep the room the same from picture to
+ * picture, but what the camera can't see got drawn where it can: looking down at her lying on the bed, the small rug
+ * came out as black fur on the bed and the copper pipe lamp stood on the sheet (four seeds of four; the light sentence
+ * still gives the lamp's light). With the bed out of the picture by an earlier rule (he sits on its edge and she kneels
+ * before him, or she walks off to another room), its sheet and pillows still drew a bed behind her (two of two). Her on
+ * the floor keeps the floor: it filled the space behind her and kept a bed out. A phone set down in the room, or a wide
+ * shot, takes the room in; what the description names stays. Only this picture's prompt: the place saved with it stays
+ * whole, for the next wide shot (2026-12-17).
+ * @param {string} prompt
+ * @param {{ negative?: string, description?: string, propped?: boolean }} [options] negative: the negatives the steps
+ *   before gave; propped: the phone is set down
+ * @returns {string}
+ */
+export function placeFitsShot(prompt, { negative = '', description = '', propped = false } = {}) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const has = (/** @type {RegExp} */ re) => tags.some(tag => re.test(tag));
+    const said = String(description ?? '').toLowerCase();
+    const bedOut = splitTags(negative).some(tag => /^bed$/i.test(tag));
+    const wide = propped || has(/^(?:wide shot|very wide shot|full body)$/i);
+    const floor = has(ON_FLOOR) || /\bon (?:the |a )?(?:[\w-]+ )?(?:floor|rug|carpet|ground|floorboards)\b/i.test(said);
+    const onBed = !wide && !floor && (has(LYING_DOWN) || (has(/^on bed$/i) && !has(UPRIGHT))) && has(LOOKING_DOWN) && has(BED_THING);
+    const unseen = (/** @type {string} */ tag) => !said.includes(tag.toLowerCase())
+        && ((bedOut && BED_THING.test(tag)) || (onBed && (FLOOR_THING.test(tag) || BY_THE_BED.test(tag))));
+    return tags.some(unseen) ? [...tags.filter(tag => !unseen(tag)), ...(start < 0 ? [] : all.slice(start))].join(', ') : String(prompt ?? '');
 }
 
 /**
@@ -2271,7 +2629,7 @@ const TOP_WORN = /^(?:[\w-]+ )*(?:shirt|t-shirt|tee|tshirt|oversized shirt|hoodi
 const TOP_OPENED = /^(?:breasts out|topless|shirt lift|clothes lift|shirt pull|clothes pull|open shirt|open clothes|unbuttoned|partially unbuttoned|undressing|off shoulder|bra pull|bra lift|naked shirt|shirt pulled up|dress pulled down|dress pulled up over breasts|breasts outside|one breast out|nipple slip|lifted by self|no shirt|shirt removed|topless female|downblouse|see-through|wet shirt|paizuri|titjob|titfuck|breast sucking|nipple sucking|licking nipple|nipple licking|nipple tweak|nipple pinch|cum on breasts|breast grab under clothes|grabbing own breast under clothes)$/i;
 /** A top opened, said in the garment's own tag */
 const OPENED_WORDS = /\b(?:open|opened|unbuttoned|unzipped|undone|pulled (?:up|down|open|aside)|lifted|rucked up|hiked up|off[- ]shoulder|falling open|slipping off)\b/i;
-const BARE_BREAST_TAG = /^(?:bare breasts|nipples|(?:[\w-]+ )+nipples|areolae|(?:[\w-]+ )+areolae|exposed breasts)$/i;
+const BARE_BREAST_TAG = /^(?!.*\b(?:male|his|men's)\b)(?:bare breasts|nipples|(?:[\w-]+ )+nipples|areolae|(?:[\w-]+ )+areolae|exposed breasts)$/i;
 const BREASTS_BARED_SAID = /\b(?:breasts?|tits?|boobs?|nipples?|chest)\b[^.]{0,40}\b(?:bare|out|exposed|spill(?:ing|s)?|free|naked|uncovered)\b|\b(?:shirt|tee|t-shirt|top|dress|hoodie|sweater|blouse|nightie|nightgown)\b[^.]{0,30}\b(?:pulled|rucked|hiked|lifted|shoved|bunched|up over|off|open|unbuttoned|down)\b|\b(?:topless|naked|nude|bare-chested)\b/i;
 
 /**
@@ -2293,7 +2651,7 @@ export function coveredByTop(prompt, description = '', herOutfit = null) {
     const tops = herOutfit === null ? tags : splitTags(herOutfit);
     // ...and a top opened in its own words: "unbuttoned white shirt", "blouse pulled open"
     const opened = [...tags, ...tops].some(tag => TOP_OPENED.test(tag) || OPENED_WORDS.test(tag));
-    if (!tops.some(tag => TOP_WORN.test(tag)) || !has(BARE_BREAST_TAG) || opened || has(/^(?:nude|completely nude|naked)$/i)
+    if (!tops.some(tag => TOP_WORN.test(tag) && !HIS_WEAR.test(tag)) || !has(BARE_BREAST_TAG) || opened || has(/^(?:nude|completely nude|naked)$/i)
         || BREASTS_BARED_SAID.test(String(description ?? '')) || rest.some(piece => BREASTS_BARED_SAID.test(piece))) {
         return { prompt: String(prompt ?? ''), negative: [] };
     }
@@ -2324,11 +2682,19 @@ export function showPussy(prompt) {
     if (!has(/^(?:nude|completely nude|naked|bottomless|no panties)$/i) && !has(ON_ONE_LEG)) {
         return String(prompt ?? '');
     }
+    const facts = sceneFacts(prompt);
     // (a man alone, nude, got one)
-    if (has(/^(?:1boy|2boys|3boys|multiple boys|male focus|solo male)$/i) && !has(/^(?:\d\+?girls?|1girl|multiple girls|female|futanari)$/i)) {
+    if (facts.man && !facts.woman && !has(/^(?:female|futanari)$/i)) {
         return String(prompt ?? '');
     }
     if (has(PUSSY_SHOWN) || has(PUSSY_HIDDEN) || (has(BACK_VIEW) && !has(/^(?:all fours|on all fours|bent over|spread legs|doggystyle)$/i))) {
+        return String(prompt ?? '');
+    }
+    // Her mouth, breasts or hands on him as she kneels to him or is seen from above: the picture is her face and chest,
+    // and a pussy drawn in brought her juices with it (kneeling for a blowjob and his facial, the user's Ayla chat).
+    // Lying beside him or on her back it's in view; spread legs or a 69 show it
+    const onHim = (facts.act === 'oral' && !has(/^(?:sixty-nine|69)$/i)) || facts.act === 'outer' || has(/^(?:paizuri|naizuri)$/i);
+    if (onHim && has(/^(?:kneeling|squatting|seiza|on knees|from above)$/i) && !has(/^spread legs$/i)) {
         return String(prompt ?? '');
     }
     const look = tags.findIndex(tag => /^(?:shaved pussy|hairy pussy|female pubic hair|pubic hair|trimmed pubic hair)$/i.test(tag));
@@ -2347,11 +2713,13 @@ const ON_ONE_LEG = /^(?:[\w-]+ )*(?:panties|underwear|thong|knickers|g-string) a
  * pussy drawn bare below them, and "panties aside" drew the same (Tsubame's clothed sex, every way it was put, two
  * seeds each). Hanging off one leg reads right (four of four, her own colour kept), so they go there, and the plain
  * tag goes, or a second pair stayed on her. Pulled down or torn stays. (Her trousers come off in mergeBasePrompts, on
- * her own clothes: a bare "pants pull" pulled his down.)
+ * her own clothes: a bare "pants pull" pulled his down.) Pushed aside in the description with nothing inside her, they
+ * stay on her, aside (see asideStays); his underwear stays his.
  * @param {string} prompt
+ * @param {string} [description]
  * @returns {string}
  */
-export function bareForAct(prompt) {
+export function bareForAct(prompt, description = '') {
     const tags = splitTags(prompt);
     const start = sentenceStart(tags);
     const own = start < 0 ? tags : tags.slice(0, start);
@@ -2359,9 +2727,16 @@ export function bareForAct(prompt) {
     if (!own.some(tag => BARE_ACT.test(tag) && !/^pussy juice$/i.test(tag)) || own.some(tag => /^(?:bottomless|no panties)$/i.test(tag) && !own.some(other => OVER_UNDERWEAR.some(([wear]) => wear.test(other))))) {
         return String(prompt ?? '');
     }
-    const plain = own.filter(tag => UNDERWEAR.test(tag) && !MOVED.test(tag));
+    const plain = own.filter(tag => UNDERWEAR.test(tag) && !MOVED.test(tag) && !HIS_WEAR.test(tag));
     const aside = own.filter(tag => PANTIES_ASIDE.test(tag));
     const leg = own.find(tag => ON_ONE_LEG.test(tag));
+    if (asideStays(prompt, description)) {
+        if (aside.length || (!plain.length && !leg)) {
+            return String(prompt ?? '');
+        }
+        const kept = own.map(tag => (tag === leg ? tag.replace(/ around (?:one )?(?:leg|ankle|thigh)$/i, '') : tag));
+        return [...kept, 'panties aside', ...(start < 0 ? [] : tags.slice(start))].join(', ');
+    }
     // Pulled down, torn or off another way already: leave it (only a plain pair beside one on her leg goes)
     if (!leg && !aside.length && (!plain.length || own.some(tag => /^(?:panty pull|clothing aside)$/i.test(tag) || (UNDERWEAR.test(tag) && MOVED.test(tag))))) {
         return String(prompt ?? '');
@@ -2417,6 +2792,54 @@ export function calmShyFace(prompt) {
     return { prompt: dropTags(tags, tag => (shy ? CRAZED_WITH_SHY : /^wide eyes$/i).test(tag)).join(', '), negative: ['crazy smile', 'crazy eyes'] };
 }
 
+/** A face that says something: her mood, her mouth or her eyes (a blush alone doesn't: the face under it came out blank) */
+const EXPRESSION = /^(?:(?:[\w-]+ )*(?:smile|smiling|grin|grinning|smirk|smirking|frown|frowning|pout|pouting|laugh|laughing|giggling|moaning|crying|sobbing|tears|scowl)|:[dopq3]|;[dp]|xd|d:|(?:open|closed) mouth|mouth wide open|(?:parted|biting|licking|pursed) lips?|lip biting|biting (?:own )?lip|clenched teeth|tongue out|wavy mouth|drooling|(?:closed|half-closed|wide|narrowed|rolling|empty|crazy) eyes|eyes (?:closed|squeezed shut|rolled back)|one eye closed|wink|winking|ahegao|torogao|bedroom eyes|naughty face|seductive|happy|sad|angry|annoyed|shy|nervous|embarrassed|flustered|surprised|shocked|scared|afraid|serious|expressionless|bored|smug|sleepy|tired|exhausted|dazed|relaxed|peaceful|calm|content|aroused|ecstasy|pleasure face|in heat|panting|heavy breathing|furrowed brow|raised eyebrows?|v-shaped eyebrows|glaring|puffed cheeks|wince|wincing|determined|confident|teasing|playful|cheerful|excited|longing|lustful|sultry|kiss|kissing|french kiss|sleeping|asleep|unconscious)$/i;
+/** Nothing to put on her face: asleep, out cold, crying or hurting by the description */
+const NO_FACE_SAID = /\b(?:asleep|sleeping|sleeps|unconscious|passed out|dozing|dozed off|fainted|cry|cries|crying|cried|sob(?:s|bing|bed)?|tearful|teary|weep\w*|in pain|painful|pained|hurts?|hurting|winc\w*|grimac\w*|agony)\b|(?<!\b(?:he|she|it) )\btears\b(?! (?:off|open|at|her|his|the|through|into|down|apart|away)\b)/i;
+/** What the description gives her face, in the tags Danbooru has */
+const FACE_SAID = [
+    [/\bbit(?:es|ing)? (?:down on )?her (?:own |lower |bottom )?lip\b/i, ['biting own lip']],
+    [/\bnervous\w*/i, ['nervous smile']],
+    [/\b(?:shy\w*|bashful\w*|timid\w*)\b/i, ['shy']],
+    [/\bgrin\w*/i, ['grin']],
+    [/\bsmirk\w*/i, ['smirk']],
+    [/\b(?:smil\w*|laugh\w*|giggl\w*)/i, ['smile']],
+    [/\b(?:eager\w*|hungr\w*|wanting|needy|lustful\w*)\b/i, ['smile', 'parted lips']],
+    [/\b(?:sleepy|drowsy)\b/i, ['sleepy']],
+    [/\b(?:calm\w*|relaxed|peaceful\w*|serene\w*|content(?:ed)?)\b/i, ['light smile', 'closed mouth']],
+];
+/** A picture that's sexual: an act, or her bare or in underwear for him */
+const SEXUAL_TAG = /^(?:nude|completely nude|naked|topless|bottomless|breasts out|bare breasts|nipples|pussy|penis|erection|imminent penetration|undressing|(?:[\w-]+ )*(?:lingerie|panties|bra|thong|g-string|underwear)|underwear only|panties aside|panty pull|presenting|masturbation|fingering|groping|breast grab|grabbing another's breast|kissing neck|kissing thigh|thigh kiss|licking thigh|spread legs|skirt lift|dress lift|cunnilingus|hetero|cum|after sex)$/i;
+
+/**
+ * Her face with something on it: with no expression in the tags, the model drew her face blank, and it read as gloomy
+ * just before he went in (the user's call, 2026-12-17; "smile, blush, parted lips, half-closed eyes" gave the face the
+ * scene had). Read from the description first (a grin, a smile, nerves, a bitten lip, eagerness, calm or sleepy), and
+ * only when it says nothing of her face or mood: blush, parted lips and a light smile in a sexual picture, a light
+ * smile otherwise. Never where her face isn't in it (cropped, turned away, her own view, two silhouettes), her mouth is
+ * full, she sleeps or cries or is in pain, or any face is already given.
+ * @param {string} prompt
+ * @param {string} [description]
+ * @returns {string}
+ */
+export function herExpression(prompt, description = '') {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const facts = sceneFacts(prompt, description);
+    const said = String(description ?? '');
+    if (!facts.woman || facts.herFaceOut || facts.silhouette || facts.mouthFull || tags.some(tag => EXPRESSION.test(tag)) || NO_FACE_SAID.test(said)) {
+        return String(prompt ?? '');
+    }
+    // (hers, not his: "he grins down at her" is his face)
+    const hers = said.replace(/\b(?:he|his)\s+(?:\w+\s+)?(?:grin\w*|smirk\w*|smil\w*|laugh\w*|nervous\w*|eager\w*|hungr\w*|calm\w*|relaxed)\b/gi, '');
+    const found = FACE_SAID.filter(([test]) => test.test(hers)).flatMap(([, face]) => face);
+    const face = found.length ? [...new Set(found)].filter((tag, _, list) => !(tag === 'smile' && list.some(other => /^(?:grin|smirk|nervous smile|light smile)$/.test(other))))
+        : facts.act || tags.some(tag => SEXUAL_TAG.test(tag)) ? ['blush', 'parted lips', 'light smile'] : ['light smile'];
+    const add = face.filter(tag => !tags.some(own => own.toLowerCase() === tag));
+    return add.length ? [...tags, ...add, ...(start < 0 ? [] : all.slice(start))].join(', ') : String(prompt ?? '');
+}
+
 /** A breast shape the prompt gives (hanging breasts is one too: it has weight) */
 // (and the writer's own: "swinging breasts" got sagging breasts on top, whose negative had hanging breasts)
 const BREAST_SHAPE = /^(?:sagging|perky|pointy|hanging|swinging|heavy|drooping|pendulous) breasts$/i;
@@ -2468,8 +2891,10 @@ export function fixFlaccid(prompt) {
     return tags.join(', ');
 }
 
-/** Where cum lands on her face or chest, and where the shot itself belongs (inside her, on her stomach) */
-const CUM_ON_HER = /^(?:facial|cum on face|cum in mouth|cum on tongue|cum on hair|cum on breasts|bukkake)$/i;
+/** Where cum lands on her face or chest, not where the shot itself belongs (inside her, on her stomach); HIS_CUM_ON_HER
+ * is these and the rest of her body, from this one list */
+const CUM_UP_TOP = String.raw`facial|bukkake|cum in mouth|cum on (?:face|tongue|hair|glasses|breasts?|chest)`;
+const CUM_ON_HER = new RegExp(`^(?:${CUM_UP_TOP})$`, 'i');
 
 /**
  * Cum on her face or breasts as splashes where it landed: ejaculation draws one rope from his tip to her lips
@@ -2504,8 +2929,9 @@ export function withoutComicEffects(prompt) {
         .replace(/\bstripe\s+of\s+(?:his\s+)?(cum|come|semen)\b/gi, 'streak of $1')
         .replace(/\b(cum|come|semen)\s+stripes?\b/gi, '$1 streaks'));
     const orgasm = tags.some(tag => /^(?:orgasm|female orgasm|ahegao|squirting)$/i.test(tag));
-    // (rough sex keeps its motion lines: the impact of each thrust, the user's call, 2026-12-17)
-    const rough = tags.some(tag => /^rough sex$/i.test(tag));
+    // (rough sex keeps its motion lines: the impact of each thrust, the user's call, 2026-12-17; known by roughSex's tag
+    // or its sentence, so the two rules agree whichever of them it leaves)
+    const rough = tags.some(tag => /^rough sex$/i.test(tag) || /\bthe impact of each thrust\b/i.test(tag));
     const kept = dropTags(tags, tag => COMIC_EFFECT.test(tag) && !(orgasm && ORGASM_EFFECT.test(tag)) && !(rough && /^motion lines$/i.test(tag)));
     return { prompt: kept.join(', '), negative: orgasm || rough ? ['emphasis lines'] : ['emphasis lines', 'motion lines'] };
 }
@@ -2520,29 +2946,76 @@ const NO_CONDOM = new RegExp([
     String.raw`\b(?:took|takes|take|pulled|pulls|pull|peeled|peels|tugged|tugs|rolled)\s+(?:it|the \w+|his \w+)\s+off\b(?!\s+(?:the|a|an|her|his|my|their|of)\b)`,
     String.raw`\bbareback\b|\b(?:go|goes|went|going|fuck(?:s|ed|ing)?|take|takes|took|taking|ride|rides|rode|riding)\s+(?:him\s+|her\s+|me\s+)?raw\b|\braw ?dog`,
     String.raw`\b(?:condom|rubber) (?:broke|split|tore)\b`,
+    // (tied off, it's off him: "I'd just tied off a condom full of him" kept one on him)
+    String.raw`\b(?:ties?|tied|tying)\s+(?:it|one|(?:a|the|his)\s+(?:[\w-]+\s+)?(?:condom|rubber))\s+off\b|\b(?:ties?|tied|tying)\s+off\s+(?:a|the|his)\s+(?:condom|rubber)\b|\btied[- ]off\s+(?:condom|rubber)\b`,
 ].join('|'), 'i');
 
 /** A card's rules that make a condom the rule: "Protection, always", "condoms every time, no exceptions" */
 const CONDOM_RULE = /\b(?:protection|condoms?)\b[^.\n]{0,60}\b(?:always|every time|every single time|no exceptions|non-negotiable|without exception|mandatory)\b|\b(?:always|every time)\b[^.\n]{0,40}\b(?:protection|condoms?)\b|\b(?:protection|condoms?)\s+(?:with|for)\s+(?:everyone|everybody|every\s+\w+|all|them|lovers?)\b|(?:^|[\[\n]|\d[.)]\s*)\s*(?:protection|condoms?)\s*[.:;]/im;
 
+/** "Don't forget the condom", "she never skips one": a condom all the same */
+const NOT_FORGOTTEN = /\b(?:don'?t|do not|never|didn'?t|did not|won'?t|wouldn'?t|doesn'?t|does not)\s+(?:ever\s+)?(?:forget|forgets|forgot|forgetting|skip|skips|skipped|skipping)\b/gi;
+/** What the next sentences do with it, as "it" or "one": "Without a condom? No way. She hands him one and he puts it on." */
+const PUT_IT_ON = /\b(?:puts?|putting|rolls?|rolled|rolling|slips?|slipped|slipping|slides?|slid|sliding|pulls?|pulled|pulling|smooths?|smoothed|tugs?|tugged)\s+(?:it|one)\s+(?:on|onto|down)\b|\b(?:hands?|handed|handing|gives?|gave|giving|passes|passed|tosses|tossed)\s+(?:him|you|me)\s+one\b|\b(?:tears?|tore|tearing|rips?|ripped|ripping)\s+(?:it|one)\s+open\b/i;
+const TAKE_IT_OFF = /\b(?:took|takes|take|taking|pulled|pulls|pull|pulling|peeled|peels|peeling|tugged|tugs|rolled|rolls|slid|slides|slipped|slips)\s+it\s+off\b(?!\s+(?:the|a|an|her|his|my|their|of)\b)/i;
+
 /**
  * Whether he wears a condom in a sex picture: the story's last word on it (the recent messages up to the picture)
  * first, then her card's rules ("protection, always") for a lover; with {{user}} alone only the story counts.
+ * "Don't forget the condom" and "she never forgets one" put one on him, and the sentences right after the last word on
+ * it can still put it on or take it off as "it" or "one".
  * @param {string} story The recent messages up to the picture
  * @param {{ rules?: string, withUserOnly?: boolean }} [options]
  * @returns {boolean | null} null when nothing says
  */
 export function condomState(story, { rules = '', withUserOnly = false } = {}) {
-    const sentences = String(story ?? '').split(/(?<=[.!?\n])\s+|\n+/).filter(part => CONDOM_WORD.test(part));
-    const last = sentences.at(-1);
-    if (last) {
-        return !NO_CONDOM.test(last);
+    const sentences = String(story ?? '').replace(NOT_FORGOTTEN, 'remembers').split(/(?<=[.!?\n])\s+|\n+/);
+    let at = -1;
+    sentences.forEach((part, index) => {
+        if (CONDOM_WORD.test(part)) {
+            at = index;
+        }
+    });
+    if (at >= 0) {
+        let on = !NO_CONDOM.test(sentences[at]);
+        for (const next of sentences.slice(at + 1, at + 3)) {
+            on = PUT_IT_ON.test(next) ? true : TAKE_IT_OFF.test(next) ? false : on;
+        }
+        return on;
     }
     return !withUserOnly && CONDOM_RULE.test(String(rules ?? '')) ? true : null;
 }
 
+/** His cum in or out of her, which a condom on him keeps in it */
+const CREAMPIE_TAG = /^(?:cum in pussy|creampie|cumdrip|cum drip|cum string|after vaginal|cum on pussy|cum overflow)$/i;
+
 /**
- * Sex in a condom, as her story says: the condom on him, and no creampie; pulling out, a used one.
+ * His condom's tags, the one place they are written: on him (condom on penis with transparent condom: alone it was
+ * drawn skin-coloured, barely there, with it clear latex with a rim, two of two; a plain "condom" drew a big pink
+ * balloon, Sofia's test), used (used condom on penis, which the Used Condom LoRA draws; a clear one stays clear), or
+ * off (none of them: a finish that takes it off takes all of them). With one on him there's no cum in or out of her:
+ * Gina's filled condom came with cum running out of her, and the Cum Trail LoRA with it. Where the first of them was,
+ * else after the tags.
+ * @param {string[]} tags The tags, without the sentence
+ * @param {'on' | 'used' | ''} state
+ * @returns {string[]}
+ */
+function sheathe(tags, state) {
+    const clear = tags.some(tag => /^transparent condom$/i.test(tag));
+    const keep = (/** @type {string} */ tag) => !CONDOM_WORN.test(tag) && !(state && CREAMPIE_TAG.test(tag));
+    const first = tags.findIndex(tag => CONDOM_WORN.test(tag));
+    const kept = tags.filter(keep);
+    const at = first < 0 ? kept.length : tags.slice(0, first).filter(keep).length;
+    kept.splice(at, 0, ...(state === 'on' ? ['condom on penis', 'transparent condom'] : state === 'used' ? ['used condom on penis', ...(clear ? ['transparent condom'] : [])] : []));
+    return kept;
+}
+
+/** The used one off him: held, in her mouth, left in her, lying there */
+const CONDOM_OFF = /^(?:used condoms?|filled condom|holding (?:used )?condom|condom in mouth|condom on tongue|drinking from condom|condom left inside)$/i;
+
+/**
+ * Sex in a condom, as her story says: the condom on him, and no creampie; pulling out, a used one. (Only a condom on
+ * him counts as one: a place's "condom wrapper on nightstand" kept him bare; the used one lying beside him is off.)
  * @param {string} prompt
  * @returns {string}
  */
@@ -2550,43 +3023,41 @@ export function addCondom(prompt) {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
-    if (!isSexAct(tags) || tags.some(tag => /condom/i.test(tag))) {
+    if (!isSexAct(tags) || tags.some(tag => CONDOM_OFF.test(tag))) {
         return String(prompt ?? '');
     }
-    const out = tags.some(tag => /^(?:pulling out|pulling out penis)$/i.test(tag));
-    const kept = tags.filter(tag => !/^(?:cum in pussy|creampie|cumdrip|cum drip|cum string|after vaginal)$/i.test(tag));
-    // ("condom on penis" alone: a plain "condom" drew a big pink balloon of one)
-    kept.push(...(out ? ['used condom on penis'] : ['condom on penis', 'transparent condom']));
-    return [...kept, ...(start < 0 ? [] : all.slice(start))].join(', ');
+    const used = tags.some(tag => /^used condom on penis$/i.test(tag))
+        || (!sceneFacts(prompt).condom && tags.some(tag => /^(?:pulling out|pulling out penis)$/i.test(tag)));
+    return [...sheathe(tags, used ? 'used' : 'on'), ...(start < 0 ? [] : all.slice(start))].join(', ');
 }
 
 /**
- * A condom on him that shows as one: "condom on penis" alone was drawn skin-coloured, barely there; with
- * transparent condom it's clear latex with a rim (two of two).
+ * A condom on him that shows as one (see sheathe): the writer's own condom on penis with transparent condom, no plain
+ * "condom" beside it, no creampie. wornCondom does this for every picture now; this is it on its own.
  * @param {string} prompt
  * @returns {string}
  */
 export function clearCondom(prompt) {
-    // (and no plain "condom" beside it: that one is the big pink balloon, Sofia's test; nor his cum in or out of her
-    // with a condom on him: Gina's filled condom came with cum running out of her, and the Cum Trail LoRA with it)
-    const sheathed = splitTags(prompt).some(tag => /^(?:used )?condom on penis$/i.test(tag));
-    const tags = splitTags(prompt).filter((tag, _, all) => !(/^condoms?$/i.test(tag) && all.some(own => /^condom on penis$/i.test(own))))
-        .filter(tag => !(sheathed && /^(?:cum in pussy|creampie|cumdrip|cum drip|cum string|after vaginal|cum on pussy|cum overflow)$/i.test(tag)));
-    if (!tags.some(tag => /^condom on penis$/i.test(tag)) || tags.some(tag => /^transparent condom$/i.test(tag))) {
-        return tags.join(', ');
-    }
-    const at = tags.findIndex(tag => /^condom on penis$/i.test(tag));
-    tags.splice(at + 1, 0, 'transparent condom');
-    return tags.join(', ');
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const state = tags.some(tag => /^used condom on penis$/i.test(tag)) ? 'used' : tags.some(tag => /^condom on penis$/i.test(tag)) ? 'on' : '';
+    return state ? [...sheathe(tags, state), ...(start < 0 ? [] : all.slice(start))].join(', ') : String(prompt ?? '');
 }
 
 /**
- * What a picture with love bites keeps out: "a trail of love bites down her chest" drew red trickles like blood.
+ * The negatives for a condom in the picture, on him or not: no pink or coloured one, no wrappers or packets scattered
+ * about (they lay on the sheet beside a condom the writer had put on him), unless the tags have one.
  * @param {string} prompt
- * @returns {string[]} negative tags
+ * @returns {string[]}
  */
-export function markGuards(prompt) {
-    return /\b(?:love ?bites?|hickeys?|bite marks?)\b/i.test(String(prompt ?? '')) ? ['blood', 'bleeding', 'blood drip', 'injury'] : [];
+export function condomGuards(prompt) {
+    const facts = sceneFacts(prompt);
+    if (!facts.condom && !facts.tags.some(tag => CONDOM_OFF.test(tag))) {
+        return [];
+    }
+    const have = (/** @type {string} */ thing) => facts.tags.some(tag => tag.includes(thing));
+    return ['pink condom', 'colored condom', ...(have('wrapper') ? [] : ['condom wrapper']), ...(have('packet') ? [] : ['condom packet'])];
 }
 
 /** Sex in the picture, by the act: it gets sweat, wetness and movement */
@@ -2603,6 +3074,70 @@ function isSexAct(tags) {
     return tags.some(tag => HEAT_ACT.test(tag) && !CUDDLE_POSE.test(tag)) || (tags.some(tag => CUDDLE_POSE.test(tag)) && tags.some(tag => SEX_SHOWN.test(tag)));
 }
 
+/** Her mouth on him: what's tagged when his cock is at or in her mouth */
+const ORAL_ACT = /^(?:fellatio|oral|blowjob|deepthroat|irrumatio|penis in mouth|head in mouth|licking penis|kissing penis|penis on tongue|penis on lips|testicle sucking|licking testicles|sixty-nine|69)$/i;
+/** …with something in her mouth: no moan, grin or clenched teeth fits it */
+const MOUTH_FULL = /^(?:fellatio|deepthroat|irrumatio|penis in mouth|head in mouth|testicle sucking|ball gag|gag|gagged|bit gag|condom in mouth|object in mouth|finger in another's mouth|kiss|kissing|french kiss)$/i;
+/** Her hands, breasts, feet or thighs on him, nothing inside her */
+const OUTER_ACT = /^(?:handjob|double handjob|penis grab|holding penis|hand on penis|stroking penis|male masturbation|paizuri|naizuri|footjob|thigh sex|buttjob|hotdogging|grinding|penis on face|penis on breasts|penis on stomach|penis on ass)$/i;
+/** His cock inside her, or a position that is nothing else */
+const INSIDE_ACT = /^(?:vaginal|anal|penis in pussy|penis in ass|partially inserted|penetration|deep penetration|sex from behind|doggystyle|missionary|cowgirl position|reverse cowgirl position|mating press|prone bone|standing sex|suspended congress|piledriver \(sex\)|full nelson|amazon position|lotus position|leg lock)$/i;
+const ANAL_ACT = /^(?:anal|penis in ass|cum in ass|anal creampie)$/i;
+const ANAL_SAID = /\b(?:in(?:side|to)? (?:her|my) (?:ass|asshole|butt|rear)\b|anal\b|up (?:her|my) ass\b)/i;
+/** A condom on him, whatever its state */
+const CONDOM_WORN = /^(?:condom on penis|used condom on penis|transparent condom|condom)$/i;
+/** Her face isn't in the picture: cropped, seen from behind without looking back, or the view is her own */
+const HER_FACE_OUT = /^(?:head out of frame|faceless female|faceless|female pov|lower body|pussy focus|ass focus|foot focus|feet only|hand focus)$/i;
+/** The man alone as a dark shape (him hidden), not the two of them as one */
+const SHADOW_MAN_TAG = /^(?:silhouette male|male silhouette|silhouette of (?:a|the) man|silhouetted man|man silhouette)$/i;
+const SHADOW_MAN_SAID = /\b(?:silhouette of (?:a|the) man|(?:the )?man\b[^.]{0,40}\bsilhouette|his (?:dark )?silhouette)/i;
+
+/**
+ * What a picture shows, read once from its tags and description, so every rule asks the same question the same way:
+ * the lists for "is this sex" had drifted apart rule by rule (a blowjob got the rough-sex thrusting, her juices on a
+ * cock that had only been in her mouth, a moan on a full mouth; the user's Ayla chat, 2026-12-17).
+ * @param {string} prompt
+ * @param {string} [description]
+ * @returns {{ tags: string[], sentence: string, act: '' | 'vaginal' | 'anal' | 'sex' | 'oral' | 'outer', intercourse: boolean,
+ *   oral: boolean, mouthFull: boolean, herFaceOut: boolean, woman: boolean, man: boolean, condom: boolean, silhouette: boolean }}
+ *   act: what his cock is doing, the one inside her first (anal by its tag or the words, else vaginal; 'sex' when only
+ *   the writer's "sex" or a cuddle pose with sex in it says so), then her mouth, then her hands, breasts or feet;
+ *   intercourse: inside her; oral: her mouth on him, whatever else; mouthFull: something is in her mouth;
+ *   herFaceOut: her face isn't in it; woman, man: one is in the picture (a man also by his cock or his hands in his own view);
+ *   silhouette: the two of them only dark shapes (mergeBasePrompts' silhouette scene): no face, sweat or wetness shows
+ */
+export function sceneFacts(prompt, description = '') {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = (start < 0 ? all : all.slice(0, start)).map(tag => tag.toLowerCase());
+    const sentence = start < 0 ? '' : all.slice(start).join(', ');
+    const said = `${sentence} ${String(description ?? '')}`;
+    const has = (/** @type {RegExp} */ test) => tags.some(tag => test.test(tag));
+    // (a bare "oral" beside his mouth on her is his, not her mouth on him)
+    const hisMouth = has(/^(?:cunnilingus|licking pussy|anilingus|rimming)$/);
+    const oral = tags.some(tag => ORAL_ACT.test(tag) && !(hisMouth && tag === 'oral'));
+    const outer = has(OUTER_ACT);
+    const inside = has(INSIDE_ACT);
+    // The writer's bare "sex" on a blowjob or a handjob isn't intercourse; a cuddling pose is only with sex in it
+    const loose = !inside && !oral && !outer && isSexAct(tags);
+    const anal = has(ANAL_ACT) || ((inside || loose) && !tags.includes('vaginal') && ANAL_SAID.test(said));
+    const act = inside || loose ? (anal ? 'anal' : inside ? 'vaginal' : 'sex') : oral ? 'oral' : outer ? 'outer' : '';
+    const back = has(BACK_VIEW) && !tags.some(tag => /^(?:looking back|looking over shoulder|looking at viewer)$/.test(tag));
+    return {
+        tags,
+        sentence,
+        act,
+        intercourse: inside || loose,
+        oral,
+        mouthFull: has(MOUTH_FULL),
+        herFaceOut: has(HER_FACE_OUT) || back,
+        woman: tags.some(tag => /^(?:\d\+?girls?|multiple girls)$/.test(tag)),
+        man: tags.some(tag => /^(?:\d\+?boys?|multiple boys|faceless male|penis|erection|pov hands|male focus)$/.test(tag)),
+        condom: has(CONDOM_WORN),
+        silhouette: has(/^(?:dark silhouette|silhouettes)$/) || (tags.includes('silhouette') && !has(SHADOW_MAN_TAG) && !SHADOW_MAN_SAID.test(sentence)),
+    };
+}
+
 /** She's on top or taken from behind, breasts free: they move */
 const BOUNCING = /^(?:cowgirl position|reverse cowgirl position|girl on top|doggystyle|sex from behind|missionary|standing sex|mating press|amazon position)$/i;
 /** Breasts that can't bounce: pressed down, held, covered or flat */
@@ -2615,53 +3150,68 @@ const HEAT_SOFT = /^(?:nervous|shy|embarrassed|gentle|gentle sex|slow sex|tender
 
 /**
  * Sex that looks lived, not posed, as hot as the moment: a first slow time leaves her damp, most sex sweaty and
- * wet, the peak or rough sex drenched and dripping. Sweat and wetness, then motion lines, trembling at the peak,
- * breasts bouncing when she's on top or taken from behind. Without it the pictures came out clean and still
- * (2026-12-12: the same two scenes, two seeds each, drew sweat, sheen and movement with it). Only for vaginal or
- * anal sex in the picture; her pussy's wetness only when it isn't anal alone.
+ * wet, the peak or rough sex drenched and dripping. Sweat and wetness, trembling at her peak, breasts bouncing when
+ * she's on top or taken from behind. Without it the pictures came out clean and still (2026-12-12: the same two
+ * scenes, two seeds each, drew sweat, sheen and movement with it). Only for him inside her, or his finish; her pussy's
+ * wetness only when it isn't anal alone (by the tags, or the sentence and description: "in her ass"), and not for her
+ * mouth, hands or breasts on him (a blowjob is no reason for her juices). Two dark silhouettes show none of it.
  * @param {string} prompt
+ * @param {string} [description]
  * @returns {string}
  */
-export function addSexHeat(prompt) {
+export function addSexHeat(prompt, description = '') {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
+    const facts = sceneFacts(prompt, description);
     // Just after, too: his finish on her, or after sex, she's still sweaty and wet (the finish came out dry)
     const finish = tags.some(tag => /^(?:ejaculation|after sex|cum in pussy|cumdrip|facial|cum on (?:stomach|belly|breasts?|chest|body|face|ass|back|thighs?))$/i.test(tag));
-    if (!isSexAct(tags) && !finish) {
+    if (!facts.intercourse && !finish) {
         return String(prompt ?? '');
     }
-    const level = finish || tags.some(tag => HEAT_PEAK.test(tag)) ? 'peak' : tags.some(tag => HEAT_SOFT.test(tag)) ? 'soft' : 'hot';
+    // (rough sex by the description's words is the peak too: "sweaty" here beside roughSex's "very sweaty")
+    const rough = facts.intercourse && (tags.some(tag => ROUGH_TAG.test(tag)) || roughSaid(description));
+    const level = finish || rough || tags.some(tag => HEAT_PEAK.test(tag)) ? 'peak' : tags.some(tag => HEAT_SOFT.test(tag)) ? 'soft' : 'hot';
     // Her wetness only where her pussy is in it: a facial doesn't bring it into view
-    // (her look, "shaved pussy", only where it's in view: kneeling for a facial, it put pussy juice on her)
-    const shown = tags.some(tag => /^(?:pussy|spread pussy|pussy focus|spread legs|cum in pussy|cumdrip|fingering|cunnilingus|presenting)$/i.test(tag));
-    const looked = tags.some(tag => /\bpussy\b/i.test(tag))
-        && !tags.some(tag => PUSSY_HIDDEN.test(tag) || /^(?:kneeling|squatting|seiza|facial|cum on face|cum in mouth|fellatio|deepthroat|irrumatio|paizuri)$/i.test(tag));
-    const pussy = isSexAct(tags) || shown || looked;
-    const anal = !pussy || (tags.some(tag => /^anal$/i.test(tag)) && !tags.some(tag => /^(?:vaginal|pussy|cum in pussy)$/i.test(tag)));
+    // (her look, "shaved pussy", only where it's in view: kneeling for a facial, it put pussy juice on her; her pussy
+    // drawn kneeling for a blowjob or a titjob likewise)
+    // (kneeling up, not on all fours with her ass up, where it's what the picture shows)
+    const presented = tags.some(tag => /^(?:all fours|on all fours|ass up|bent over|presenting|top-down bottom-up|spread legs)$/i.test(tag));
+    const hidden = tags.some(tag => PUSSY_HIDDEN.test(tag) || /^(?:facial|cum on face|cum in mouth|fellatio|deepthroat|irrumatio|paizuri)$/i.test(tag) || (!presented && /^(?:kneeling|squatting|seiza)$/i.test(tag)));
+    // (her mouth, hands, breasts or feet on him, his hands and mouth off her: nothing has made her wet; him stroking
+    // himself to finish on her after sex isn't that)
+    const onHim = (facts.act === 'oral' || (facts.act === 'outer' && tags.some(tag => /^(?:handjob|double handjob|paizuri|naizuri|footjob)$/i.test(tag)))) && !tags.some(tag => /^(?:fingering|cunnilingus|sixty-nine|69|spread pussy|pussy focus|masturbation|female masturbation)$/i.test(tag));
+    const dark = facts.silhouette;
+    const shown = !dark && !onHim && (facts.intercourse || !hidden) && tags.some(tag => /^(?:pussy|spread pussy|pussy focus|spread legs|cum in pussy|cumdrip|fingering|cunnilingus|presenting)$/i.test(tag));
+    const looked = !dark && !onHim && !hidden && tags.some(tag => /\bpussy\b/i.test(tag));
+    const pussy = facts.intercourse || shown || looked;
+    // (anal by the words too: "his cock buried deep in her ass" on a doggystyle without either got her juices)
+    const analSaid = facts.act === 'anal' && !tags.some(tag => /^(?:vaginal|pussy|cum in pussy)$/i.test(tag));
+    const anal = !pussy || analSaid;
     // (trembling only with her orgasm: at his finish it drew manga squiggles round her head)
     const coming = tags.some(tag => /^(?:orgasm|female orgasm|squirting|ahegao|trembling)$/i.test(tag));
-    const sweat = { soft: ['sweat'], hot: ['sweat', 'sweaty', 'glistening skin', 'heavy breathing'], peak: ['sweat', 'very sweaty', 'glistening skin', 'heavy breathing', ...(coming ? ['trembling'] : [])] }[level];
-    const wet = anal ? [] : { soft: ['pussy juice'], hot: ['pussy juice', 'wet pussy'], peak: ['pussy juice', 'wet pussy', 'pussy juice drip'] }[level];
+    // ("glistening skin" is no Danbooru tag: shiny skin is; "sweaty" sets the Sweat LoRA's middle strength)
+    const sweat = dark ? [] : { soft: ['sweat'], hot: ['sweat', 'sweaty', 'shiny skin', 'heavy breathing'], peak: ['sweat', 'very sweaty', 'shiny skin', 'heavy breathing', ...(coming ? ['trembling'] : [])] }[level];
+    const wet = anal || dark ? [] : { soft: ['pussy juice'], hot: ['pussy juice', 'wet pussy'], peak: ['pussy juice', 'wet pussy', 'pussy juice drip'] }[level];
     // (no motion lines: they drew white spark marks on her belly, 2026-12-12)
     const bounce = level !== 'soft' && tags.some(tag => BOUNCING.test(tag)) && !tags.some(tag => NO_BOUNCE.test(tag))
         && tags.some(tag => /^(?:nude|completely nude|topless|breasts out|nipples|bare breasts|breasts)$/i.test(tag)) ? ['bouncing breasts'] : [];
-    // Him inside her where it shows: her lips stretched round him, his cock (or the condom on it) wet with her. In the
-    // user's Ayla chat it sat beside her pussy, dry; these tags and this sentence drew both (2026-12-17)
+    // Him inside her where it shows: her lips stretched round him. In the user's Ayla chat it sat beside her pussy, dry;
+    // these tags and this sentence drew both (2026-12-17). (His cock wet with her is wetCock's, after the condom steps:
+    // said here, a bare cock got "glistening wet" and the condom went on it later)
     const pov = tags.some(tag => POV_TAG.test(tag));
     const inside = level !== 'soft' && !anal && tags.some(tag => /^(?:vaginal|sex|sex from behind|doggystyle|missionary|cowgirl position|reverse cowgirl position|mating press|prone bone|standing sex)$/i.test(tag))
         && (shown || (pov && tags.some(tag => BOUNCING.test(tag) || /^(?:prone bone|all fours|on all fours)$/i.test(tag))));
-    const condom = tags.some(tag => /^condom on penis$/i.test(tag));
     const stretched = inside && !all.some(piece => /\bstretched\b[^.]*\baround\b/i.test(piece))
-        ? [`Her pussy lips are stretched tight around his cock, ${condom ? 'the condom on it' : 'which is'} glistening wet with her juices.`] : [];
+        ? ['Her pussy lips are stretched tight around his cock.'] : [];
     // (and in his ass where it shows, her ring gripping him: the Pussy Grip LoRA's anal grip)
-    const inAss = level !== 'soft' && anal && tags.some(tag => /^anal$/i.test(tag)) && pov && tags.some(tag => BACK_TO_HIM.test(tag));
+    const inAss = level !== 'soft' && anal && (tags.some(tag => /^anal$/i.test(tag)) || analSaid) && pov && tags.some(tag => BACK_TO_HIM.test(tag));
     // A sex position with a man in it is sex, his cock in her: the writer's "doggystyle, sex from behind" with neither drew her
     // alone on all fours (the user's Ayla chat, 2026-12-17)
     const posed = tags.some(tag => /^(?:doggystyle|sex from behind|missionary|cowgirl position|reverse cowgirl position|girl on top|mating press|prone bone|standing sex|spooning|amazon position|full nelson|suspended congress|leg lock)$/i.test(tag))
-        && tags.some(tag => /^(?:1boy|hetero|\d\+?boys|faceless male)$/i.test(tag)) && !tags.some(tag => /^(?:fellatio|deepthroat|paizuri|handjob|footjob|cunnilingus|anilingus|grinding|clothed sex|imminent penetration|after sex)$/i.test(tag));
-    const act = posed && !tags.some(tag => /^(?:sex|vaginal|anal)$/i.test(tag)) ? ['sex', 'vaginal', 'penis'] : [];
-    const extra = [...act, ...sweat, ...wet, ...bounce, ...(inside ? ['pussy juice on penis', 'vulva', 'pussy grip'] : []), ...(inAss ? ['anal grip'] : [])].filter(tag => !tags.some(own => own.toLowerCase() === tag));
+        && (facts.man || tags.some(tag => /^hetero$/i.test(tag))) && !tags.some(tag => /^(?:fellatio|deepthroat|paizuri|handjob|footjob|cunnilingus|anilingus|grinding|clothed sex|imminent penetration|after sex)$/i.test(tag));
+    const act = posed && !tags.some(tag => /^(?:sex|vaginal|anal)$/i.test(tag)) ? ['sex', analSaid ? 'anal' : 'vaginal', 'penis'] : [];
+    const extra = [...act, ...sweat, ...wet, ...bounce, ...(inside ? ['vulva', 'pussy grip'] : []), ...(inAss ? ['anal grip'] : [])].filter(tag => !tags.some(own => own.toLowerCase() === tag));
     return [...tags, ...extra, ...(start < 0 ? [] : all.slice(start)), ...stretched].join(', ');
 }
 
@@ -2682,20 +3232,47 @@ export function condomInMouth(prompt) {
     }
     const kept = tags.filter(tag => !/^(?:condom on tongue|tongue out|long tongue)$/i.test(tag));
     kept.push(...['condom in mouth', 'holding condom', 'used condom'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
-    const plain = sentence.map(piece => piece.replace(/\b(?:resting|lying|draped|laid)?\s*(?:on|across|over) her tongue\b/gi, 'hanging from her lips, its knotted end pinched between her fingers'));
+    // (the verb before it goes with it, as the same form of hang: "lets the condom rest on her tongue" came out "lets the
+    // condom resthanging from her lips")
+    const HANG = { rest: 'hang', rests: 'hangs', rested: 'hung', lie: 'hang', lies: 'hangs', lay: 'hung', sit: 'hang', sits: 'hangs', sat: 'hung' };
+    const plain = sentence.map(piece => piece.replace(/(?:\s+\b(rest|rests|resting|rested|lie|lies|lying|lay|laid|draped|sit|sits|sitting|sat)\b)?\s+(?:on|across|over) her tongue\b/gi,
+        (_, verb) => ` ${HANG[String(verb ?? '').toLowerCase()] ?? 'hanging'} from her lips, its knotted end pinched between her fingers`));
     return [...kept, ...plain].join(', ');
 }
 
 /** What makes sex rough, in the tags or the description's words */
-const ROUGH_TAG = /^(?:rough sex|hair pull|hair pulling|grabbing another's hair|pinned|pinned down|wrist grab|holding another's wrists?|spanking|spanked|restrained|full nelson)$/i;
-// (only what he does: "his hard cock" or "rock hard" isn't rough sex, so "hard" counts only after an act)
-const ROUGH_SAID = /\b(?:harder|rough(?:ly|er)?|pound(?:s|ed|ing)?|slam(?:s|med|ming)?|ramm?(?:s|ed|ing)? (?:into|in)|brutal(?:ly)?|pinning|pinned|(?:fucks?|fucked|fucking|takes?|took|taking|thrusts?|thrusting|drives?|driving|goes|going|rides?|riding)\b[^.,]{0,20}\bhard\b)/i;
+// (the writer's own "pinned", not her wrists held: held above her head, both of them laughing, slow and tender, it
+// came out as rough sex)
+const ROUGH_TAG = /^(?:rough sex|hair pull|hair pulling|grabbing another's hair|pinned|pinned down|spanking|spanked|restrained|full nelson)$/i;
+// (only what he does: "his hard cock" or "rock hard" isn't rough sex, so "hard" counts only right after an act, with no
+// more than her or him between: "she rides his hard cock" isn't; "pinned" about her, not her hair pinned up in a bun;
+// and no bare "rough": his rough hands cradled her face as they made love slowly)
+const ROUGH_SAID = /\b(?:harder|roughly|rougher|rough sex|pound(?:s|ed|ing)?|slam(?:s|med|ming)?|ramm?(?:s|ed|ing)? (?:into|in)|brutal(?:ly)?|(?:fucks?|fucked|fucking|takes?|took|taking|thrusts?|thrusting|drives?|driving|goes|going|rides?|riding|pumps?|pumping)(?: (?:her|him|me|you|it|into her|into him|in|deep|so|really|even))* hard\b(?! (?:cock|dick|shaft|length|penis|erection|member|bulge|nipples?)\b)|(?<!\b(?:hair|bun|braids?|ponytail|fringe|bangs|curls|locks)(?: \w+)?\s)pin(?:s|ned|ning)\b(?! (?:up|back)\b))/i;
+/** ...unless that same part of the sentence makes it soft ("pinning her wrist lightly to the sheet") */
+const SOFTLY = /\b(?:gentl[ey]|lightly|softly|playful(?:ly)?|tender(?:ly)?|teasing(?:ly)?|slow(?:ly)?|loving(?:ly)?)\b/i;
+/** Rough in a blowjob: his hand forcing her head, her mouth or throat taken (not her sucking him harder) */
+const ROUGH_ORAL_TAG = /^(?:hair pull|hair pulling|grabbing another's hair|irrumatio|rough sex)$/i;
+const ROUGH_ORAL_SAID = /\b(?:face-?fuck\w*|throat-?fuck\w*|(?:fucks?|fucking|fucked|pounds?|pounding|thrusts? into|thrusting into|slams? into|slamming into|rams? into|ramming into) (?:her|my) (?:mouth|throat|face)|(?:pulls?|pulling|yanks?|yanking|grips?|gripping|grabs?|grabbing|fists?|fisting|tugs?|tugging) (?:her|my) hair|fists? (?:wrapped |tangled |knotted )?in (?:her|my) hair|hold(?:s|ing)? (?:her|my) head (?:down|still|in place)|forc(?:es?|ing) (?:her|my|himself)|roughly)\b/i;
+/** Her wrists held: her fingers can't twist in the sheets */
+const WRISTS_HELD = /^(?:holding another's wrists?|wrist grab|grabbing another's wrists?|hand on another's wrists?|arms held above head|wrists held above head|pinned wrists|bound wrists|tied up|arms behind back)$/i;
+
+/**
+ * Rough words in a description, part by part of it, each unless softened there.
+ * @param {string} text
+ * @returns {boolean}
+ */
+function roughSaid(text) {
+    return String(text ?? '').split(/[.;!?]+|,\s*/).some(part => ROUGH_SAID.test(part) && !SOFTLY.test(part));
+}
 
 /**
  * Rough sex that looks it: the writer's "pinned" with her laughing into the pillow came out as a gentle lie-down (the
  * user's call, 2026-12-17). Taken hard and deep, her body jolting with each thrust, her fingers twisting in the sheets
- * (or his hands gripping her hips from behind), her face strained; the abstract happy and playful tags go, a grin may
- * stay.
+ * (or his hands gripping her hips from behind), her face strained; the abstract happy and playful tags go, a grin and a
+ * smile with them. Only for him inside her (a blowjob with a rough word got his hips slamming into her): a blowjob made
+ * rough by his hand in her hair is her head held down, her eyes watering and drool, with no thrusting. Her face only
+ * where it's in the picture and free: one mouth (open, or her teeth clenched as she watches the camera), none with her
+ * mouth full; none of it, nor sweat, on two dark silhouettes.
  * @param {string} prompt
  * @param {string} [description]
  * @returns {string}
@@ -2705,26 +3282,38 @@ export function roughSex(prompt, description = '') {
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const sentence = start < 0 ? [] : all.slice(start);
-    if (!isSexAct(tags) || !(tags.some(tag => ROUGH_TAG.test(tag)) || ROUGH_SAID.test(String(description ?? '')))) {
+    const facts = sceneFacts(prompt, description);
+    if (facts.act === 'oral') {
+        return roughOral(prompt, description);
+    }
+    if (!facts.intercourse || !(tags.some(tag => ROUGH_TAG.test(tag)) || roughSaid(description))) {
         return String(prompt ?? '');
     }
     const lying = tags.some(tag => /^(?:lying|lying on stomach|on stomach|prone bone|lying on back|on back|missionary|mating press|face down|top-down bottom-up)$/i.test(tag));
-    const behind = tags.some(tag => /^(?:doggystyle|sex from behind|all fours|on all fours|bent over|standing sex|prone bone)$/i.test(tag));
+    // (taken from behind by its tags: face to face against a wall got his hands on her hips and the doggy ripple)
+    const behind = tags.some(tag => /^(?:doggystyle|sex from behind|all fours|on all fours|bent over|prone bone)$/i.test(tag));
+    const held = tags.some(tag => WRISTS_HELD.test(tag));
+    const pov = tags.some(tag => POV_TAG.test(tag));
     // (a grin or a laugh led even with the rest added: rough sex shows on her face)
     // (him on her seen from the side with his head cut off came out as a headless torso across her: his head in it, his
     // face turned away, held one of two)
-    const onHerSide = tags.some(tag => /^(?:lying on person|on top|prone bone)$/i.test(tag)) && !tags.some(tag => POV_TAG.test(tag));
-    const kept = tags.filter(tag => !/^(?:happy|playful|laughing|cheerful|relaxed|peaceful|smile|light smile|grin|wide grin|smirk|closed mouth)$/i.test(tag) && !(onHerSide && /^head out of frame$/i.test(tag)));
-    if (onHerSide && !kept.some(tag => /^face turned away$/i.test(tag))) {
+    const onHer = tags.some(tag => /^(?:lying on person|prone bone)$/i.test(tag)) && !pov;
+    const dark = facts.silhouette;
+    const kept = tags.filter(tag => !/^(?:happy|playful|laughing|cheerful|relaxed|peaceful|smile|light smile|grin|wide grin|smirk|closed mouth)$/i.test(tag) && !(onHer && /^head out of frame$/i.test(tag)));
+    if (onHer && !kept.some(tag => /^face turned away$/i.test(tag))) {
         kept.push('face turned away');
     }
     const watching = kept.some(tag => /^looking at viewer$/i.test(tag));
+    const face = !facts.herFaceOut && !dark;
+    const mouth = face && !facts.mouthFull;
     // (his hand in her hair is one of his two: with both on her hips too, a third hand appeared in her hair)
     const hairPull = tags.some(tag => /^(?:hair pull|hair pulling|grabbing another's hair|ponytail pull|ponytail pulled|hand in another's hair)$/i.test(tag));
-    const add = ['rough sex', 'deep penetration', ...(lying ? ['sheet grab'] : []), ...(behind && !lying ? [hairPull ? "hand on another's hip" : "hands on another's hips"] : []),
-        'moaning', 'mouth wide open', watching ? 'clenched teeth' : 'eyes squeezed shut', 'tears', 'very sweaty', 'motion lines'];
+    // (one mouth: her mouth wide open beside her teeth clenched drew neither; open mouth and closed eyes are the tags
+    // the model knows, "wide open" and "squeezed shut" go in the sentence)
+    const add = ['rough sex', 'deep penetration', ...(lying && !held ? ['sheet grab'] : []), ...(behind && !lying && !held ? [hairPull ? "hand on another's hip" : "hands on another's hips"] : []),
+        ...(mouth ? (watching ? ['clenched teeth'] : ['moaning', 'open mouth']) : []), ...(face && !watching ? ['closed eyes'] : []), ...(face && !kept.some(tag => /^(?:teary eyes|crying|streaming tears)$/i.test(tag)) ? ['tears'] : []),
+        ...(dark ? [] : ['very sweaty']), 'motion lines'];
     // Her bottom to the camera: it ripples with each thrust (the Thrust Ripple LoRA's trigger for this view)
-    const pov = tags.some(tag => POV_TAG.test(tag));
     const side = tags.some(tag => /^(?:from side|profile|side view)$/i.test(tag));
     const prone = tags.some(tag => /^(?:prone bone|lying on stomach|on stomach)$/i.test(tag));
     const ripple = tags.some(tag => /^reverse cowgirl position$/i.test(tag)) ? 'Ripple reverse cowgirl'
@@ -2734,18 +3323,48 @@ export function roughSex(prompt, description = '') {
     if (ripple && tags.some(tag => /^(?:nude|completely nude|naked|ass|bottomless|bare ass)$/i.test(tag))) {
         add.push('ass ripple', ripple);
     }
-    const pov2 = tags.some(tag => POV_TAG.test(tag));
     // (in his own view the fist in her hair is on his arm, reaching up from the bottom of the frame, not from a corner)
     // (her face to the camera: the fist "near her head" covered it, Sofia's photo; at the back of her head it shows)
     const faceShows = tags.some(tag => /^(?:face turned toward viewer|looking at viewer|looking back|head turned toward viewer)$/i.test(tag));
-    const grip = hairPull ? (pov2 ? `, his arm reaching up from the bottom of the frame to his fist wrapped in her hair ${faceShows ? 'at the back of her head, pulling it back so her face turns toward the camera' : 'near her head, pulling it back'}, his other hand gripping her hip`
+    const grip = hairPull ? (pov ? `, his arm reaching up from the bottom of the frame to his fist wrapped in her hair ${faceShows ? 'at the back of her head, pulling it back so her face turns toward the camera' : 'near her head, pulling it back'}, his other hand gripping her hip`
         : ', one fist wrapped in her hair near her head pulling it back, his other hand gripping her hip')
-        : lying ? ', her fingers twisting in the sheets' : behind ? ', his hands gripping her hips' : '';
+        // (his hand on her wrists is one of his two: not both on her hips as well)
+        : held ? '' : lying ? ', her fingers twisting in the sheets' : behind ? ', his hands gripping her hips' : '';
     // (him lying on her seen from the side came out as a headless torso across her: his body said where it is)
-    const onHer = tags.some(tag => /^(?:lying on person|on top|prone bone)$/i.test(tag)) && !tags.some(tag => POV_TAG.test(tag));
     const body = onHer ? ', his body pressed down along her back, his chest against her shoulders and his arms braced either side of her' : '';
-    const line = `He takes her hard and deep, his hips slamming into her, her whole body jolting and her flesh rippling with the impact of each thrust${body}${grip}.`;
+    const strain = !face ? '' : mouth ? (watching ? ', her teeth clenched' : ', her eyes squeezed shut and her mouth wide open') : watching ? '' : ', her eyes squeezed shut';
+    const line = `He takes her hard and deep, his hips slamming into her, her whole body jolting and her flesh rippling with the impact of each thrust${strain}${body}${grip}.`;
     return [...kept, ...add.filter(tag => !kept.some(own => own.toLowerCase() === tag)), ...sentence, line].join(', ');
+}
+
+/**
+ * A blowjob made rough by him: his hand holding her head in place (or his fist in her hair), her eyes watering and drool
+ * on her chin; no thrusting, no deep penetration, no moan or teeth on a full mouth. (The sentence names no cock: "his
+ * fist ... holding her head down on his cock" read to knownTags as his hand on his own.)
+ * @param {string} prompt
+ * @param {string} [description]
+ * @returns {string}
+ */
+function roughOral(prompt, description = '') {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const facts = sceneFacts(prompt, description);
+    const said = String(description ?? '').split(/[.;!?]+|,\s*/).some(part => ROUGH_ORAL_SAID.test(part) && !SOFTLY.test(part));
+    if (facts.herFaceOut || facts.silhouette || !(tags.some(tag => ROUGH_ORAL_TAG.test(tag)) || said)) {
+        return String(prompt ?? '');
+    }
+    const hairPull = tags.some(tag => /^(?:hair pull|hair pulling|grabbing another's hair|ponytail pull|ponytail pulled)$/i.test(tag)) || /\b(?:hair pull\w*|(?:pulls?|pulling|yanks?|yanking|grips?|gripping|grabs?|grabbing|fists?|fisting|tugs?|tugging) (?:her|my) hair|fists? (?:wrapped |tangled |knotted )?in (?:her|my) hair)\b/i.test(String(description ?? ''));
+    // (rough sex and deep penetration are his hips: the writer's on a blowjob went too)
+    const kept = tags.filter(tag => !/^(?:happy|playful|laughing|cheerful|relaxed|peaceful|smile|light smile|grin|wide grin|smirk|rough sex|deep penetration)$/i.test(tag));
+    // (his hand already on her head as the writer put it: no second one)
+    const held = kept.some(tag => /^(?:hands? on another's head|holding another's head|grabbing another's head|hands? in another's hair)$/i.test(tag));
+    const crying = kept.some(tag => /^(?:tears|teary eyes|crying|streaming tears)$/i.test(tag));
+    const add = [...(hairPull || held ? [] : ["hand on another's head"]), ...(crying ? [] : ['tears']), 'drooling'].filter(tag => !kept.some(own => own.toLowerCase() === tag));
+    const line = hairPull ? 'His fist is wrapped in her hair, keeping her head in place, her eyes watering and drool running down her chin.'
+        : held ? 'Her eyes are watering, drool running down her chin.'
+            : 'His hand grips the back of her head, keeping it in place, her eyes watering and drool running down her chin.';
+    return [...kept, ...add, ...(start < 0 ? [] : all.slice(start)), line].join(', ');
 }
 
 /**
@@ -2753,15 +3372,25 @@ export function roughSex(prompt, description = '') {
  * pulled to his chest, her face pressed between his buttocks. Through his own eyes it can't be drawn (his balls hide his
  * ass): her tongue went on his cock, or under his balls (the test set, 2026-12-17), so his view becomes the side shot
  * (the user's call: "we won't do pov"). Two of two showed it. Her hands hold the backs of his thighs: "her hand stroking his
- * cock" from behind him drew a second cock in her hand. Him on her is the Anilingus LoRA's.
+ * cock" from behind him drew a second cock in her hand. Him on her is the Anilingus LoRA's: who licks whom by the words,
+ * then by her pose (on all fours, his cock in the picture too, "he licks her from behind" was turned into her on him).
+ * ("sucking anus" is the LoRA's trigger and "piledriver variant" its pose word, in the tags that held two of two.)
  * @param {string} prompt
+ * @param {string} [description]
  * @returns {{ prompt: string, side: boolean }}
  */
-export function herRimming(prompt) {
+export function herRimming(prompt, description = '') {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     if (!tags.some(tag => /^anilingus$/i.test(tag)) || !tags.some(tag => /^(?:penis|testicles|handjob)$/i.test(tag))) {
+        return { prompt: String(prompt ?? ''), side: false };
+    }
+    const said = `${(start < 0 ? [] : all.slice(start)).join(', ')} ${String(description ?? '')}`;
+    const hers = /\b(?:she|her (?:tongue|mouth|lips|face))\b[^.]{0,40}\bhis (?:ass|asshole|anus|butt|buttocks|cheeks|rear|hole)\b|\b(?:rims?|rimming|tongues?|tonguing)\s+him\b/i.test(said);
+    const his = /\b(?:he|his (?:tongue|mouth|lips|face))\b[^.]{0,40}\b(?:her (?:ass|asshole|anus|butt|buttocks|cheeks|rear|hole)|(?:licks?|licking|eats?|eating|rims?|rimming|tongues?|tonguing) her)\b/i.test(said);
+    const presenting = tags.some(tag => /^(?:all fours|on all fours|bent over|top-down bottom-up|ass up|face down|presenting|spread ass|lying on stomach|on stomach)$/i.test(tag));
+    if (!hers && (his || presenting)) {
         return { prompt: String(prompt ?? ''), side: false };
     }
     // His view's framing, her chest (pressed down, out of sight: her breasts' tags made her bottom loom behind her head),
@@ -2778,14 +3407,20 @@ export function herRimming(prompt) {
  * His mouth on her thighs or her pussy seen through her own eyes: the Female POV LoRA warped her legs, and without it the
  * view turned to the front anyway (the test set, 2026-12-17). Drawn from the side it held, two of two: her sitting on the
  * edge (or lying back) with her knees apart, him kneeling between them, his face turned into her (the user's call).
+ * A kiss on a thigh or a face between legs is his only when it's no one else's: with his cock in it, "she kisses his
+ * inner thigh" became him kneeling between hers.
  * @param {string} prompt
+ * @param {string} [description]
  * @returns {{ prompt: string, side: boolean }}
  */
-export function herViewOral(prompt) {
+export function herViewOral(prompt, description = '') {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
-    const oral = tags.find(tag => /^(?:cunnilingus|licking pussy|kissing thigh|licking thigh|face between thighs|head between thighs|head between legs|thigh kiss)$/i.test(tag));
+    const said = `${(start < 0 ? [] : all.slice(start)).join(', ')} ${String(description ?? '')}`;
+    const hersOnHim = tags.some(tag => /^(?:penis|erection|testicles|fellatio|handjob|licking penis|kissing penis)$/i.test(tag))
+        || /\b(?:she|her (?:lips|mouth|tongue))\b[^.]{0,30}\b(?:kiss\w*|lick\w*|nuzzl\w*)\b[^.]{0,20}\bhis\b/i.test(said);
+    const oral = tags.find(tag => /^(?:cunnilingus|licking pussy)$/i.test(tag) || (!hersOnHim && /^(?:kissing thigh|licking thigh|face between thighs|head between thighs|head between legs|thigh kiss)$/i.test(tag)));
     if (!oral || !tags.some(tag => /^female pov$/i.test(tag))) {
         return { prompt: String(prompt ?? ''), side: false };
     }
@@ -2793,11 +3428,14 @@ export function herViewOral(prompt) {
     const surface = (tags.find(tag => /^sitting on (?:counter|kitchen counter|table|desk|bed|couch|sofa|chair|edge of bed)$/i.test(tag)) ?? '').replace(/^sitting on /i, '');
     const kept = tags.filter(tag => !/^(?:pov|female pov|female pov looking down her breasts|pov hands|looking down|from above|close-up|head out of frame|leaning forward|head down)$/i.test(tag));
     const at = kept.findIndex(tag => /^(?:night|day|indoors|outdoors|bedroom|kitchen|living room|apartment)$/i.test(tag));
-    kept.splice(at < 0 ? kept.length : at, 0, ...['from side', 'faceless male'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
-    const mouth = /cunnilingus|licking pussy/i.test(oral) ? 'his mouth on her pussy' : 'his face turned into her inner thigh, kissing it';
+    // (two women and no man in it: the one between her thighs is a woman; "he" and faceless male drew a man there)
+    const women = tags.some(tag => /^(?:2girls|multiple girls|yuri)$/i.test(tag)) && !sceneFacts(prompt, description).man;
+    kept.splice(at < 0 ? kept.length : at, 0, ...['from side', ...(women ? [] : ['faceless male'])].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    const whose = women ? 'her' : 'his';
+    const mouth = /cunnilingus|licking pussy/i.test(oral) ? `${whose} mouth on her pussy` : `${whose} face turned into her inner thigh, kissing it`;
     const her = lying ? 'she lies back with her knees apart' : `she sits on the edge of the ${surface || 'bed'} with her knees apart`;
     const sentence = (start < 0 ? [] : all.slice(start)).filter(piece => !/\b(?:seen through her|her own eyes|her view|looking down at|down at him)\b/i.test(piece));
-    return { prompt: [...kept, `From the side, ${her}, and he kneels between her thighs, ${mouth}, one hand on her knee.`, ...sentence].join(', '), side: true };
+    return { prompt: [...kept, `From the side, ${her}, and ${women ? 'the other woman' : 'he'} kneels between her thighs, ${mouth}, one hand on her knee.`, ...sentence].join(', '), side: true };
 }
 
 /**
@@ -2817,8 +3455,9 @@ export function mouthFinishFocus(prompt, description = '') {
     // sentences start, and hid "cum in mouth" after it)
     const has = re => all.some(piece => re.test(piece));
     const mouth = has(/^(?:cum in mouth|cum on tongue|facial|cum on face|cum on lips|cum in throat|swallowing)$/i);
-    const lowerSaid = /\b(?:pussy|thighs?|legs?|hips|knees|creampie|dripping from her|between her legs|full body|whole body|lap|ass|bottom)\b/i.test(String(description ?? ''));
-    const sexNow = has(/^(?:sex|vaginal|anal|cum in pussy|cumdrip|creampie)$/i);
+    // (her lower body, not his: "she kneels between his legs" kept her pussy and juices on a facial)
+    const lowerSaid = /(?<!\bhis )\b(?:pussy|thighs?|legs?|hips|knees|creampie|dripping from her|between her legs|full body|whole body|lap|ass|bottom)\b/i.test(String(description ?? ''));
+    const sexNow = sceneFacts(prompt, description).intercourse || has(/^(?:sex|vaginal|anal|cum in pussy|cumdrip|creampie)$/i);
     if (!mouth || lowerSaid || sexNow || has(/^(?:full body|wide shot|very wide shot)$/i)) {
         return String(prompt ?? '');
     }
@@ -2828,6 +3467,26 @@ export function mouthFinishFocus(prompt, description = '') {
         kept.push('upper body');
     }
     return [...kept, ...(start < 0 ? [] : all.slice(start).filter(piece => !lower.test(piece)))].join(', ');
+}
+
+/** "Taken from the pillow behind her", "from behind her" (not "from behind her back") */
+const TAKEN_FROM_BEHIND = /\btaken from (?:the |a |his |her )?(?:\w+ )?(?:\w+ )?behind her\b|\bfrom (?:right )?behind her\b(?![^.]{0,20}\bback\b)/i;
+const RIDING_HIM = /^(?:cowgirl position|girl on top|straddling|riding|reverse cowgirl position)$/i;
+/** ...from where his head lies under her */
+const HIS_PILLOW = /\b(?:pillow|his head|where he lies|beneath her|under her)\b/i;
+
+/**
+ * Whether the picture is taken from his pillow behind her as she rides him: his own view lying down (see takenFromBehind),
+ * whoever's phone it is, so the camera is decided as his view before its steps run.
+ * @param {string} prompt The writer's tags
+ * @param {string} [description]
+ * @returns {boolean}
+ */
+export function fromHisPillow(prompt, description = '') {
+    const said = String(description ?? '');
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    return TAKEN_FROM_BEHIND.test(said) && HIS_PILLOW.test(said) && (start < 0 ? all : all.slice(0, start)).some(tag => RIDING_HIM.test(tag));
 }
 
 /**
@@ -2841,23 +3500,34 @@ export function mouthFinishFocus(prompt, description = '') {
  */
 export function takenFromBehind(prompt, description = '') {
     const said = String(description ?? '');
-    if (!/\btaken from (?:the |a |his |her )?(?:\w+ )?(?:\w+ )?behind her\b|\bfrom (?:right )?behind her\b(?![^.]{0,20}\bback\b)/i.test(said)) {
+    if (!TAKEN_FROM_BEHIND.test(said)) {
         return String(prompt ?? '');
     }
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
-    const riding = tags.some(tag => /^(?:cowgirl position|girl on top|straddling|riding|reverse cowgirl position)$/i.test(tag));
+    const riding = tags.some(tag => RIDING_HIM.test(tag));
     const kept = tags.filter(tag => !/^(?:from front|looking at viewer|facing viewer|eye contact|straight-on)$/i.test(tag))
         .map(tag => (riding && /^cowgirl position$/i.test(tag) ? 'reverse cowgirl position' : tag));
     // (from the pillow, riding him, it's his own view lying down: from behind alone drew him half sitting up)
-    const hisHead = riding && /\b(?:pillow|his head|where he lies|beneath her|under her)\b/i.test(said);
+    const hisHead = riding && HIS_PILLOW.test(said);
     kept.push(...['from behind', 'back', 'facing away', ...(riding ? ['reverse cowgirl position'] : []), ...(hisHead ? ['pov', 'lying on back', 'sex from behind', 'ass'] : [])]
         .filter(tag => !kept.some(own => own.toLowerCase() === tag)));
     const other = /\b(?:camera|phone)\b[^.,]{0,30}\b(?:on|against|propped on)\b[^.,]{0,10}\b(?:the )?(dresser|nightstand|shelf|desk|table|lamp|wall)\b/i.exec(said);
     const sentence = (start < 0 ? [] : all.slice(start)).map(piece => piece.replace(/\bfacing the camera\b/gi, 'facing away from the viewer'));
     const view = hisHead ? ['Seen from where his head lies on the pillow, looking down along his own body lying flat on his back on the bed, his chest at the bottom of the frame, as she rides him facing away.'] : [];
     return [...kept, ...view, ...sentence, ...(other ? [`Ahead of her, her phone stands on the ${other[1].toLowerCase()} filming her, its small red recording light on.`] : [])].join(', ');
+}
+
+/**
+ * The description has her eyes on this picture's camera: its lens, the camera, the phone taking it. Not her own phone she
+ * looks at ("curled on the couch looking at her phone" got her eyes turned to the lens), nor his eyes. One test for
+ * eyesToLens and sexGaze: their own copies had drifted, and one put her eyes on the lens that the other took away.
+ * @param {string} description
+ * @returns {boolean}
+ */
+function eyesOnLensSaid(description) {
+    return /\b(?<!\bhis )(?:eyes?|looks?|looking|gazes?|gazing|stares?|staring|glanc\w*)\b[^.]{0,30}\b(?:lens|camera|(?<!\b(?:her|his|their|own) )phone(?! ?(?:'s )?screen))\b/i.test(String(description ?? ''));
 }
 
 /**
@@ -2870,7 +3540,7 @@ export function takenFromBehind(prompt, description = '') {
  */
 export function eyesToLens(prompt, description = '') {
     const said = String(description ?? '');
-    if (!/\b(?:eyes?|looks?|looking|gaze|gazing|staring|stares|glanc\w*)\b[^.]{0,30}\b(?:lens|camera|phone)\b/i.test(said)) {
+    if (!eyesOnLensSaid(said)) {
         return String(prompt ?? '');
     }
     const all = splitTags(prompt);
@@ -2887,17 +3557,47 @@ export function eyesToLens(prompt, description = '') {
         }
     });
     kept.splice(at, 0, 'looking at viewer', 'sideways glance');
-    const oral = tags.some(tag => /^(?:fellatio|irrumatio|penis in mouth|deepthroat)$/i.test(tag));
+    const facts = sceneFacts(prompt, said);
+    const oral = facts.oral && facts.mouthFull;
     const lead = oral
         ? 'Her head stays turned to him with his cock in her mouth, but her eyes glance sideways straight into the camera.'
         : 'Her head stays turned where it is, but her eyes glance sideways straight into the camera.';
     return [...kept, lead, ...(start < 0 ? [] : all.slice(start))].join(', ');
 }
 
+/** Up to her own fist at the base of him: her lips meet it */
+const TO_FIST_SAID = /\b(?:up|down) to her (?:own )?fist\b|\blips? (?:meet|met|meeting|touch\w*) her (?:own )?fist\b/i;
+/** ...her fist at the base, which leaves the depth to the rest of the words ("only the head" with it is the tip) */
+const FIST_SAID = /\bher (?:own )?fist (?:is |stays )?(?:wrapped |closed |curled )?(?:at|round|around|on) the (?:base|root)\b/i;
+/** All of him: down her throat, to the base, her nose to his belly (not a ball gag) */
+const DEEP_SAID = /\bdeep ?throat\w*|\b(?:down|in(?:to)?)\s+(?:her|the|my)\s+throat\b|\ball the way (?:in|down)\b|\bto the (?:base|root|hilt)\b|(?<!\bball\s)\bgag(?:s|ging|ged)?\b|\bwhole (?:length|cock|thing|shaft)\b|\bballs[- ]deep\b|\bnose\s+(?:\w+\s+){0,2}?(?:against|pressed|buried|to|in|into)\s+(?:his|your|the)\s+(?:belly|stomach|abs|pubic hair|pubes|crotch|groin)\b|\bnose (?:against|pressed|buried)\b|\bface (?:pressed |buried )?(?:in(?:to)?|against) (?:his|your) (?:crotch|groin|pubic hair)\b/i;
+/** Only the tip or head, in so many words */
+const ONLY_TIP_SAID = /\b(?:just|only)\s+(?:the\s+)?(?:tip|head)\b|\b(?:tip|head)\s+of\s+(?:his|the|your)\s+(?:[\w-]+\s+)?(?:cock|dick|penis|shaft)\b/i;
+/** ...or teasing, licking or kissing it (said of him, not "she licks her lips") */
+const TIP_SAID = /\b(?:teas|lick|kiss|flick|swirl)\w*\s+(?:(?:his|the|your|its)\s+(?:[\w-]+\s+)?)?(?:tip|head|cock|dick|penis|shaft|length|balls|him|it)\b|\b(?:tongue|lips?|mouth)\b[^.;,]{0,20}\b(?:around|over|on|under|along)\s+(?:just\s+)?(?:his|the|your|its)\s+(?:[\w-]+\s+)?(?:tip|head)\b/i;
+/** A sentence that already says how deep */
+const DEPTH_SHOWN = /\bhalf of his cock\b|\bhalf his length\b|\bhis whole length\b|\bpressed flat against his crotch\b|\bto meet her own fist\b/i;
+
 /**
- * How much of him is in her mouth, by what the story says: the model draws a blowjob as the tip alone (Sofia's frame,
- * 2026-12-17). The tip when she teases, licks or kisses it; all of him when the story says deep or down her throat;
- * otherwise about half, which drew a third to a half on the test seeds.
+ * How deep he is in her mouth by the story's own words, the one reading of it that fixPovScene, strokesTheBase and
+ * oralDepth all follow: up to her fist at the base, all the way (down her throat, to the base, her nose to his belly),
+ * only the tip (teasing, licking, kissing it), or '' when it doesn't say; "only the head" in so many words wins over
+ * her fist at the base and over deep words.
+ * @param {string} said The description
+ * @returns {'fist' | 'deep' | 'tip' | ''}
+ */
+function depthSaid(said) {
+    const text = String(said ?? '');
+    // (in that order: "her fist around the base of his cock… only the head is in her mouth" is the tip, ayla-replay2 #16)
+    return TO_FIST_SAID.test(text) ? 'fist' : ONLY_TIP_SAID.test(text) ? 'tip' : DEEP_SAID.test(text) ? 'deep'
+        : FIST_SAID.test(text) ? 'fist' : TIP_SAID.test(text) ? 'tip' : '';
+}
+
+/**
+ * How much of him is in her mouth, by what the story says (depthSaid): the model draws a blowjob as the tip alone
+ * (Sofia's frame, 2026-12-17). The tip when she teases, licks or kisses it (no deepthroat then, the writer's or
+ * fixPovScene's); all of him when the story says deep or down her throat; otherwise about half, which drew a third to a
+ * half on the test seeds. Nothing when a sentence already says how deep, or the writer's deepthroat stands unsaid.
  * @param {string} prompt
  * @param {string} [description]
  * @returns {string}
@@ -2906,15 +3606,24 @@ export function oralDepth(prompt, description = '') {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
-    const sucking = tags.some(tag => /^(?:fellatio|irrumatio|penis in mouth)$/i.test(tag));
-    const set = tags.some(tag => /^(?:deepthroat|licking penis|kissing penis|penis on tongue|tongue out|cum on tongue|cum in mouth|after fellatio)$/i.test(tag));
-    const said = String(description ?? '');
-    if (!sucking || set || /\b(?:tip|teas\w*|kiss\w*|lick\w*|flick\w*|swirl\w*|head of (?:his|the) (?:cock|dick|penis))\b/i.test(said)) {
+    const rest = start < 0 ? [] : all.slice(start);
+    const has = (/** @type {RegExp} */ re) => tags.some(tag => re.test(tag));
+    const sucking = has(/^(?:fellatio|irrumatio|penis in mouth|deepthroat)$/i);
+    if (!sucking || has(/^(?:licking penis|kissing penis|penis on tongue|tongue out|cum on tongue|cum in mouth|after fellatio)$/i)) {
         return String(prompt ?? '');
     }
-    const rest = start < 0 ? [] : all.slice(start);
-    if (/\b(?:deep ?throat\w*|down (?:her|the) throat|in(?:to)? her throat|all the way (?:in|down)|to the (?:base|root|hilt)|gag(?:s|ging|ged)?|whole (?:length|cock|thing)|balls[- ]deep|nose (?:against|pressed|buried))\b/i.test(said)) {
-        return [...tags, 'deepthroat', ...rest, 'His whole length is down her throat, her lips pressed to the base of his cock.'].join(', ');
+    const depth = depthSaid(description);
+    const deepthroat = has(/^deepthroat$/i);
+    if (depth === 'tip') {
+        // (her mouth on him still: deepthroat alone becomes fellatio)
+        const kept = has(/^(?:fellatio|irrumatio|penis in mouth)$/i) ? tags.filter(tag => !/^deepthroat$/i.test(tag)) : tags.map(tag => (/^deepthroat$/i.test(tag) ? 'fellatio' : tag));
+        return deepthroat ? [...kept, ...rest].join(', ') : String(prompt ?? '');
+    }
+    if (rest.some(piece => DEPTH_SHOWN.test(piece)) || (deepthroat && depth !== 'deep')) {
+        return String(prompt ?? '');
+    }
+    if (depth === 'deep') {
+        return [...tags, ...(deepthroat ? [] : ['deepthroat']), ...rest, 'His whole length is down her throat, her lips pressed to the base of his cock.'].join(', ');
     }
     return [...tags, ...rest, 'Half his length is in her mouth, her lips stretched around his shaft and her cheeks hollowed as she sucks.'].join(', ');
 }
@@ -2963,8 +3672,9 @@ export function closerSex(prompt) {
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const rest = start < 0 ? [] : all.slice(start);
-    const sex = tags.some(tag => /^(?:sex|vaginal|anal|standing sex|sex from behind|doggystyle|missionary|cowgirl position|reverse cowgirl position|prone bone|mating press|spooning)$/i.test(tag));
-    const wide = tags.some(tag => /^(?:wide shot|very wide shot|full body)$/i.test(tag));
+    const sex = sceneFacts(prompt).intercourse;
+    // (wide by its tags, or framed no closer at all: fixCamera leaves sex unframed for this)
+    const wide = tags.some(tag => /^(?:wide shot|very wide shot|full body)$/i.test(tag)) || !tags.some(tag => /^(?:cowboy shot|upper body|close-up|portrait|lower body|head out of frame)$/i.test(tag));
     if (!sex || !wide) {
         return { prompt: String(prompt ?? ''), changed: false };
     }
@@ -3048,7 +3758,7 @@ export function hairShadeAsTagged(prompt) {
         return String(prompt ?? '');
     }
     const tags = all.slice(0, start);
-    const SHADE = /\b(?:dark|dirty|ash|ashy|honey|golden|light|pale|strawberry|sandy|deep|bright|platinum)[- ](blonde?|brown|red|brunette)\b/gi;
+    const SHADE = /\b(?:dark|dirty|ash|ashy|honey|golden|light|pale|strawberry|sandy|deep|bright|platinum)[- ](blonde?|brown|red)\b/gi;
     const plain = (/** @type {string} */ colour) => tags.some(tag => tag.toLowerCase() === `${colour.toLowerCase().replace(/^blond$/, 'blonde')} hair`);
     let changed = false;
     const rest = all.slice(start).map(piece => piece.replace(SHADE, (whole, colour) => {
@@ -3060,6 +3770,11 @@ export function hairShadeAsTagged(prompt) {
     }));
     return changed ? [...tags, ...rest].join(', ') : String(prompt ?? '');
 }
+
+/** Words that end a clause, or start hers: "his fist in her hair, her hand holding his cock" is no hand of his on it */
+const SAME_CLAUSE = '(?:(?!\\b(?:she|her|hers|while|as|and|but|then)\\b)[^.,;])';
+/** His own hand round his cock, in one clause */
+const HIS_OWN_HAND = new RegExp(`\\b(?:a man's|his) (?:own )?(?:hand|fist)\\b${SAME_CLAUSE}{0,60}?\\b(?:grips?|gripping|wrapped|round|around|strok\\w*|pump\\w*|holds?|holding)\\b${SAME_CLAUSE}{0,25}?\\bhis (?:own )?(?:bare )?(?:\\w+ )?(?:cock|penis|shaft|dick)\\b`, 'i');
 
 /**
  * Words the writer tags with that the model doesn't know, as the tags it does (Ayla's chat, 2026-12-17): "big gold hoops"
@@ -3104,7 +3819,7 @@ export function knownTags(prompt, description = '') {
         } else if (/^pubic hair$/i.test(tag) && has(/^(?:1boy|hetero|penis)$/i) && has(/^shaved pussy$/i)) {
             push('male pubic hair');
         } else if (/^(?:hand on penis|penis grab|holding penis)$/i.test(tag)
-            && /\b(?:a man's|his) (?:own )?(?:hand|fist)\b[^.]{0,60}?\b(?:grips?|gripping|wrapped|round|around|strok\w*|pump\w*|holds?|holding)\b[^.]{0,25}?\bhis (?:own )?(?:bare )?(?:\w+ )?(?:cock|penis|shaft|dick)\b/i.test(said)) {
+            && HIS_OWN_HAND.test(said)) {
             push('male masturbation');
         } else if (/^cum$/i.test(tag) && !has(/^(?:ejaculation|facial|cumshot|after ejaculation|cum (?:on|in) \w+|cum on \w+ \w+)$/i)
             && !/\b(?:cum(?:s|ming)?|came|comes|finish\w*|spurt\w*|load)\b/i.test(String(description ?? ''))) {
@@ -3162,15 +3877,13 @@ export function knownTags(prompt, description = '') {
  * @returns {string}
  */
 export function asideAsSaid(prompt, description = '') {
-    if (!/\b(?:pushed|pulled|tugged|moved|hooked|shoved|held|nudged)\s+(?:\w+\s+){0,2}aside\b|\baside\b/i.test(String(description ?? ''))) {
+    // (her panties aside, not her phone tossed aside: see asideStays)
+    if (!asideStays(prompt, description)) {
         return String(prompt ?? '');
     }
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
-    if (tags.some(tag => /^(?:sex|vaginal|anal|penetration|imminent penetration)$/i.test(tag))) {
-        return String(prompt ?? '');
-    }
     const leg = tags.find(tag => / around one leg$/i.test(tag));
     if (!leg) {
         return String(prompt ?? '');
@@ -3194,7 +3907,11 @@ export function herOwnEyes(prompt) {
     if (!rest.some(piece => /\bthrough her own eyes\b|\bher own (?:view|pov)\b/i.test(piece)) || tags.some(tag => /^female pov$/i.test(tag))) {
         return String(prompt ?? '');
     }
-    const kept = tags.filter(tag => !/^(?:from side|from front|from behind|from below)$/i.test(tag));
+    // Her own eyes are the camera: no selfie, and alone in it she can't look at the viewer (a selfie stayed "selfie,
+    // looking at viewer, female pov, pov")
+    const alone = !tags.some(tag => /^(?:\d+\s*boys?|multiple boys)$/i.test(tag));
+    const kept = tags.filter(tag => !/^(?:from side|from front|from behind|from below|mirror selfie)$/i.test(tag) && !SELFIE_TAG.test(tag)
+        && !(alone && /^(?:looking at viewer|eye contact|looking at camera)$/i.test(tag)));
     const at = Math.max(0, kept.findIndex(tag => /^(?:pov|1girl|solo)$/i.test(tag)));
     kept.splice(at, 0, ...['female pov', 'pov'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
     return [...kept, ...rest].join(', ');
@@ -3255,50 +3972,107 @@ export function oralIsNotSex(prompt) {
 
 /** A face that says something in sex (bland ones, blush, open mouth, a smile, don't count) */
 const STRONG_FACE = /^(?:moaning|closed eyes|eyes closed|half-closed eyes|rolling eyes|eyes rolled back|ahegao|head back|tongue out|drooling|tears|crying|biting lip|biting own lip|clenched teeth|furrowed brow|eyes squeezed shut|panting|torogao|wince|pleasure face|wavy mouth|mouth wide open|parted lips)$/i;
+// (Danbooru's own tags: "eyes squeezed shut" and "mouth wide open" aren't, closed eyes and open mouth are)
 const FACE_POOLS = {
     soft: ['parted lips', 'half-closed eyes', 'biting own lip', 'furrowed brow'],
-    hot: ['half-closed eyes', 'head back', 'eyes closed', 'furrowed brow', 'biting own lip', 'panting'],
-    peak: ['eyes rolled back', 'mouth wide open', 'tongue out', 'drooling', 'eyes squeezed shut', 'head back', 'clenched teeth', 'tears'],
+    hot: ['half-closed eyes', 'head back', 'closed eyes', 'furrowed brow', 'biting own lip', 'panting'],
+    peak: ['eyes rolled back', 'open mouth', 'tongue out', 'drooling', 'closed eyes', 'head back', 'clenched teeth', 'tears'],
 };
 const CLOSED_EYES = /^(?:eyes closed|closed eyes|eyes squeezed shut|eyes rolled back)$/i;
+/** A pick for her eyes, and one for her mouth: one of each at most, none where the prompt already gives that part */
+const EYES_PICK = /^(?:half-closed eyes|closed eyes|eyes rolled back)$/i;
+const MOUTH_PICK = /^(?:parted lips|biting own lip|panting|open mouth|tongue out|drooling|clenched teeth)$/i;
+const EYES_GIVEN = /^(?:(?:closed|half-closed|wide|narrowed|rolling|empty|heart-shaped|crazy) eyes|eyes (?:closed|squeezed shut|rolled back)|one eye closed|wink|ahegao|torogao|bedroom eyes|crying|tears|sleepy)$/i;
+const MOUTH_GIVEN = /^(?:(?:[\w-]+ )*(?:smile|grin|smirk|laugh|laughing|pout|frown)|:[dop3]|;d|(?:open|closed) mouth|mouth wide open|(?:parted|biting|licking|pursed) lips?|lip biting|biting (?:own )?lip|clenched teeth|tongue out|wavy mouth|drooling|ahegao|torogao|panting)$/i;
+
+/**
+ * A pick that stays the same for the same prompt, so a redraw of it keeps the face it had (as addCumshot's picks do).
+ * @param {string} text
+ * @returns {() => number}
+ */
+function promptRandom(text) {
+    let seed = [...String(text ?? '')].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) >>> 0, 13);
+    return () => {
+        seed = (seed + 0x6D2B79F5) >>> 0;
+        let mixed = Math.imul(seed ^ (seed >>> 15), seed | 1);
+        mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+        return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+/** Not hers in sex: her mouth on him, or his on her */
+const NOT_HER_FACE_ACT = /^(?:cunnilingus|anilingus|paizuri)$/i;
+
+/**
+ * Her eyes on the camera in sex as the view has them: from a phone set down or someone else's camera she isn't posing,
+ * so looking at viewer goes, unless the description has her eyes on this picture's camera or an earlier step turned
+ * them to it (eyesToLens' sideways glance). Frames had her staring into the lens mid-sex (the user's call,
+ * 2026-12-17). Settled before roughSex, which picks her clenched teeth for eyes on the camera.
+ * @param {string} prompt
+ * @param {{ posing?: boolean, description?: string }} [how] posing: her own selfie or mirror selfie, or his view, where
+ *   looking at the camera is looking at him
+ * @returns {{ prompt: string, negative: string[] } | null}
+ */
+export function sexGaze(prompt, { posing = false, description = '' } = {}) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const facts = sceneFacts(prompt, description);
+    if (!facts.intercourse || facts.oral || tags.some(tag => NOT_HER_FACE_ACT.test(tag)) || posing || eyesOnLensSaid(description)
+        || tags.some(tag => /^sideways glance$/i.test(tag)) || !tags.some(tag => /^looking at viewer$/i.test(tag))) {
+        return null;
+    }
+    return { prompt: [...tags.filter(tag => !/^looking at viewer$/i.test(tag)), ...(start < 0 ? [] : all.slice(start))].join(', '), negative: ['looking at viewer'] };
+}
 
 /**
  * Her face in sex with some range, as hot as the moment: a slow or shy time parted lips or a bitten lip, most sex
- * moaning with her eyes half-closed or her head back, the peak or rough sex her eyes rolled back or squeezed shut, her
- * mouth wide open, her tongue out. A new pick each time, only where her face is a bland one; what the writer gave her
- * mood stays. From a phone set down or someone else's camera she isn't posing: looking at viewer goes, unless the
- * description has her look at it. Frames had her staring into the lens mid-sex (the user's call, 2026-12-17).
+ * moaning with her eyes half-closed or her head back, the peak or rough sex her eyes rolled back or shut, her mouth open,
+ * her tongue out. Only where her face is a bland one; what the writer gave her mood stays. Picked by the prompt's own
+ * text, so a redraw keeps it. Her eyes on the camera as sexGaze settles them. Nothing where her face isn't in the
+ * picture (cropped, turned away, two silhouettes) or her mouth is full (a gag, his cock, a kiss), and no eyes shut, or
+ * half-closed, that an earlier step opened for the camera (looking up into it, half-closed eyes looked down).
  * @param {string} prompt
- * @param {{ propped?: boolean, posing?: boolean, description?: string, rand?: () => number }} [how] posing: her own
- *   selfie or his view, where looking at the camera is looking at him
+ * @param {{ posing?: boolean, description?: string, rand?: () => number }} [how] posing: as sexGaze has it
  * @returns {{ prompt: string, negative: string[] } | null}
  */
-export function sexFace(prompt, { posing = false, description = '', rand = Math.random } = {}) {
-    const all = splitTags(prompt);
-    const start = sentenceStart(all);
-    let tags = start < 0 ? all : all.slice(0, start);
-    const oral = tags.some(tag => /^(?:fellatio|deepthroat|irrumatio|licking penis|cunnilingus|anilingus|paizuri)$/i.test(tag));
-    if (!isSexAct(tags) || oral) {
+export function sexFace(prompt, { posing = false, description = '', rand = promptRandom(prompt) } = {}) {
+    const facts = sceneFacts(prompt, description);
+    if (!facts.intercourse || facts.oral || facts.tags.some(tag => NOT_HER_FACE_ACT.test(tag))) {
         return null;
     }
-    const negative = [];
-    const looksAtIt = /\b(?:looks?|looking|stares?|staring|gazes?|eyes)\b[^.]{0,25}\b(?:camera|phone|lens)\b/i.test(String(description ?? ''));
-    if (!posing && !looksAtIt && tags.some(tag => /^looking at viewer$/i.test(tag))) {
-        tags = tags.filter(tag => !/^looking at viewer$/i.test(tag));
-        negative.push('looking at viewer');
-    }
+    const gaze = sexGaze(prompt, { posing, description });
+    const negative = gaze?.negative ?? [];
+    const all = splitTags(gaze?.prompt ?? prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const settled = () => (negative.length ? { prompt: all.join(', '), negative } : null);
     // (her face away from the camera with nothing turning it: nothing to give it)
     const back = tags.some(tag => /^(?:from behind|back|facing away|top-down bottom-up)$/i.test(tag)) && !tags.some(tag => /^(?:looking back|looking at viewer|from side|profile)$/i.test(tag));
     const strong = tags.filter(tag => STRONG_FACE.test(tag));
-    if (back || strong.length >= 2) {
-        return negative.length ? { prompt: [...tags, ...(start < 0 ? [] : all.slice(start))].join(', '), negative } : null;
+    if (back || facts.herFaceOut || facts.silhouette || facts.mouthFull || strong.length >= 2) {
+        return settled();
     }
     const level = tags.some(tag => HEAT_PEAK.test(tag)) ? 'peak' : tags.some(tag => HEAT_SOFT.test(tag) || SHY_FACE.test(tag)) ? 'soft' : 'hot';
     const watching = tags.some(tag => /^looking at viewer$/i.test(tag));
-    const pool = FACE_POOLS[level].filter(tag => !tags.some(own => own.toLowerCase() === tag) && !(watching && CLOSED_EYES.test(tag)));
+    // (fixCamera and fixPovEyes take half-closed eyes out when she looks up into the camera, eyesToLens when she glances
+    // into it: put back, the lint found them re-added on 9 pictures)
+    const opened = watching && tags.some(tag => /^(?:looking up|from above|sideways glance)$/i.test(tag));
+    // (in his view of her on her back her head back is toward the headboard: fixPovBody takes it out, or her face came
+    // out upside down)
+    const onBackForHim = tags.some(tag => /^pov$/i.test(tag)) && !tags.some(tag => /^female pov$/i.test(tag))
+        && tags.some(tag => /^(?:on back|lying on back|missionary|mating press)$/i.test(tag));
+    // (and nothing for a part the prompt already gives: "eyes shut and grinning" got a bitten lip and a frown beside the
+    // grin; nor two for one part: half-closed and closed eyes together)
+    const eyesGiven = tags.some(tag => EYES_GIVEN.test(tag));
+    const mouthGiven = tags.some(tag => MOUTH_GIVEN.test(tag));
+    let pool = FACE_POOLS[level].filter(tag => !tags.some(own => own.toLowerCase() === tag) && !(watching && CLOSED_EYES.test(tag))
+        && !(opened && /^half-closed eyes$/i.test(tag)) && !(onBackForHim && /^head back$/i.test(tag)) && !(eyesGiven && EYES_PICK.test(tag)) && !(mouthGiven && MOUTH_PICK.test(tag)));
     const picks = [];
     while (picks.length < (level === 'soft' ? 1 : 2) && pool.length) {
-        picks.push(...pool.splice(Math.floor(rand() * pool.length), 1));
+        const [pick] = pool.splice(Math.floor(rand() * pool.length), 1);
+        picks.push(pick);
+        pool = pool.filter(tag => !(EYES_PICK.test(pick) && EYES_PICK.test(tag)) && !(MOUTH_PICK.test(pick) && MOUTH_PICK.test(tag)));
     }
     // (she moans in any sex past a shy start)
     const add = [...(level !== 'soft' && !tags.some(tag => /^moaning$/i.test(tag)) ? ['moaning'] : []), ...picks];
@@ -3307,33 +4081,104 @@ export function sexFace(prompt, { posing = false, description = '', rand = Math.
 
 /** A colour named for a neon light, as the place says it */
 const NEON_COLOUR = /\b(purple|pink|magenta|violet|blue|cyan|teal|red|green|orange|yellow|white)\s+neon\b|\bneon\s+(?:light\s+)?(?:in\s+)?(purple|pink|magenta|violet|blue|cyan|teal|red|green|orange|yellow|white)\b/i;
-/** Inside somewhere, and what kind of room, for the light it would have at night */
-const INDOOR = /\b(?:bedroom|bed|living room|sofa|couch|kitchen|bathroom|shower|bathtub|hotel|apartment|flat|room|office|indoors|hallway|corridor|elevator|lift|car|tram|train|bus|taxi|bar|pub|club|restaurant|cafe|café|studio|changing room|fitting room|locker room|booth)\b/i;
-const OUTDOOR = /\b(?:street|outdoors|outside|park|beach|alley|garden|balcony|rooftop|parking|forest|pier|riverside|plaza|square|courtyard|bridge)\b/i;
+/**
+ * Where a picture is, by its whole tags ("lying on bed", "hotel room", "kitchen counter"), never by a word inside one:
+ * "flat chest" is no flat, "skirt lift" no lift, and another step's "the room behind them" is a sentence, not a
+ * place (a park at night got a room's lamp). Outside is asked first: a balcony off the bedroom is outside.
+ */
+const INDOOR = /^(?:[\p{L}'’-]+ ){0,3}(?:bedroom|bed|bedsheet|bed sheet|pillow|nightstand|headboard|futon|living room|sofa|couch|kitchen|counter|bathroom|shower|bathtub|sink|hotel room|hotel|apartment|room|office|indoors|hallway|hall|corridor|entryway|stairwell|shoe rack|shoe cabinet|genkan|elevator|car|car interior|in car|back seat|car seat|tram|train|train interior|bus|bus interior|taxi|bar|pub|nightclub|club|restaurant|cafe|café|studio|changing room|fitting room|locker room|booth|curtains|window|rug|carpet|wardrobe|closet|desk)(?: \([^()]*\))?$/iu;
+const OUTDOOR = /^(?:[\p{L}'’-]+ ){0,3}(?:street|outdoors|outside|park|beach|alley|alleyway|garden|balcony|rooftop|parking lot|parking garage|car park|forest|woods|pier|riverside|river|lake|plaza|square|courtyard|bridge|sidewalk|road|crosswalk|bus stop|grass field|flower field|meadow|campsite|poolside|shore|ocean|terrace|porch|patio|backyard|yard)(?: \([^()]*\))?$/iu;
+/** A street's own light at night: streetlights only where there's a street */
+const URBAN = /\b(?:street|alley|alleyway|parking lot|parking garage|car park|plaza|square|sidewalk|road|crosswalk|bus stop|bridge|courtyard)\b/i;
+/** A lamp the place has, as an object in it: a street lamp is the street's, not a room's */
+const LAMP_TAG = /\b(?:lamps?|lamplight|lanterns?|fairy lights|string lights|night ?light)\b/i;
+const NOT_A_ROOM_LAMP = /\bstreet ?(?:lamps?|lights?)\b|\blamp ?posts?\b/i;
+/** A warm light that is a mood, not a thing: no lamp to draw */
+const WARM_MOOD = /^(?:(?:low|soft|dim|golden|gentle) )?warm (?:light|lights|lighting|glow)$/i;
+/** Night or day by the tags, or the sentence's own words */
+const NIGHT_TAG = /^(?:(?:late )?night(?: sky|time)?|nighttime|midnight|dim room|dark room|darkness)$/i;
+const NIGHT_SAID = /\b(?:at night|late at night|tonight|midnight|night sky)\b/i;
+const DAY_TAG = /^(?:day|daytime|daylight|sunlight|sunlit|sunny|morning|afternoon|window light|bright room|morning light|sunbeams?|blue sky|noon|midday)$/i;
+const DAY_SAID = /\b(?:daylight|daytime|sunlight|sunlit|morning|afternoon)\b/i;
+/** The writer's own sentence already says where the light comes from (her lit phone doesn't) */
+const LIGHT_SAID = /\b(?:lit by|(?:lamp|candle|neon|moon|sun|fire|purple|pink|red|blue|green|orange|amber|golden|warm|cool|violet|magenta)[- ]lit|lamp ?light|candlelight|moonlight|firelight|sunlight|(?:the|a) (?:[\w-]+ ){0,2}(?:lamps?|candles?|neon|fairy lights|string lights|streetlights?|street lamps?) (?:glow\w*|shin\w*|cast\w*|light\w*|burn\w*|flicker\w*|throw\w*)|(?:in|under|beneath|by) the (?:[\w-]+ ){0,2}(?:lamp|lamps|lamplight|lantern|lanterns|lantern light|neon|candlelight|candles|glow)|glow of (?:the|a)|light (?:comes|falls|spills|pools|streams|pours)|the only light|lit from the side|rim of light)\b/i;
 
 /**
- * The hour a message is set at, from its last clock time ("**[Ayla 21:05]**", "at 23:40"): what tells night from
- * day when the place doesn't say. null when it gives none.
- * @param {string} text
- * @returns {number | null}
+ * The lighting tags addLighting adds, all here so they can be tuned in one place: when each goes in, and the writer's
+ * other spellings of it, which give way to it (dim light beside dim lighting: Danbooru's). The prompt gets no more
+ * than LIGHTING_MAX lighting tags, the writer's own counted, and the last of these go first. (cinematic lighting, rim
+ * lighting and dramatic lighting aren't Danbooru tags: the same scenes came out alike with and without them, 4 seeds
+ * of 4, 2026-12-17, so they went)
+ * @type {{ tag: string, when: 'side' | 'night', same: RegExp | null }[]}
  */
-export function messageHour(text) {
-    const times = [...String(text ?? '').matchAll(/\b([01]?\d|2[0-3]):([0-5]\d)\b/g)];
-    return times.length ? Number(times[times.length - 1][1]) : null;
+const LIGHTING_TAGS = [
+    { tag: 'sidelighting', when: 'side', same: /^(?:side ?light(?:ing|s)?|side-lit|lit from (?:the |one )?side)$/i },
+    { tag: 'dim lighting', when: 'night', same: /^(?:dim(?:ly)?[ -]?(?:light|lights|lit)|low light(?:ing)?)$/i },
+    { tag: 'chiaroscuro', when: 'night', same: null },
+];
+const LIGHTING_MAX = 4;
+/** A lighting tag of any spelling, to count them */
+const LIGHTING_WORD = /\b(?:lighting|lights?|lit|glow(?:ing)?|backlight\w*|sidelight\w*|rim light\w*|chiaroscuro|sunlight|moonlight|candlelight|lamplight|firelight|neon|shadows?|sunset|sunrise|golden hour|lens flare|light rays|sunbeams?|god rays|light particles)\b/i;
+const NOT_LIGHTING = /\b(?:hair|skin|skinned|eyes|blue|pink|green|brown|purple|grey|gray|dress|shirt|top|bra|panties|sign|lightsaber|lighter|light smile|light blush)\b/i;
+
+/**
+ * Who the light falls on, by who is in the picture: her, him alone, or both of them (not his own view of her, where
+ * only his hands show)
+ * @type {Record<'her' | 'him' | 'them', { obj: string, pos: string, body: string, outline: string, skin: string, front: string, face: string }>}
+ */
+const LIT = {
+    her: { obj: 'her', pos: 'her', body: 'her body', outline: 'her outline', skin: 'her skin', front: 'her front', face: 'her hair, cheek and shoulder' },
+    him: { obj: 'him', pos: 'his', body: 'his body', outline: 'his outline', skin: 'his skin', front: 'his front', face: 'his hair, cheek and shoulder' },
+    them: { obj: 'them', pos: 'their', body: 'their bodies', outline: 'their outlines', skin: 'their skin', front: 'their fronts', face: 'their hair, cheeks and shoulders' },
+};
+
+/**
+ * The light of a place that names none, by the hour: the one place this wording is chosen. Fixtures a place has are
+ * named (a bar's low lights, streetlights past a car window, the light over a kitchen counter or above a bathroom
+ * mirror, a hallway's ceiling light, a street's streetlights); elsewhere at night the light is said without a thing to
+ * draw, since an invented bedside or floor lamp was drawn on the bed sheet or in the hallway (2026-12-17); by day the
+ * window's daylight, or the sun outside.
+ * @param {string[]} tags The prompt's tags
+ * @param {{ outdoor: boolean, indoor: boolean, night: boolean, early: boolean, who: typeof LIT.her }} where
+ * @returns {string} '' when nothing tells
+ */
+function unnamedLight(tags, { outdoor, indoor, night, early, who }) {
+    const has = (/** @type {RegExp} */ test) => tags.some(tag => test.test(tag));
+    const lit = `lighting ${who.obj} from the side with a soft rim of light along ${who.body}, the rest falling into shadow.`;
+    if (night && outdoor) {
+        return has(URBAN) ? `The warm glow of the streetlights falls from one side, a soft rim of light along ${who.obj}, the street behind in shadow.` : `Warm low light falls from one side, ${lit}`;
+    }
+    if (night && indoor) {
+        const room = (/** @type {string} */ words) => has(new RegExp(`^(?:[\\p{L}'’-]+ ){0,3}(?:${words})(?: \\([^()]*\\))?$`, 'iu'));
+        const fixture = room('bathroom|shower|bathtub|sink') ? 'the warm light above the mirror'
+            : room('kitchen|counter') ? 'the warm light over the counter'
+                : room('bar|pub|nightclub|club|restaurant|cafe|café|booth') ? 'the low warm lights of the bar'
+                    : room('car|car interior|in car|back seat|car seat|tram|train|train interior|bus|bus interior|taxi') ? 'the streetlights sliding past the window'
+                        // (a hallway has its own light, not a bedside lamp: one stood in Ayla's, 2026-12-17)
+                        : room('hallway|hall|corridor|entryway|entrance|stairs|stairwell|landing|shoe rack|shoe cabinet|genkan') ? 'the dim light from the hallway ceiling' : '';
+        return fixture ? `The light comes from ${fixture} to one side, ${lit}` : `Warm low light falls from one side, ${lit}`;
+    }
+    if (early && outdoor) {
+        return `Bright sunlight comes from one side, warm highlights on ${who.skin} and soft shadows.`;
+    }
+    if (early && indoor) {
+        return `Soft daylight comes through the window to one side, warm highlights and gentle shadows across ${who.obj}.`;
+    }
+    return '';
 }
 
 /**
  * The scene lit the way a film shot is: by the light the place already has, named with where it falls. "Low warm
  * light, dim room" alone lit everything flat and even; a sheer curtain lit from behind by a lamp, or the city
  * lights behind a window, gave the user's favourite pictures (2026-12-17). Faces stay lit: the light is from one
- * side, a rim along her, the rest of the room in shadow. The place's own light first (a lamp, neon, candles, city
- * lights through a window, daylight or sunset, moonlight); when it names none, the hour does: at night a room gets
- * the lamp it would have (a bedside lamp, a floor lamp by the sofa, the light over the counter or above the mirror, a
- * bar's low lights, streetlights past a car window), a street its streetlights, and by day the window's daylight or
- * the sun. Rain or snow in the place or the message is seen. A flash photo, a silhouette scene and her wrists held
- * down (the light's line loosened his grip) keep their own.
+ * side, a rim along whoever is in it, the rest in shadow. The place's own light first (neon, candles, city lights
+ * through a window, sunset, moonlight, a lamp it has, daylight); a warm light that is only a mood names no lamp; when
+ * the place names none, the hour does (see unnamedLight). Rain or snow in the place or the message before the photo
+ * is seen. A flash photo, a silhouette scene and her wrists held down (the light's line loosened his grip) keep their
+ * own; so does a prompt whose sentence already says where the light comes from, which gets only the night's tags.
  * @param {string} prompt
- * @param {{ hour?: number | null, message?: string }} [when] hour: the message's clock; message: its text, for the weather
+ * @param {{ hour?: number | null, message?: string }} [when] hour: the photo's (getPhotoHour), null or -1 when
+ *   unknown; message: its message up to the photo, for the weather
  * @returns {string}
  */
 export function addLighting(prompt, { hour = null, message = '' } = {}) {
@@ -3341,68 +4186,84 @@ export function addLighting(prompt, { hour = null, message = '' } = {}) {
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const sentence = start < 0 ? [] : all.slice(start);
-    const text = all.join(', ');
-    if (tags.some(tag => /^(?:flash|camera flash|silhouette|backlighting|no humans|scenery|holding another's wrists?)$/i.test(tag))
-        || sentence.some(piece => /\b(?:the only light|lit from the side|rim of light)\b/i.test(piece))) {
+    const said = sentence.join(', ');
+    const has = (/** @type {RegExp} */ test) => tags.some(tag => test.test(tag));
+    if (has(/^(?:flash|camera flash|silhouette|backlighting|no humans|scenery|holding another's wrists?)$/i)) {
         return String(prompt ?? '');
     }
-    const late = hour !== null && hour !== undefined && (hour >= 19 || hour < 6);
-    const early = hour !== null && hour !== undefined && hour >= 7 && hour < 18;
-    const night = /\b(?:night|nighttime|midnight|dim room|dark room|late at night)\b/i.test(text) || (late && !/\b(?:daylight|daytime|sunlight|morning|afternoon)\b/i.test(text));
-    const neon = NEON_COLOUR.exec(text);
-    const indoor = INDOOR.test(text);
+    const known = typeof hour === 'number' && hour >= 0;
+    const late = known && (hour >= 19 || hour < 6);
+    const early = known && hour >= 7 && hour < 18;
+    const day = has(DAY_TAG) || DAY_SAID.test(said);
+    const night = has(NIGHT_TAG) || NIGHT_SAID.test(said) || (late && !day);
+    const outdoor = has(OUTDOOR);
+    const indoor = !outdoor && has(INDOOR);
+    // Who is in it: her only when a woman is, him alone, or both
+    const facts = sceneFacts(prompt);
+    const woman = facts.woman || has(/^(?:female pov|faceless female)$/i);
+    const hisEyes = has(/^pov$/i) && !has(/^female pov$/i);
+    const who = woman && has(/^(?:\d\+?boys?|multiple boys|male focus)$/i) && !hisEyes ? LIT.them : woman ? LIT.her : facts.man ? LIT.him : LIT.them;
+    const neonTag = tags.find(tag => /\bneon\b/i.test(tag));
+    const neon = NEON_COLOUR.exec(neonTag ?? '') ?? NEON_COLOUR.exec(said);
+    const lamp = tags.find(tag => LAMP_TAG.test(tag) && !NOT_A_ROOM_LAMP.test(tag));
     /** @type {string} */
     let light = '';
-    if (neon) {
+    if (LIGHT_SAID.test(said)) {
+        // The writer's sentence has the light: no second one
+        light = '';
+    } else if (neon) {
         const colour = (neon[1] ?? neon[2]).toLowerCase();
-        light = `The light is the ${colour} neon to one side, a bright ${colour} rim along her hair, cheek and shoulder, the rest falling into deep shadow.`;
-    } else if (/\bneon\b/i.test(text)) {
-        light = 'The light is the neon to one side, a bright coloured rim along her hair, cheek and shoulder, the rest falling into deep shadow.';
-    } else if (/\bcandle(?:s|light|lit)?\b/i.test(text)) {
-        light = 'The light is warm flickering candlelight low to one side, soft golden highlights on her skin, the room around in shadow.';
-    } else if (/\b(?:city lights|cityscape|skyline|night city)\b/i.test(text)) {
-        light = 'The city lights glow through the window behind, a cool rim of light along her outline, her front softly lit.';
-    } else if (/\b(?:sunset|golden hour|dusk)\b/i.test(text)) {
-        light = 'Low golden sunset light comes from the side, warm highlights along her skin and long soft shadows.';
-    } else if (/\bmoonlight|moonlit\b/i.test(text)) {
-        light = 'Pale moonlight falls from the window to one side, a silver rim along her skin, the rest in soft blue shadow.';
-    } else if (/\b(?:lamp|lamplight|bedside light|low warm light|warm light|fairy lights|string lights)\b/i.test(text)) {
-        light = 'The light comes from the warm lamp to one side, lighting her from the side with a soft rim of light along her body, the rest of the room falling into shadow.';
-    } else if (!night && /\b(?:daylight|daytime|sunlight|sunlit|sunny|morning|afternoon|window light|bright room)\b/i.test(text)) {
-        light = 'Soft daylight comes through the window to one side, warm highlights and gentle shadows across her.';
-    } else if (night && indoor) {
-        // (the place names no light: the one such a room has at night)
-        const source = /\b(?:bathroom|shower|bathtub)\b/i.test(text) ? 'the warm light above the mirror'
-            : /\bkitchen\b/i.test(text) ? 'the warm light over the counter'
-                : /\b(?:bar|pub|club|restaurant|cafe|café|booth)\b/i.test(text) ? 'the low warm lights of the bar'
-                    : /\b(?:car|tram|train|bus|taxi)\b/i.test(text) ? 'the streetlights sliding past the window'
-                        : /\b(?:living room|sofa|couch)\b/i.test(text) ? 'a warm floor lamp'
-                            // (a hallway has its own light, not a bedside lamp: one stood in Ayla's, 2026-12-17)
-                            : /\b(?:hallway|hall|corridor|entryway|entrance|stairs|stairwell|landing|shoe rack)\b/i.test(text) ? 'the dim light from the hallway ceiling'
-                                : /\b(?:bedroom|bed|bedside|nightstand)\b/i.test(text) ? 'a warm bedside lamp' : 'a warm lamp';
-        light = `The light comes from ${source} to one side, lighting her from the side with a soft rim of light along her body, the rest falling into shadow.`;
-    } else if (night && OUTDOOR.test(text)) {
-        light = 'The warm glow of the streetlights falls from one side, a soft rim of light along her, the street behind in shadow.';
-    } else if (early && indoor) {
-        light = 'Soft daylight comes through the window to one side, warm highlights and gentle shadows across her.';
-    } else if (early && OUTDOOR.test(text)) {
-        light = 'Bright sunlight comes from one side, warm highlights on her skin and soft shadows.';
+        light = `The light is the ${colour} neon to one side, a bright ${colour} rim along ${who.face}, the rest falling into deep shadow.`;
+    } else if (neonTag || /\bneon\b/i.test(said)) {
+        light = `The light is the neon to one side, a bright coloured rim along ${who.face}, the rest falling into deep shadow.`;
+    } else if (has(/\bcandle(?:s|light|lit)?\b/i) || /\bcandle(?:s|light|lit)?\b/i.test(said)) {
+        light = `The light is warm flickering candlelight low to one side, soft golden highlights on ${who.skin}, the room around in shadow.`;
+    } else if (has(/\b(?:city lights|cityscape|skyline|night city)\b/i)) {
+        light = `The city lights glow through the window behind, a cool rim of light along ${who.outline}, ${who.front} softly lit.`;
+    } else if (has(/\b(?:sunset|golden hour|dusk)\b/i)) {
+        light = `Low golden sunset light comes from the side, warm highlights along ${who.skin} and long soft shadows.`;
+    } else if (has(/\b(?:moonlight|moonlit)\b/i)) {
+        light = `Pale moonlight falls from the window to one side, a silver rim along ${who.skin}, the rest in soft blue shadow.`;
+    } else if (lamp) {
+        // The thing the place has, as it names it (string lights aren't a lamp)
+        const thing = (lamp.match(/\b(?:fairy lights|string lights|lanterns?)\b/i)?.[0] ?? 'lamp').toLowerCase();
+        light = `The light comes from the warm ${thing} to one side, lighting ${who.obj} from the side with a soft rim of light along ${who.body}, the rest ${outdoor ? '' : 'of the room '}falling into shadow.`;
+    } else if (!night && day) {
+        light = outdoor ? unnamedLight(tags, { outdoor, indoor, night, early: true, who })
+            : `Soft daylight comes through the window to one side, warm highlights and gentle shadows across ${who.obj}.`;
+    } else {
+        light = unnamedLight(tags, { outdoor, indoor, night, early, who }) || (has(WARM_MOOD) ? unnamedLight(tags, { outdoor: false, indoor: true, night: true, early: false, who }) : '');
     }
-    if (!light) {
+    if (!light && !(LIGHT_SAID.test(said) && night)) {
         return String(prompt ?? '');
     }
-    // Rain or snow, where the place or the message has it
-    const weatherText = `${text} ${String(message ?? '')}`;
-    const rain = /\b(?:raining|rainy|rain (?:outside|on the window|against|pours|falls|lashing)|downpour|thunderstorm|storm outside)\b/i.test(weatherText) || tags.some(tag => /^rain$/i.test(tag));
-    const snow = /\b(?:snowing|snowfall|snow (?:outside|falls|falling)|blizzard)\b/i.test(weatherText) || tags.some(tag => /^snow(?:ing)?$/i.test(tag));
-    const weather = rain ? (indoor ? 'Rain streaks the window behind her, its reflections on her skin.' : 'Rain falls, the ground wet and shining.')
-        : snow ? (indoor ? 'Snow drifts past the window behind her.' : 'Snow falls softly around her.') : '';
-    // ("cinematic", "rim" and "dramatic lighting" are no Danbooru tags, so they did little: the ones it knows, sidelighting
-    // for a light from one side, dim lighting and chiaroscuro at night, made the room moodier on one test seed of two)
-    const side = /\b(?:to one side|from the side|from one side|beside her|at her side)\b/i.test(light);
-    const add = ['cinematic lighting', 'rim lighting', ...(side ? ['sidelighting'] : []), ...(night ? ['dramatic lighting', 'dim lighting', 'chiaroscuro'] : []), ...(rain ? ['rain'] : snow ? ['snow'] : [])]
-        .filter(tag => !tags.some(own => own.toLowerCase() === tag));
-    return [...tags, ...add, ...sentence, light, ...(weather ? [weather] : [])].join(', ');
+    // Rain or snow, where the place or the message before the photo has it
+    const weatherText = `${all.join(', ')} ${String(message ?? '')}`;
+    const rain = !!light && (/\b(?:raining|rainy|rain (?:outside|on the window|against|pours|falls|lashing)|downpour|thunderstorm|storm outside)\b/i.test(weatherText) || has(/^rain$/i));
+    const snow = !!light && (/\b(?:snowing|snowfall|snow (?:outside|falls|falling)|blizzard)\b/i.test(weatherText) || has(/^snow(?:ing)?$/i));
+    const inside = indoor || (!outdoor && !!lamp);
+    const weather = rain ? (inside ? `Rain streaks the window behind ${who.obj}, its reflections on ${who.skin}.` : 'Rain falls, the ground wet and shining.')
+        : snow ? (inside ? `Snow drifts past the window behind ${who.obj}.` : `Snow falls softly around ${who.obj}.`) : '';
+    // The lighting tags, in the Danbooru spelling: one the writer gave another way takes its place
+    const side = /\b(?:to one side|from the side|from one side)\b/i.test(light);
+    // (both spellings given: Danbooru's stays)
+    const kept = tags.filter(tag => !LIGHTING_TAGS.some(({ tag: own, same }) => same?.test(tag) && tags.some(other => other.toLowerCase() === own)));
+    let room = LIGHTING_MAX - kept.filter(tag => (LIGHTING_WORD.test(tag) && !NOT_LIGHTING.test(tag)) || /^(?:dim|dark|darkness)$/i.test(tag)).length;
+    const add = [];
+    for (const { tag, when, same } of LIGHTING_TAGS) {
+        if (!(when === 'side' ? side : night) || kept.some(own => own.toLowerCase() === tag)) {
+            continue;
+        }
+        const other = same ? kept.findIndex(own => same.test(own)) : -1;
+        if (other >= 0) {
+            kept[other] = tag;
+        } else if (room > 0) {
+            add.push(tag);
+            room--;
+        }
+    }
+    const weatherTag = (rain ? ['rain'] : snow ? ['snow'] : []).filter(tag => !kept.some(own => own.toLowerCase() === tag));
+    return [...kept, ...add, ...weatherTag, ...sentence, ...(light ? [light] : []), ...(weather ? [weather] : [])].join(', ');
 }
 
 /**
@@ -3453,72 +4314,143 @@ const CARRIED = [
     [/^(?:cum on stomach|cum on belly|cum on navel)$/i, 'cum on stomach', 'chest', 'fluid'],
     [/^(?:cum on ass|cum on back|cum on lower back)$/i, 'cum on ass', 'back', 'fluid'],
     [/^cum on thighs?$/i, 'cum on thighs', 'legs', 'fluid'],
-    [/^(?:running mascara|smeared mascara|smeared makeup|ruined makeup)$/i, 'running mascara', 'face', 'makeup'],
+    // (knownTags writes run mascara as runny makeup before the picture is saved: under that name it never carried)
+    [/^(?:running mascara|smeared mascara|smeared makeup|ruined makeup|runny makeup)$/i, 'running mascara', 'face', 'makeup'],
     [/^(?:smeared lipstick|lipstick smear|lipstick on chin)$/i, 'smeared lipstick', 'face', 'makeup'],
     [/^(?:messy hair|disheveled hair|tousled hair|bedhead|sex hair)$/i, 'messy hair', 'face', 'hair'],
     [/^(?:hickey|hickeys|love bite|love bites|bite mark|bite marks)$/i, 'hickey', 'face', 'mark'],
     [/^(?:handprint|red handprint|handprint on ass|spanked)$/i, 'handprint', 'back', 'mark'],
     [/^(?:very sweaty|sweaty)$/i, 'sweaty', 'body', 'sweat'],
 ];
+/** Each carried tag in words, for the sentence that says it's left from before */
+const CARRIED_SAID = {
+    'cum on face': 'his cum on her face', 'cum on hair': 'his cum in her hair', 'cum on breasts': 'his cum on her breasts',
+    'cum on stomach': 'his cum on her stomach', 'cum on ass': 'his cum on her bottom', 'cum on thighs': 'his cum on her thighs',
+    'running mascara': 'her mascara run', 'smeared lipstick': 'her lipstick smeared', 'messy hair': 'her hair a mess',
+    hickey: 'a love bite on her neck', handprint: 'a red handprint on her bottom', sweaty: 'her skin still damp with sweat',
+};
 /** How many messages each lasts without a word about it */
 const CARRY_FOR = { fluid: 12, makeup: 12, hair: 12, mark: 40, sweat: 4 };
 const CLEANED = /\b(?:shower(?:ed|s|ing)?|bath(?:ed|ing|s)?|(?:took|takes|having|had|run|ran|runs) a bath|wash(?:es|ed|ing)? (?:up|off|herself|her face|it off|her hair)|wip(?:e|es|ed|ing) (?:it |herself |her face |her chest |off|clean|away)|clean(?:s|ed|ing)? (?:up|off|herself|her face)|freshen(?:s|ed|ing)? up|towel(?:s|ed|led|ling)? (?:off|herself|dry)|makeup remover|tissues?)\b/i;
 const HAIR_FIXED = /\b(?:brush(?:es|ed|ing)? (?:her|my) hair|fix(?:es|ed|ing)? (?:her|my) hair|(?:ties|tied|redoes|redid|puts|put) (?:her|my) hair (?:up|back)|(?:a )?fresh ponytail)\b/i;
 const SLEPT = /\b(?:slept|woke up|wakes up|waking up|next morning|the morning after|good morning|overnight)\b/i;
+/** Her back to the camera, or bent over and taken from behind: her front and face away */
+const CARRY_BACK = /^(?:from behind|back|back view|facing away|doggystyle|sex from behind|all fours|on all fours|bent over|top-down bottom-up|lying on stomach|prone bone|ass focus)$/i;
 
 /**
- * What the story left on her in the latest picture of her before this one (his cum on her face or breasts, her
- * mascara run, messy hair, a love bite, a handprint, the sweat), still on her now unless the messages since have her
- * clean up: a shower or a wipe takes the cum, the makeup and the sweat, a brush her hair, a night's sleep the cum and
- * sweat. Each lasts so many messages at most (sweat a few, cum and makeup a dozen, marks forty). A selfie at the
- * bathroom mirror right after a facial had a clean face (the user's call, 2026-12-17).
- * @param {{ name?: string, mes?: string, extra?: any }[]} chat
- * @param {number} messageId The message the picture is for
- * @param {{ excludeKey?: string, name?: string, description?: string }} [options] name: whose pictures (the sender)
- * @returns {{ tag: string, area: string, kind: string }[]}
+ * Which parts of her a picture shows, from its tags, for what the story left on her: only with one woman in it (not a
+ * photo of him alone, a scenery shot or a screenshot); her face and neck when her face is in it (not through her own
+ * eyes: "female pov" looking down at him got her facial and mascara), her breasts and stomach when her front is bare
+ * (through her own eyes only when they're tagged), her bottom from behind when it's bare, her thighs when they are.
+ * @param {string[]} tags
+ * @returns {{ face: boolean, chest: boolean, back: boolean, legs: boolean, body: boolean }}
  */
-export function findBodyState(chat, messageId, { excludeKey = '', name = '', description = '' } = {}) {
-    for (let i = Math.min(Number(messageId), chat.length - 1); i >= 0; i--) {
-        if (name && chat[i]?.name && chat[i].name !== name) {
-            continue;
-        }
-        const photos = chat[i]?.extra?.phone_photos;
-        if (!photos || typeof photos !== 'object') {
-            continue;
-        }
-        const latest = Object.entries(photos)
-            .filter(([key, photo]) => !(i === messageId && key === excludeKey) && typeof photo?.prompt === 'string' && photo.kind !== 'screenshot')
-            .sort(([, a], [, b]) => (b.created ?? 0) - (a.created ?? 0))[0];
-        if (!latest) {
-            continue;
-        }
-        const before = splitTags(latest[1].prompt);
-        const tags = before.slice(0, Math.max(0, sentenceStart(before)) || before.length);
-        // What came after it: the later messages, and this one's own words
-        const since = [...chat.slice(i + 1, messageId + 1).map(entry => String(entry?.mes ?? '')), String(description ?? '')].join('\n');
-        const gap = Number(messageId) - i;
-        const cleaned = CLEANED.test(since);
-        const slept = SLEPT.test(since);
-        const found = [];
-        for (const [pattern, tag, area, kind] of CARRIED) {
-            if (!tags.some(own => pattern.test(own)) || found.some(item => item.tag === tag) || gap > CARRY_FOR[kind]) {
-                continue;
-            }
-            if ((cleaned && ['fluid', 'makeup', 'sweat'].includes(kind)) || (cleaned && kind === 'hair' && /\bshower|bath|wash/i.test(since))
-                || (kind === 'hair' && HAIR_FIXED.test(since)) || (slept && ['fluid', 'sweat'].includes(kind))) {
-                continue;
-            }
-            found.push({ tag, area, kind });
-        }
-        return found;
-    }
-    return [];
+function carryAreas(tags) {
+    const facts = sceneFacts(tags.join(', '));
+    const has = (/** @type {RegExp} */ re) => facts.tags.some(tag => re.test(tag));
+    const her = has(/^1girl$/i) && !has(/^(?:\d+\+?girls|multiple girls|no humans|screenshot)$/i);
+    const back = has(CARRY_BACK);
+    const own = has(/^female pov$/i);
+    return {
+        face: her && !facts.herFaceOut && (!back || has(/^(?:looking back|looking at viewer|looking over shoulder)$/i)),
+        chest: her && !back && has(/^(?:nude|completely nude|naked|topless|bare breasts|breasts out|nipples|open shirt|breasts)$/i)
+            && (!own || has(/^(?:bare breasts|breasts out|nipples|breasts)$/i)),
+        back: her && back && has(/^(?:nude|completely nude|naked|bottomless|ass|bare ass|panties around legs|panty pull|skirt lift)$/i),
+        legs: her && has(/^(?:nude|completely nude|naked|bottomless|thighs|spread legs|panties|bare legs)$/i),
+        body: her,
+    };
 }
 
 /**
- * What's still on her (findBodyState) put in the picture, where it shows: her face and neck when her face is in it, her
- * breasts and stomach when her front is bare, her bottom from behind when it's bare, her thighs when they are. Said in
- * a sentence too, as left from before.
+ * The text after one picture and before another: what happens in between (a shower, a night's sleep). In one message,
+ * only what's between the two markers; the user's own view (👁) sees its whole message.
+ * @param {any[]} chat
+ * @param {{ index: number, key: string }} from
+ * @param {{ index: number, key: string }} to
+ * @returns {string}
+ */
+function storyBetween(chat, from, to) {
+    const after = (/** @type {string} */ text, /** @type {string} */ key) => (key === POV_KEY ? '' : splitAtMarker(text, key).after);
+    const before = (/** @type {string} */ text, /** @type {string} */ key) => (key === POV_KEY || !key ? text : splitAtMarker(text, key).before);
+    const first = after(String(chat[from.index]?.mes ?? ''), from.key);
+    if (from.index === to.index) {
+        return before(first, to.key);
+    }
+    return [first, ...chat.slice(from.index + 1, to.index).map(entry => String(entry?.mes ?? '')), before(String(chat[to.index]?.mes ?? ''), to.key)].join('\n');
+}
+
+/**
+ * What the story left on her (his cum on her face or breasts, her mascara run, messy hair, a love bite, a handprint,
+ * the sweat), from her pictures before this one, still on her now unless the story since has her clean up: a shower
+ * or a wipe takes the cum, the makeup and the sweat, a brush her hair, a night's sleep the cum and sweat. Each lasts
+ * so many messages at most (sweat a few, cum and makeup a dozen, marks forty), counted from the picture where it
+ * happened, not from the latest one that carried it on (a facial lasted forever). A selfie at the bathroom mirror
+ * right after a facial had a clean face (the user's call, 2026-12-17).
+ * Her pictures are those saved as of her body (bodyOf: Albedo's facial isn't Shalltear's, and a photo of the man
+ * alone isn't hers), or, saved before that was kept, those with one woman on her own messages. One that doesn't show
+ * the part it's on (her face turned away) neither shows it nor takes it away.
+ * @param {any[]} chat
+ * @param {number} messageId The message the picture is for
+ * @param {{ excludeKey?: string, who?: string, name?: string, description?: string }} [options] excludeKey: the
+ *   picture's key; who: her key (avatar); name: her name, for pictures saved without bodyOf
+ * @returns {{ tag: string, area: string, kind: string }[]}
+ */
+export function findBodyState(chat, messageId, { excludeKey = '', who = '', name = '', description = '' } = {}) {
+    const longest = Math.max(...Object.values(CARRY_FOR));
+    /** @type {{ index: number, key: string, tags: string[], still: string, shows: Record<string, boolean> }[]} */
+    const hers = [];
+    let cut = false;
+    for (const { index, key, photo, message } of picturesBefore(chat, messageId, excludeKey)) {
+        if (Number(messageId) - index > longest) {
+            cut = true;
+            break;
+        }
+        if (typeof photo?.prompt !== 'string' || photo.kind === 'screenshot') {
+            continue;
+        }
+        const all = splitTags(photo.prompt);
+        const tags = all.slice(0, Math.max(0, sentenceStart(all)) || all.length);
+        const shows = carryAreas(tags);
+        const mine = typeof photo.bodyOf === 'string' ? !!who && photo.bodyOf === who : !!name && (!message?.name || message.name === name) && shows.body;
+        if (mine) {
+            hers.push({ index, key, tags, still: String(photo.prompt.match(/\bStill from earlier:([^.]*)/i)?.[1] ?? ''), shows });
+        }
+    }
+    const found = [];
+    for (const [pattern, tag, area, kind] of CARRIED) {
+        // Where it happened: back through her pictures that carried it on, or didn't show that part of her
+        let origin = null;
+        let carried = false;
+        for (const picture of hers) {
+            if (picture.tags.some(own => pattern.test(own))) {
+                origin = picture;
+                carried = picture.still.includes(CARRIED_SAID[tag]);
+                if (!carried) {
+                    break;
+                }
+            } else if (picture.shows[area] || origin) {
+                break;
+            }
+        }
+        // (carried on from further back than anything lasts: gone)
+        if (!origin || (carried && cut) || found.some(item => item.tag === tag) || Number(messageId) - origin.index > CARRY_FOR[kind]) {
+            continue;
+        }
+        const since = `${storyBetween(chat, origin, { index: Number(messageId), key: excludeKey })}\n${String(description ?? '')}`;
+        const cleaned = CLEANED.test(since);
+        if ((cleaned && ['fluid', 'makeup', 'sweat'].includes(kind)) || (cleaned && kind === 'hair' && /\bshower|bath|wash/i.test(since))
+            || (kind === 'hair' && HAIR_FIXED.test(since)) || (SLEPT.test(since) && ['fluid', 'sweat'].includes(kind))) {
+            continue;
+        }
+        found.push({ tag, area, kind });
+    }
+    return found;
+}
+
+/**
+ * What's still on her (findBodyState) put in the picture, where it shows (see carryAreas), and said in a sentence as
+ * left from before. After his finish is drawn (addCumshot) and framed (mouthFinishFocus): the cum carried in was read
+ * as him coming now, a cuddle after sex drew him finishing in her fist (2026-12-17 review).
  * @param {string} prompt
  * @param {{ tag: string, area: string, kind: string }[]} state
  * @returns {string}
@@ -3530,26 +4462,16 @@ export function carryBodyState(prompt, state) {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
-    const has = re => tags.some(tag => re.test(tag));
-    const back = has(/^(?:from behind|back|back view|facing away|doggystyle|sex from behind|all fours|on all fours|bent over|top-down bottom-up|lying on stomach|prone bone|ass focus)$/i);
-    const faceShows = !has(/^(?:head out of frame|faceless female|lower body)$/i) && (!back || has(/^(?:looking back|looking at viewer|looking over shoulder)$/i));
-    const bareFront = !back && has(/^(?:nude|completely nude|naked|topless|bare breasts|breasts out|nipples|open shirt|breasts)$/i);
-    const bareBack = back && has(/^(?:nude|completely nude|naked|bottomless|ass|bare ass|panties around legs|panty pull|skirt lift)$/i);
-    const bareLegs = has(/^(?:nude|completely nude|naked|bottomless|thighs|spread legs|panties|bare legs)$/i);
-    const shows = { face: faceShows, chest: bareFront, back: bareBack, legs: bareLegs, body: true };
+    const shows = carryAreas(tags);
     // (a finish in this picture is fresh cum, not what's left from before)
     const fresh = tags.some(tag => /^(?:ejaculation|cum|facial|cumshot|projectile cum|cum on \w+)$/i.test(tag));
-    const kept = state.filter(item => shows[item.area] && !(fresh && item.kind === 'fluid') && !tags.some(own => own.toLowerCase() === item.tag));
+    // (nor what it has now in its own words: "very sweaty" is sweat enough)
+    const now = (/** @type {{ tag: string }} */ item) => CARRIED.some(([pattern, tag]) => tag === item.tag && tags.some(own => pattern.test(own)));
+    const kept = state.filter(item => shows[item.area] && !(fresh && item.kind === 'fluid') && !tags.some(own => own.toLowerCase() === item.tag) && !now(item));
     if (!kept.length) {
         return String(prompt ?? '');
     }
-    const said = {
-        'cum on face': 'his cum on her face', 'cum on hair': 'his cum in her hair', 'cum on breasts': 'his cum on her breasts',
-        'cum on stomach': 'his cum on her stomach', 'cum on ass': 'his cum on her bottom', 'cum on thighs': 'his cum on her thighs',
-        'running mascara': 'her mascara run', 'smeared lipstick': 'her lipstick smeared', 'messy hair': 'her hair a mess',
-        hickey: 'a love bite on her neck', handprint: 'a red handprint on her bottom', sweaty: 'her skin still damp with sweat',
-    };
-    const words = kept.map(item => said[item.tag]).filter(Boolean);
+    const words = kept.map(item => CARRIED_SAID[item.tag]).filter(Boolean);
     const line = `Still from earlier: ${words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}` : words[0]}.`;
     return [...tags, ...kept.map(item => item.tag), ...(start < 0 ? [] : all.slice(start)), line].join(', ');
 }
@@ -3572,24 +4494,27 @@ export function roomTellsStory(prompt, { outfitBefore = '', message = '', proppe
     const tags = start < 0 ? all : all.slice(0, start);
     const has = re => tags.some(tag => re.test(tag));
     const wide = propped || has(/^(?:wide shot|very wide shot|full body|fixed perspective view|side perspective view)$/i);
-    const room = /\b(?:bedroom|bed|hotel|living room|sofa|couch|apartment|flat)\b/i.test(all.join(', '));
+    // (not "flat": a park was a room by her flat chest)
+    const room = /\b(?:bedroom|bed|hotel|living room|sofa|couch|apartment)\b/i.test(all.join(', '));
     if (!wide || !room) {
         return String(prompt ?? '');
     }
     const props = [];
-    const add = [];
     const undressed = has(/^(?:nude|completely nude|naked|topless|bottomless)$/i);
     // (only where she took them off: the picture before was in this same room)
+    // (whole words of whole tags: "top" in "girl on top" kept her crop top on, "no bra" lay on the floor as "her no bra")
     if (undressed && outfitBefore && sameRoom) {
-        const worn = all.join(', ').toLowerCase();
+        const stillOn = (/** @type {string} */ noun) => all.some(tag => !/^(?:no|without)\b/i.test(tag)
+            && new RegExp(`\\b${noun}\\b`, 'i').test(tag.replace(/\b(?:girl |boy )?on top\b/gi, ' ')));
         const seen = new Set();
-        const off = [...String(outfitBefore).matchAll(GARMENT)].map(m => m[1].trim().toLowerCase())
-            .filter(garment => !worn.includes(garment.split(/\s+/).pop()))
+        const off = splitTags(outfitBefore).filter(tag => !/^(?:no|without|bare|barefoot)\b/i.test(tag))
+            .flatMap(tag => [...tag.matchAll(GARMENT)].map(m => m[1].trim().toLowerCase()))
+            .filter(garment => !stillOn(garment.split(/\s+/).pop() ?? ''))
             .filter((garment) => { const noun = garment.split(/\s+/).pop(); if (seen.has(noun)) { return false; } seen.add(noun); return true; })
             .slice(0, 2);
+        // (in words only: as a tag, "clothes on floor" was drawn worn, see withoutLooseClothes)
         if (off.length) {
             props.push(`her ${off.join(' and her ')} lying where they were dropped on the floor`);
-            add.push('clothes on floor');
         }
     }
     const sex = has(/^(?:sex|vaginal|anal|after sex|missionary|cowgirl position|doggystyle|sex from behind|prone bone|mating press)$/i);
@@ -3598,13 +4523,15 @@ export function roomTellsStory(prompt, { outfitBefore = '', message = '', proppe
     }
     // (wine being poured or drunk here and now, not a wine bar mentioned)
     if (/\b(?:glass(?:es)? of (?:red |white )?wine|wine ?glass(?:es)?|pour(?:s|ed|ing)? (?:(?:the|some|more|us|me|him|her|them|another|a|glass|of)\s+){0,4}wine|bottle of wine|sip(?:s|ped|ping)? (?:her |my |the )?wine|drinking wine)\b/i.test(String(message ?? '')) && !/\bwine\b/i.test(all.join(', '))) {
-        props.push('two half-empty wine glasses on the nightstand');
+        // (where this room keeps them: a living room's sofa got "on the nightstand")
+        const by = /\b(?:bedroom|bed|hotel)\b/i.test(all.join(', ')) ? 'on the nightstand' : /\b(?:living room|sofa|couch)\b/i.test(all.join(', ')) ? 'on the coffee table' : 'on the table';
+        props.push(`two half-empty wine glasses ${by}`);
     }
     if (!props.length) {
         return String(prompt ?? '');
     }
     const line = `In the background, ${props.join(', ')}.`;
-    return [...tags, ...add.filter(tag => !tags.some(own => own.toLowerCase() === tag)), ...(start < 0 ? [] : all.slice(start)), line].join(', ');
+    return [...tags, ...(start < 0 ? [] : all.slice(start)), line].join(', ');
 }
 
 /**
@@ -3619,23 +4546,31 @@ export function hisLooks(prompt, looks) {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
-    const man = tags.some(tag => /^(?:\d\+?boys?|1boy|multiple boys|hetero|faceless male|pov hands|male focus)$/i.test(tag));
+    // Through his own eyes (pov, not hers) he is in it as his count tag says: his cock and hands carry 1boy (see
+    // fixPovScene), and going down on her he's left out on purpose. Her own view's pov hands are hers, not a man
+    const ownView = tags.some(tag => /^pov$/i.test(tag)) && !tags.some(tag => /^female pov$/i.test(tag));
+    const herView = tags.some(tag => /^female pov$/i.test(tag));
+    const man = ownView ? tags.some(tag => /^(?:\d\+?boys?|1boy|multiple boys)$/i.test(tag))
+        : tags.some(tag => /^(?:\d\+?boys?|1boy|multiple boys|hetero|faceless male|male focus)$/i.test(tag) || (!herView && /^pov hands$/i.test(tag)));
     const text = String(looks ?? '');
     if (!man || !text.trim()) {
         return null;
     }
     const add = [];
     const negative = [];
-    if (/\b(?:dark|black|brown|ebony|deep brown|dark brown)\b[^,.;\]]{0,15}\bskin\b|\bdark-skinned\b/i.test(text)) {
+    // (the word right before skin or -skinned: "short black hair and pale skin" is pale, not dark)
+    if (/\b(?:dark|black|brown|ebony|deep brown|dark brown)\s+skin(?:ned)?\b|\b(?:dark|brown|black)-skinned\b/i.test(text)) {
         add.push('dark-skinned male');
-    } else if (/\b(?:pale|fair|light|white|porcelain|light-skinned)\b[^,.;\]]{0,15}\bskin\b/i.test(text)) {
+    } else if (/\b(?:pale|fair|light|white|porcelain)\s+skin(?:ned)?\b|\b(?:light|pale|fair)-skinned\b/i.test(text)) {
         // (asked for too: the negative alone barely held against the rough-sex LoRAs' brown men)
         add.push('light-skinned male');
         negative.push('dark-skinned male');
     }
-    if (/\b(?:muscular|broad[- ]shouldered|bulky|burly|built)\b/i.test(text)) {
+    // His build only when his body is in it: through his own eyes only his skin shows (his hands, his cock), and a
+    // build asked for his body there too
+    if (!ownView && /\b(?:muscular|broad[- ]shouldered|bulky|burly|built)\b/i.test(text)) {
         add.push('muscular male');
-    } else if (/\b(?:lean|athletic|toned|fit|wiry)\b/i.test(text)) {
+    } else if (!ownView && /\b(?:lean|athletic|toned|fit|wiry)\b/i.test(text)) {
         add.push('toned male');
     }
     const extra = add.filter(tag => !tags.some(own => own.toLowerCase() === tag));
@@ -3766,12 +4701,13 @@ export function getPeopleGuards(prompt) {
 export function buildBasePromptRequest({ name, text, style, fill = false }) {
     const natural = (STYLE_PRESETS[style]?.format ?? 'tags') === 'natural';
     const formatRules = natural
-        ? ['Write one or two plain sentences on how they look: hair (colour, length, texture), eyes, face, skin, build, chest and permanent marks such as tattoos. '
+        ? ['Write one or two plain sentences on how they look: hair (colour, length, texture, and its fringe: what bangs, or none), eyes, face, skin, build, chest and permanent marks such as tattoos. '
             + 'Leave out how the hair is worn (ponytail, bun, braid, down): that changes from scene to scene. No tags and no lists.',
             'Reply with the base prompt only: no explanations, quality tags or artist names.']
         : ['Reply with two lines and nothing else: no explanations, quality tags or artist names.',
-            'Base: comma-separated Danbooru tags for how they look dressed: first 1girl, 1boy or 1other, then hair colour, hair length, its texture and a cut that stays '
-                + '(wavy hair, curly hair, bangs, bob cut), eye colour, face details (freckles, mole, glasses, beard), skin, build, chest size, '
+            'Base: comma-separated Danbooru tags for how they look dressed: first 1girl, 1boy or 1other, then hair colour, hair length, its texture, its fringe '
+                + '(always one: blunt bangs, swept bangs, parted bangs, hair between eyes, sidelocks, or forehead for none) and a cut that stays '
+                + '(wavy hair, curly hair, bob cut), eye colour, face details (freckles, mole, glasses, beard), skin, build, chest size, '
                 + 'and permanent marks that show when dressed (tattoos, piercings, scars) with where they are. '
                 + 'Leave out how the hair is worn (ponytail, hair bun, braid, twintails, hair down): that changes from scene to scene and is kept with their outfit. '
                 + DANBOORU_WORDS,
@@ -3784,8 +4720,9 @@ export function buildBasePromptRequest({ name, text, style, fill = false }) {
         'Take it only from the character card. Leave out clothes, pose, expression, place, mood and anything else that changes from scene to scene, '
             + (fill
                 ? 'and keep every trait the card gives. What it leaves open, choose once: plain looks that fit their name, origin, age and work. Always give hair colour, hair length, '
-                    + 'eye colour, skin and build: every picture of them uses these, so without them they\'d look different each time.'
-                : 'and don\'t invent traits the card doesn\'t give.'),
+                    + 'its fringe, eye colour, skin and build: every picture of them uses these, so without them they\'d look different each time.'
+                : 'and don\'t invent traits the card doesn\'t give, but for the fringe: when the card says nothing of it, choose one once that fits the hair it describes '
+                    + '(every picture of them uses it, so without it their bangs change each time).'),
         'If the card is a scenario or describes several people rather than one character, reply NONE.',
     ].join('\n');
     return { systemPrompt, prompt: `Character card: ${name}\n\n${String(text ?? '').trim()}\n\n${natural ? 'Base prompt:' : 'Base:'}` };
@@ -3845,12 +4782,20 @@ export function getNameVariants(name) {
 /** People-count tags: 1girl, 2boys, 1girl 1boy, solo, no humans */
 const COUNT_TAG = /^(?:(?:\d+\+?\s*(?:girls?|boys?|others?)\s*)+|solo|no humans)$/i;
 
+/**
+ * The fringe, what the hair does over the forehead: with no tag for it the model chose new bangs every picture (17 of
+ * the user's 18 saved base prompts had none); with blunt bangs and sidelocks it drew the same fringe on 4 of 4 seeds.
+ */
+const FRINGE = /^(?:(?:blunt|swept|side-swept|parted|asymmetrical|crossed|choppy|curtained|wispy|uneven|braided|arched|diagonal|short|long)\s+)?bangs$|^(?:hair between eyes|(?:long |short )?sidelocks|forehead|hair over (?:one|both) eyes?|hair over eyes|hair intakes|curtained hair|hair slicked back|slicked-back hair|hair pulled back|hime cut)$/i;
+
 /** Looks a base prompt settles for its character; the writer's own tags of these kinds are dropped when everyone in the picture has one */
 const LOOK_KINDS = [
     /^(?:(?:light|dark)\s+)?(?:black|brown|blonde|blond|red|orange|pink|purple|blue|green|white|grey|gray|silver|aqua)\s+hair$/i,
     /^(?:short|medium|long|very long|absurdly long)\s+hair$/i,
     /^(?:(?:light|dark)\s+)?(?:black|brown|blue|green|grey|gray|red|pink|purple|yellow|orange|aqua|hazel|amber|golden|silver)\s+eyes$/i,
     /^(?:flat chest|(?:small|medium|large|huge|gigantic)\s+breasts)$/i,
+    // (the base prompt's fringe over a stray one of the writer's)
+    FRINGE,
 ];
 
 /** How hair is worn at the moment, which the outfit line carries and a base prompt's own gives way to */
@@ -3862,16 +4807,16 @@ const HAIRSTYLE = /^(?:(?:high|low|side|short|long|messy|loose|tight)\s+)?(?:pon
  * @returns {number | null}
  */
 function countPeople(tags) {
-    let total = null;
-    for (const tag of tags) {
-        if (!COUNT_TAG.test(tag)) {
-            continue;
-        }
-        const numbers = [...tag.matchAll(/(\d+)/g)].map(match => Number(match[1]));
-        const people = /no humans/i.test(tag) ? 0 : /solo/i.test(tag) ? 1 : numbers.reduce((sum, n) => sum + n, 0);
-        total = Math.max(total ?? 0, people);
+    // Added up: the writer's "1girl 1boy" comes as two tags, 1girl and 1boy, and that's two people (as the
+    // larger of them it was one, and his looks went as if everyone in it had a base prompt). Solo is one only
+    // when nothing else counts anyone; the same tag twice counts once
+    const counts = [...new Set(tags.filter(tag => COUNT_TAG.test(tag)).map(tag => tag.trim().toLowerCase()))];
+    if (!counts.length) {
+        return null;
     }
-    return total;
+    const total = counts.filter(tag => !/^(?:solo|no humans)$/.test(tag))
+        .reduce((sum, tag) => sum + [...tag.matchAll(/(\d+)/g)].reduce((n, match) => n + Number(match[1]), 0), 0);
+    return total || (counts.includes('solo') ? 1 : 0);
 }
 
 /** Looks a base prompt may hold that only show undressed, by the part of the body they're on */
@@ -4075,7 +5020,8 @@ const JAW_KISS = /^(?:kissing (?:another's |his )?(?:jaw|jawline|chin)|(?:jaw|ch
 /** His face lost in shadow, or him only a silhouette: hidden, the way that works in a kiss */
 const SHADOW_MAN = /\b(?:a|the)\s+(?:(?:dark|backlit|black)\s+)*silhouette\b|\b(?:man|guy)\s+(?:who\s+is\s+)?(?:only\s+)?(?:as\s+)?a\s+(?:(?:dark|backlit|black)\s+)*silhouette\b|\b(?:his|whose)\s+face\s+(?:is\s+)?(?:lost\s+)?in\s+(?:deep\s+)?shadow\b/i;
 /** A kiss in the picture: the description's, her mouth on him, or a kiss tag */
-const KISS_SAID = /\bkiss(?:es|ing|ed)?\b|\b(?:mouth|lips)\s+(?:on|against|pressed to|to)\s+(?:(?:the\s+)?(?:dark\s+)?(?:blurred\s+)?(?:jaw|mouth|lips|cheek|neck)\s+of\s+)?(?:his|him|a man|the man|a man['’]s|the man['’]s)\b/i;
+// (not a kiss blown to the camera: "she blows a kiss to the camera, a man cut off by the frame" made him a silhouette)
+const KISS_SAID = /(?<!\bblow(?:s|ing|n)?\s+(?:\w+\s+){0,2})\bkiss(?:es|ing|ed)?\b(?!\s+(?:to|at|toward|towards)\s+(?:the\s+)?(?:camera|viewer|lens|phone))|\b(?:mouth|lips)\s+(?:on|against|pressed to|to)\s+(?:(?:the\s+)?(?:dark\s+)?(?:blurred\s+)?(?:jaw|mouth|lips|cheek|neck)\s+of\s+)?(?:his|him|a man|the man|a man['’]s|the man['’]s)\b/i;
 const KISS_TAG = /^(?:kiss|kissing|french kiss|deep kiss|kissing (?:another's )?(?:cheek|neck))$/i;
 /** What his hand holds ("his large hand holding her red heels"): his, though a holding tag would put it in her hand */
 const HIS_HOLD = /\b(?:his|the man['’]s|a man['’]s)\s+(?:(?:large|big|other|free|left|right|masculine)\s+)*hands?\s+(?:is\s+|are\s+)?(?:holding|holds|carrying|carries|dangling|dangles)\s+((?:her|a|the|his|two|one)\s+[^,.;]{2,50}?)(?=\s*(?:[,.;]|$|\band\b|\bwhile\b|\bby\b|\bat\b))/i;
@@ -4084,7 +5030,7 @@ const THIGH_GRAB = /^(?:thigh grab|grabbing another's thigh|fingers[_ ]sinking[_
 
 /**
  * A man the description has the frame cut off ("her mouth on the jaw of a man cut off by the edge of the frame") is in
- * the picture, cropped: the man counted, faceless male and head out of frame (his head beyond the frame's edge). Ayla's
+ * the picture, cropped: the man counted, and faceless male (head out of frame is hers). Ayla's
  * corridor kiss had none of them: two of two drew her alone against the wall, a hand on her thigh from nowhere.
  *
  * In a kiss his head can't be out of the frame: the kiss went with it (his mouth near her cheek, or him kneeling at her
@@ -4124,13 +5070,15 @@ export function croppedMan(prompt, description = '', { selfie = false } = {}) {
     if (kiss) {
         tags = tags.filter(tag => !/^(?:faceless male|head out of frame|head back)$/i.test(tag) && !THIGH_GRAB.test(tag)).map(tag => (JAW_KISS.test(tag) ? 'kissing' : tag));
         wanted = ['silhouette', 'backlighting', ...(selfie ? ['reaching towards viewer'] : []), ...(tags.some(tag => /^(?:kiss|kissing|french kiss|deep kiss)$/i.test(tag)) ? [] : ['kissing'])];
-        said2.push('The man is only a dark backlit silhouette with no visible face.');
+        // (no "with no visible face": the words name the face, and the model draws what it's told)
+        said2.push('The man is only a dark backlit silhouette.');
         // (the writer's "cropped by the frame edge" would cut his head off again)
         for (let i = 0; i < sentence.length; i++) {
             sentence[i] = sentence[i].replace(/\b(?:cropped|cut off)\s+(?:out\s+)?(?:by|at)\s+(?:the\s+)?(?:(?:top|upper)\s+)?(?:edge\s+of\s+the\s+)?(?:frame|picture|shot)(?:['’]s)?(?:\s+edge)?\b/gi, 'lost in shadow');
         }
     } else {
-        wanted = ['faceless male', 'head out of frame'];
+        // (faceless male for him: head out of frame is hers, beside her face it said both)
+        wanted = ['faceless male'];
     }
     const hold = HIS_HOLD.exec(said);
     if (hold) {
@@ -4206,15 +5154,59 @@ function handTag(looks) {
  * What a closing sentence says about whoever takes the photo, who isn't in it: "at the bearded man photographing
  * her from the bed", "as Daniel takes the photo". A tag model draws them, camera and all.
  */
-const CAMERA_TALK = /,?\s*(?:(?:as|while|when)\s+[\p{L}'’ -]{1,40}?\s+(?:takes?|taking|snaps?|snapping|shoots?|shooting)\s+(?:the|this|a|his|her|their)\s+(?:photo|picture|shot|pic)\b[^,.]*|(?:at|to|toward|towards|for)\s+(?:the|a|an)\s+(?:[\p{L}-]+\s+){0,3}?(?:man|woman|guy|boyfriend|girlfriend|photographer|person)\s+(?:photographing|filming|taking|snapping|shooting)\b[^,.]*|\s+(?:from\s+)?behind the camera\b)/giu;
+// (taking, snapping or shooting a photo, not "the man taking her from behind", who's in it)
+const CAMERA_TALK = /,?\s*(?:(?:as|while|when)\s+[\p{L}'’ -]{1,40}?\s+(?:takes?|taking|snaps?|snapping|shoots?|shooting)\s+(?:the|this|a|his|her|their)\s+(?:photo|picture|shot|pic)\b[^,.]*|(?:at|to|toward|towards|for)\s+(?:the|a|an)\s+(?:[\p{L}-]+\s+){0,3}?(?:man|woman|guy|boyfriend|girlfriend|photographer|person)\s+(?:photographing|filming|(?:taking|snapping|shooting)\s+(?:(?:the|this|a|her|his|their)\s+)?(?:photos?|pictures?|shots?|pics?|videos?|selfies?))\b[^,.]*|\s+(?:from\s+)?behind the camera\b)/giu;
 
 /**
- * A prompt whose closing sentence doesn't tell of whoever takes the photo (see CAMERA_TALK).
+ * What a sentence says is out of the picture ("her arm out of frame at arm's length", "a man whose face is out of
+ * frame", "with his face out of frame above her"): named, it gets drawn; the tags and the negative keep it out. The
+ * clause goes, with the word that joined it.
+ */
+const ABSENT_PART = new RegExp(String.raw`(?:\s*[,;—–]\s*|(?:^|\s+)(?:and|with|while|but)\s+)?(?:whose\s+(?:[\w-]+\s+)?(?:face|head|hair)(?:\s+and\s+(?:face|head|hair))?\s+(?:is|are)\s+|`
+    + String.raw`(?:(?:her|his|their|one|both (?:of )?their|the rest of (?:him|her|them))\s+(?:(?:other|own|[\w-]+)\s+)?|the other\s+)?(?:(?:arms?|hands?|face|faces|head)(?:\s+and\s+(?:face|head|hair))?\s+)(?:(?:is|are)\s+)?|`
+    + String.raw`(?:the other|the rest of (?:him|her|them))\s+)(?:(?:extended|cropped|cut|stretched)\s+)?out of (?:the\s+)?(?:frame|shot|view|picture)\b`
+    + String.raw`(?:\s+(?:at arm['’]s length|(?:above|below|over|beside)(?:\s+(?:her|him|them))?|ahead of her|behind (?:her|his) back|against her neck|but for [^,.;]+)(?:\s+the\s+(?:bottom\s+|top\s+)?(?:edge|frame|shot|picture))?)?`, 'gi');
+
+/**
+ * A prompt whose closing sentence doesn't tell of whoever takes the photo (see CAMERA_TALK), nor of what's out of
+ * the picture (see ABSENT_PART).
  * @param {string} prompt
  * @returns {string}
  */
 export function withoutCameraTalk(prompt) {
-    return splitTags(prompt).map(tag => (tag.split(/\s+/).length > 6 ? tag.replace(CAMERA_TALK, '').trim() : tag)).filter(tag => !/^[\s.,;:]*$/.test(tag)).join(', ');
+    let capital = false;
+    const kept = [];
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    for (const [i, tag] of all.entries()) {
+        let text = tag.split(/\s+/).length > 6 ? tag.replace(CAMERA_TALK, '').trim() : tag;
+        // (the sentence's pieces, short ones too: ", her arm out of frame,")
+        if ((start >= 0 && i >= start) || text.split(/\s+/).length > 6) {
+            // (and what joined it to the next clause, when it began the piece: "One arm out of frame and one hand…")
+            text = text.replace(ABSENT_PART, '\u0000').replace(/^\s*\u0000\s*(?:and|with|while|but)\s+/i, '').replace(/\u0000/g, '')
+                .replace(/(\w)\s+[—–]\s+(?=(?:is|are|was|were)\b)/g, '$1 ').replace(/\s{2,}/g, ' ').replace(/\s+([.,;])/g, '$1').trim();
+            // (an aside between dashes that went: "his hand — his face out of frame — is spread low" is "his hand is spread low")
+            if (/^[—–]\s*/.test(text) && text !== tag.trim()) {
+                text = text.replace(/^[—–]\s*/, '');
+                if (kept.length) {
+                    kept[kept.length - 1] = kept[kept.length - 1].replace(/\s*[—–]\s*$/, '');
+                }
+            }
+        }
+        if (/^[\s.,;:]*$/.test(text)) {
+            // (a sentence whose first piece went starts with the next one, capitalised: it's still a sentence; one whose
+            // last piece went ends with the piece before)
+            capital ||= /^\p{Lu}/u.test(tag);
+            if (/\.\s*$/.test(tag) && kept.length && !/[.!?]\s*$/.test(kept[kept.length - 1])) {
+                kept[kept.length - 1] = `${kept[kept.length - 1].replace(/\s*[—–]\s*$/, '')}.`;
+            }
+            continue;
+        }
+        const first = capital || (/^\p{Lu}/u.test(tag) && text !== tag);
+        kept.push(first ? `${text[0].toUpperCase()}${text.slice(1)}` : text);
+        capital = false;
+    }
+    return kept.join(', ');
 }
 
 /**
@@ -4309,44 +5301,64 @@ const KNEELS_UP_THERE = /\bkneel\w*\s+(?:\w+\s+){0,3}?on\s+(?:the |our |his |her
 const IN_HER_MOUTH = /\b(?:his|the man's|a man's|the viewer's|the)\s+(?:(?:hard|thick|big|long|erect)\s+)*(?:cock|penis|dick)(?:\s+(?:is|deep|halfway|half))?\s+in(?:side)?\s+her\s+mouth\b|\bher (?:mouth|lips)\s+(?:(?:is|are|wrapped|closed|stretched|sealed)\s+)*around\s+(?:his|the man's|a man's|the viewer's|the)\s+(?:(?:hard|thick|big|long|erect)\s+)*(?:cock|penis|dick)\b/i;
 
 /** Her hair let down, in the description ("her long brown hair is loose and messy", "hair down") */
-const HAIR_LOOSE = /\b(?:hair\s+(?:is\s+|now\s+|falls?\s+|falling\s+|spills?\s+|spilling\s+|hangs?\s+|hanging\s+|all\s+)?(?:loose|down|unbound|undone)|(?:loose|unbound|let-down|undone)\s+(?:\w+\s+){0,3}hair|let\s+(?:her|my)\s+hair\s+down|hair\s+(?:out\s+of|free\s+of)\s+(?:its|her|the|my)\s+(?:twintails|ponytail|braids?|buns?))\b/i;
+// (not a few loose strands of it, which come out of a ponytail too)
+const HAIR_LOOSE = /\b(?:hair\s+(?:is\s+|now\s+|falls?\s+|falling\s+|spills?\s+|spilling\s+|hangs?\s+|hanging\s+|all\s+)?(?:loose|down|unbound|undone)|(?:loose|unbound|let-down|undone)\s+(?!(?:strands?|wisps?|tendrils?|pieces?|bits?|locks?)\b)(?:\w+\s+){0,3}hair|let\s+(?:her|my)\s+hair\s+down|hair\s+(?:out\s+of|free\s+of)\s+(?:its|her|the|my)\s+(?:twintails|ponytail|braids?|buns?))\b/i;
 /** How hair is tied, not its state (messy hair stays) */
 const TIED_HAIR = /^(?:(?:high|low|side|tight)\s+)?(?:ponytail|twintails|pigtails|braids?|twin braids|french braid|crown braid|single braid|side braid|hair bun|single hair bun|double bun|bun|updo|half updo|hair up|tied hair|hair tied)$/i;
 
 /** Colours a garment can have in a description or a tag */
 const COLOUR_WORD = '(?:wine-red|wine red|dark red|deep red|cherry red|red|black|white|hot pink|pale pink|pink|navy|light blue|baby blue|blue|emerald|green|purple|lavender|grey|gray|silver|gold|golden|beige|nude|brown|yellow|orange|burgundy|cream|ivory|teal|maroon|champagne)';
+/** A colour in one or more words: "emerald green" is one colour (its "emerald" alone made "green green wrap dress") */
+const COLOUR_PHRASE = `${COLOUR_WORD}(?:[\\s-]+${COLOUR_WORD})*`;
+/** The colour Danbooru has for a colour word: it tags red and pink dresses, not deep-red or hot-pink ones */
+const PLAIN_COLOUR = {
+    red: 'red', burgundy: 'red', maroon: 'red', black: 'black', white: 'white', cream: 'white', ivory: 'white', pink: 'pink', blue: 'blue', navy: 'blue',
+    green: 'green', emerald: 'green', teal: 'aqua', purple: 'purple', lavender: 'purple', grey: 'grey', gray: 'grey', silver: 'silver', gold: 'gold',
+    golden: 'gold', beige: 'beige', nude: 'beige', champagne: 'beige', brown: 'brown', yellow: 'yellow', orange: 'orange',
+};
+/**
+ * A colour as Danbooru names it: the last plain colour in its words ("wine-red" red, "hot pink" pink, "light blue" blue).
+ * @param {string} colour
+ * @returns {string}
+ */
+function plainColour(colour) {
+    return String(colour ?? '').toLowerCase().split(/[\s-]+/).map(word => PLAIN_COLOUR[word] ?? '').filter(Boolean).at(-1) ?? String(colour ?? '').toLowerCase();
+}
 /** Garments by kind: a red stiletto in the message and black high heels in her outfit are the same shoes */
 const GARMENT_KINDS = [['heels', 'high heels', 'stiletto', 'stilettos', 'pumps', 'shoes'], ['dress'], ['skirt'], ['panties', 'knickers', 'thong'], ['bra'], ['stockings', 'thighhighs', 'thigh-highs', 'tights'], ['lipstick'], ['nails', 'nail polish'], ['blouse', 'top'], ['coat', 'jacket']];
 
 /**
  * The colour the message gives a garment wins over her saved outfit's: "a red stiletto dangling from her fingers" and
  * the outfit's "black high heels in hand" drew black heels, in most of ten pictures. Only when the description gives
- * that kind of garment one colour, and not for a tag that is a man's.
+ * that kind of garment one colour, and not for a tag that is a man's: his own clothes, as his outfit gives them, carry
+ * no "male" (her red jacket turned his black jacket red). The colour as Danbooru names it.
  * @param {string} prompt
  * @param {string} description The photo's description
+ * @param {{ his?: string }} [options] his: the men's outfits in it, as tags
  * @returns {string}
  */
-export function colorsFromMessage(prompt, description = '') {
+export function colorsFromMessage(prompt, description = '', { his = '' } = {}) {
     const said = String(description ?? '');
+    const hisOwn = new Set(splitTags(his).map(tag => tag.toLowerCase()));
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const end = start < 0 ? all.length : start;
     let changed = false;
     for (const kind of GARMENT_KINDS) {
         const nouns = kind.map(noun => noun.replace(/-/g, '[- ]?')).join('|');
-        const inText = new RegExp(`\\b(${COLOUR_WORD})(?:[\\s-]+(?:satin|lace|lacy|silk|leather|patent|velvet|sequin(?:ed)?|sheer|strappy|little|mini|slip|wrap|high))*\\s+(?:${nouns})\\b`, 'gi');
-        const colours = [...new Set([...said.matchAll(inText)].map(m => m[1].toLowerCase().replace(' ', '-')))];
+        const inText = new RegExp(`\\b(${COLOUR_PHRASE})(?:[\\s-]+(?:satin|lace|lacy|silk|leather|patent|velvet|sequin(?:ed)?|sheer|strappy|little|mini|slip|wrap|high))*\\s+(?:${nouns})\\b`, 'gi');
+        const colours = [...new Set([...said.matchAll(inText)].map(m => plainColour(m[1])))];
         if (colours.length !== 1) {
             continue;
         }
         const want = colours[0];
-        const inTag = new RegExp(`^(.*?)\\b(${COLOUR_WORD})(\\b(?:[\\s-]+[\\w-]+){0,3}?\\s+(?:${nouns})\\b.*)$`, 'i');
+        const inTag = new RegExp(`^(.*?)\\b(${COLOUR_PHRASE})(\\b(?:[\\s-]+[\\w-]+){0,3}?\\s+(?:${nouns})\\b.*)$`, 'i');
         for (let i = 0; i < end; i++) {
-            if (/\b(?:male|his|man['’]s|boy)\b/i.test(all[i])) {
+            if (/\b(?:male|his|man['’]s|boy)\b/i.test(all[i]) || hisOwn.has(all[i].toLowerCase())) {
                 continue;
             }
             const m = inTag.exec(all[i]);
-            if (m && m[2].toLowerCase().replace(' ', '-') !== want) {
+            if (m && plainColour(m[2]) !== want) {
                 all[i] = `${m[1]}${want}${m[3]}`;
                 changed = true;
             }
@@ -4383,8 +5395,14 @@ export function looseHair(prompt, description = '') {
     }
     // ...and out of the sentence: "a woman with loose twintails" drew them, with twintails in the negative
     const styles = tied.map(tag => tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-    const tiedSaid = new RegExp(`\\s*\\b(?:with\\s+)?(?:(?:her|loose|messy|undone|half-undone|falling|long|brown|black|blonde|dark)\\s+)*(?:${styles})\\b`, 'gi');
-    const sentence = (start < 0 ? [] : all.slice(start)).map(piece => piece.replace(tiedSaid, '').replace(/\s{2,}/g, ' ').trim()).filter(Boolean);
+    // (as loose hair, not cut out: "with her hair in a ponytail smiles" was "with her hair in a smiles", "whose
+    // ponytail falls" was "whose falls")
+    const words = '(?:(?:her|loose|messy|undone|half-undone|falling|long|brown|black|blonde|dark|high|low|tight|side|neat|two)\\s+)*';
+    const intoSaid = new RegExp(`\\b(?:(?:tied|pulled|swept|gathered|twisted|done|up)\\s+)*(?:back\\s+)?(?:in|into)\\s+(?:a\\s+)?${words}(?:${styles})\\b`, 'gi');
+    const withSaid = new RegExp(`\\s*\\bwith\\s+${words}(?:${styles})\\b`, 'gi');
+    const tiedSaid = new RegExp(`\\b${words}(?:${styles})\\b`, 'gi');
+    const sentence = (start < 0 ? [] : all.slice(start)).map(piece => piece.replace(intoSaid, 'down').replace(withSaid, '')
+        .replace(tiedSaid, match => (/^her\b/i.test(match) ? 'her hair' : 'hair')).replace(/\s{2,}/g, ' ').trim()).filter(Boolean);
     return { prompt: [...kept, ...sentence].join(', '), negative: tied };
 }
 
@@ -4404,9 +5422,11 @@ export function withoutViewerName(prompt, name, gender = 'male') {
         return String(prompt ?? '');
     }
     const escaped = first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const [obj, poss] = gender === 'female' ? ['her', 'her'] : ['him', 'his'];
+    const [subject, obj, poss] = gender === 'female' ? ['she', 'her', 'her'] : ['he', 'him', 'his'];
+    // (he or she where it does something: "while Kwame is above her" was "while him is above her")
     const said = all.slice(start).join(', ')
         .replace(new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?:'s|’s)(?![\\p{L}\\p{N}_])`, 'gu'), poss)
+        .replace(new RegExp(`(^|[.;:!?]\\s+|,\\s+|\\b(?:while|as|and|when|where|because|but|then|so|until|before|after)\\s+)${escaped}(?=\\s+(?:is|was|has|had|does|can|will|stands?|sits?|kneels?|lies|lays?|leans?|holds?|takes?|pushes|pulls?|thrusts?|grips?|watches|looks?|reaches|presses|moves?|keeps?|fucks?|rides|\\p{Ll}+s)\\b)`, 'gu'), (_, before) => `${before}${before === '' || /[.;:!?]\s+$/.test(before) ? subject[0].toUpperCase() + subject.slice(1) : subject}`)
         .replace(new RegExp(`(?<![\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_])`, 'gu'), obj);
     return [...all.slice(0, start), said].join(', ');
 }
@@ -4427,7 +5447,8 @@ export function withoutViewerClause(prompt) {
     const man = String.raw`(?:a|the)\s+(?:(?:faceless|unseen|headless|nameless|naked|nude|bare|shirtless)\s+)*(?:man|guy|male)`;
     const said = all.slice(start).join(', ')
         .replace(new RegExp(String.raw`\b${man}'s\b`, 'gi'), 'his')
-        .replace(new RegExp(String.raw`,?\s*\b(?:as|while|and|with)\s+${man}\b[^.;]*?\bwith\s+`, 'gi'), ', ')
+        // (within its own clause: across a comma it took "her hands clutching the sheets" with it)
+        .replace(new RegExp(String.raw`,?\s*\b(?:as|while|and|with)\s+${man}\b[^.;,]*?\bwith\s+`, 'gi'), ', ')
         .replace(new RegExp(String.raw`,?\s*\b(?:as|while|and)\s+${man}\b[^,.;]*`, 'gi'), '')
         // ...nor his pose as "he": "as he kneels upright behind her" (his hands, his cock in her stay)
         .replace(/,?\s*\b(?:as|while|and)\s+he\s+(?:is\s+)?(?:kneels|kneeling|stands|standing|lies|lying|sits|sitting|leans|leaning|crouches|crouching|squats|squatting|reclines|reclining)\b[^,.;]*/gi, '')
@@ -4436,15 +5457,27 @@ export function withoutViewerClause(prompt) {
 }
 
 /**
+ * Someone's hair colour from their looks, as tags or in words ("short messy dark brown hair", "blond-haired"): '' when
+ * they give none.
+ * @param {string} looks
+ * @returns {string}
+ */
+function hairColourIn(looks) {
+    const match = /\b((?:(?:light|dark|platinum|dirty|strawberry|ash)\s+)?(?:black|brown|blonde|blond|red|ginger|auburn|grey|gray|white|silver|pink|purple|blue|green|orange))(?:\s+|-)hair(?:ed)?\b/i.exec(String(looks ?? ''));
+    return match ? match[1].toLowerCase().replace(/\bblond$/, 'blonde') : '';
+}
+
+/**
  * What a man sees through his own eyes, and only that. Going down on her, the act's tags drew his own head between
  * her legs in nine pictures of nine; without them, seen from between her thighs, in none of three. The couch he sits
  * on as she kneels before him or sits on his lap was drawn behind her; and with her on top of him on the bed, its
  * headboard, which is behind him. His hand in her hair and hers on his penis, too, each as the one it is.
  * @param {string} prompt With pov in it, no other man in view
- * @param {{ doing?: string, description?: string }} options doing: what he is doing, as the view says
+ * @param {{ doing?: string, description?: string, looks?: string }} options doing: what he is doing, as the view says;
+ *   looks: his own, as his base prompt or the persona gives them (his hair's colour)
  * @returns {{ prompt: string, negative: string[] }}
  */
-export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
+export function fixPovScene(prompt, { doing = '', description = '', looks = '' } = {}) {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     let tags = start < 0 ? all : all.slice(0, start);
@@ -4461,15 +5494,19 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
         tags = tags.filter(tag => !/^(?:on back|lying on back)$/i.test(tag));
     }
 
-    if (has(/^cunnilingus$/i) && !has(/^(?:69|sixty-nine)$/i)) {
-        tags = tags.filter(tag => !ORAL_ON_HER.test(tag));
+    const lickingHer = has(/^cunnilingus$/i) && !has(/^(?:69|sixty-nine)$/i);
+    if (lickingHer) {
+        // (and no 1boy: it's in the negative, which kept his whole head out from between her legs; as a tag beside it,
+        // the prompt said both)
+        tags = tags.filter(tag => !ORAL_ON_HER.test(tag) && !/^1boy$/i.test(tag));
         tags.push(...['spread legs', 'pussy', 'from below'].filter(tag => !tags.some(own => own.toLowerCase() === tag)));
         const closing = sentence.map(piece => piece.replace(LEGS_ON_SHOULDERS, 'her legs spread wide')).filter(piece => !HIS_HEAD.test(piece));
         sentence = [...closing.slice(0, -1), ...closing.slice(-1).map(piece => piece.replace(/[\s.]+$/, '')),
             `${closing.length ? 'seen' : 'Seen'} from between her spread thighs, looking up past her belly at her face.`,
             // ...and his head there at the bottom, her fingers in his hair: without it nothing said he was licking her
             // (four of four; his tongue alone came out as a stray pink shape)
-            'His dark hair fills the bottom edge of the frame between her thighs, her fingers tangled in it, holding his head to her pussy.'];
+            // (his own colour: a blonde man's came out dark)
+            `His ${hairColourIn(looks) || 'dark'} hair fills the bottom edge of the frame between her thighs, her fingers tangled in it, holding his head to her pussy.`];
         negative.push('cunnilingus', '1boy', 'head between thighs');
     }
 
@@ -4492,8 +5529,16 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
 
     // In her mouth, its tip isn't seen: with the plain words it only rested on her lips. Holding penis drew a second one
     // then; her hand around it in the sentence is enough
-    if (has(/^(?:fellatio|deepthroat)$/i) && sentence.some(piece => IN_HER_MOUTH.test(piece))) {
-        sentence = sentence.map(piece => piece.replace(IN_HER_MOUTH, 'half of his cock inside her mouth, her lips stretched around the shaft'));
+    // ...as deep as the story says (depthSaid): only the tip, the writer's words stand and no deepthroat; all the way, her
+    // face pressed into his crotch below says it; unsaid (or up to her fist), half of it
+    const depth = depthSaid(about);
+    if (depth === 'tip') {
+        tags = tags.filter(tag => !/^deepthroat$/i.test(tag));
+    }
+    if (has(/^(?:fellatio|deepthroat)$/i) && sentence.some(piece => IN_HER_MOUTH.test(piece)) && depth !== 'tip') {
+        if (depth !== 'deep') {
+            sentence = sentence.map(piece => piece.replace(IN_HER_MOUTH, 'half of his cock inside her mouth, her lips stretched around the shaft'));
+        }
         const deep = has(/^deepthroat$/i);
         tags = tags.filter(tag => !/^holding penis$/i.test(tag)).flatMap(tag => (/^fellatio$/i.test(tag) && !deep ? [tag, 'deepthroat'] : [tag]));
     }
@@ -4543,12 +5588,19 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
     // (without them his thighs filled the bottom of the frame as if he sat: two of two right with them, the blowjob and
     // the facial)
     if (has(BEFORE_HIM) && has(ORAL_BEFORE_HIM) && overFloor) {
+        // (standing stays, though it's his pose: addCumshot reads it as him standing over her, and her facial lost its
+        // full body without it)
         tags = tags.filter(tag => !/^(?:upper body|cowboy shot|close-up|between legs|spread legs|sitting|legs|hand on another's (?:thigh|knee)|hands on another's (?:thighs|knees))$/i.test(tag));
         const his = hisHandsBusy ? [] : ['pov hands', "hand on another's head"];
-        tags.push(...['standing', 'full body', 'high angle', 'from above', 'on floor', 'male feet', ...his].filter(tag => !has(new RegExp(`^${tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'))));
+        // The ground they're on, as the place has it: a room's floor, a beach's sand, a lawn's grass (a beach got "on floor")
+        // (whole tags of the place, outdoors only: "depth of field" is no field, sand in the sheets no beach)
+        const indoors = has(/^(?:indoors|indoor|bedroom|bathroom|living room|kitchen|hotel room|office|hallway|room)$/i);
+        const ground = !indoors && has(/^(?:beach|sandy beach|dunes?|on sand)$/i) ? { tag: 'sand', word: 'sand' }
+            : !indoors && has(/^(?:grass|on grass|lawn|meadow|field|park|garden|grassland)$/i) ? { tag: 'on grass', word: 'grass' } : { tag: 'on floor', word: 'floor' };
+        tags.push(...['standing', 'full body', 'high angle', 'from above', ground.tag, 'male feet', ...his].filter(tag => !has(new RegExp(`^${tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'))));
         sentence = [...sentence, hisHandsBusy
-            ? 'His feet stand on the floor at the bottom of the frame either side of her knees, the floor all around her, as he stands over her.'
-            : 'His feet stand on the floor at the bottom of the frame either side of her knees, the floor all around her, his hand resting on top of her head as he stands over her.'];
+            ? `His feet stand on the ${ground.word} at the bottom of the frame either side of her knees, the ${ground.word} all around her, as he stands over her.`
+            : `His feet stand on the ${ground.word} at the bottom of the frame either side of her knees, the ${ground.word} all around her, his hand resting on top of her head as he stands over her.`];
         // ...and his cock from his own crotch at the bottom edge, his belly just in it: without it, it hung from her
         // mouth down onto her chest, from no one (the user's call; with it, eight of eight came from him)
         if (!has(/^pov crotch$/i)) {
@@ -4559,7 +5611,8 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
                 ? 'His cock juts out from his own crotch at the bottom edge of the frame, the shaft reaching forward from it to the tip on her tongue.'
                 : 'His cock juts out from his own crotch at the bottom edge of the frame, his bare belly just in view there, the shaft reaching forward and down from it straight into her mouth.'];
         }
-        negative.push('sitting', 'futanari', 'male thighs', 'thighs', 'lap', 'chair', 'sitting on bed');
+        // (his thighs only: hers are in it, kneeling whole)
+        negative.push('sitting', 'futanari', 'male thighs', 'lap', 'chair', 'sitting on bed');
     } else if (has(BEFORE_HIM) && has(ORAL_BEFORE_HIM) && !has(/^(?:full body|cowboy shot|wide shot|feet)$/i)) {
         tags = tags.filter(tag => !/^(?:pussy|shaved pussy|pubic hair|female pubic hair|cleft of venus)$/i.test(tag));
         // He stands at the bed and she kneels on it: up close, his cock from his own crotch at her face, her standing
@@ -4592,7 +5645,7 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
         // all the way down (it still shows some of him; the balls-deep LoRA, if uploaded, does the rest)
         // (not with her fist round the base: her lips meet her fist, the rest in her mouth; the face in his crotch left only
         // the tip in her mouth above her fist, Ayla's 2026-12-17)
-        const fist = has(/^(?:fist at base|hand at base|hand on base)$/i) || /\b(?:up|down) to her (?:own )?fist\b|\bher (?:own )?fist (?:at|round|around|on) the (?:base|root)\b|\blips? (?:meet|met|meeting|touch\w*) her (?:own )?fist\b/i.test(about);
+        const fist = has(/^(?:fist at base|hand at base|hand on base)$/i) || depth === 'fist';
         if (has(/^deepthroat$/i) && fist && !has(HIS_CUM_ON_HER)) {
             tags = tags.filter(tag => !/^(?:face in crotch|fist at base|hand at base|hand on base)$/i.test(tag));
             sentence = [...sentence, 'Her lips are stretched down his shaft to meet her own fist wrapped round the base of his cock, everything above her fist inside her mouth.'];
@@ -4613,12 +5666,32 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
         sentence = sentence.filter((piece, i) => !i || !behindHim.test(piece));
         negative.push('headboard', 'pillow');
     }
+    // His cock or his hands in his own view carry 1boy, as Danbooru tags them (the writer gave it in only 51 of 89
+    // such views, and his skin went on with it or without it); going down on her he's left out on purpose (above)
+    const his = /^(?:penis|erection|pov hands|pov crotch|hetero|sex|vaginal|anal|fellatio|deepthroat|irrumatio|handjob|paizuri|footjob|holding penis|penis on face|testicles|ejaculation|cum|male pubic hair|(?:[\w-]+ )?male hands?)$/i;
+    if (!lickingHer && tags.some(tag => his.test(tag)) && !tags.some(tag => /^(?:\d\+?boys?|multiple boys)$/i.test(tag))) {
+        // (she's no longer solo then, but the focus: solo focus, as Danbooru has it)
+        tags = tags.map(tag => (/^solo$/i.test(tag) ? 'solo focus' : tag));
+        const at = tags.findLastIndex(tag => COUNT_TAG.test(tag));
+        tags.splice(at >= 0 ? at + 1 : tags.findIndex(tag => /^pov$/i.test(tag)) + 1, 0, '1boy');
+    }
     return { prompt: [...new Set(tags), ...sentence].join(', '), negative };
 }
 
 /**
- * Her mouth on his cock: his shaft wet with her spit, strings of it between her lips and him (the user's call; dry before,
- * four of four glistening with it)
+ * Her mouth on his cock by her tags (sceneFacts' oral), but a bare "oral" beside his mouth on her (cunnilingus, him
+ * rimming her) is his
+ * @param {{ oral: boolean, tags: string[] }} facts
+ */
+function herMouthOnHim(facts) {
+    const his = facts.tags.some(tag => /^(?:cunnilingus|anilingus|licking pussy|rimming|facesitting)$/.test(tag));
+    return facts.oral && facts.tags.some(tag => ORAL_ACT.test(tag) && !(tag === 'oral' && his));
+}
+
+/**
+ * Her mouth on his cock: her lips and the strings from them wet with her spit (the user's call; dry before, four of four
+ * glistening with it), his cock on her tongue or lips for the finish too (dry in the user's Ayla chat). The spit on his
+ * cock itself, its tag and its sentence, is wetCock's.
  * @param {string} prompt
  * @returns {string}
  */
@@ -4626,63 +5699,106 @@ export function wetWithSpit(prompt) {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
-    const sentence = start < 0 ? [] : all.slice(start);
-    // (and his cock on her tongue or lips for the finish, her hand pumping it: dry in the user's Ayla chat)
-    if (!tags.some(tag => /^(?:fellatio|deepthroat|irrumatio|licking penis|blowjob|penis on tongue|tongue on penis|penis in mouth|penis on lips|kissing penis|penis to mouth)$/i.test(tag))) {
+    if (!herMouthOnHim(sceneFacts(prompt))) {
         return String(prompt ?? '');
     }
-    const add = ['saliva', 'saliva trail', 'saliva on penis'].filter(tag => !tags.some(own => own.toLowerCase() === tag));
-    return [...tags, ...add, ...sentence, 'His shaft glistens wet with her spit, strings of saliva stretching between her lips and his cock.'].join(', ');
+    const add = ['saliva', 'saliva trail'].filter(tag => !tags.some(own => own.toLowerCase() === tag));
+    return [...tags, ...add, ...(start < 0 ? [] : all.slice(start))].join(', ');
 }
 
+/** His cock in the picture, or her mouth, hands, breasts or feet on it (in sex also when the words show it: addSexHeat's
+ * "her pussy lips are stretched tight around his cock" where it shows) */
+const COCK_SHOWN = /^(?:penis|erection|hard penis|large penis|huge penis|veiny penis|uncensored penis|penis on (?:face|tongue|breasts|stomach|body|lips)|penis in mouth|fellatio|deepthroat|irrumatio|handjob|paizuri|footjob|penis grab|holding penis)$/i;
+/** Just after it was inside her (in her ass: ANAL_AFTER) */
+const INSIDE_AFTER = /^(?:after sex|after vaginal|after anal|cumdrip|cum drip|cum in pussy|cum in ass|creampie|anal creampie|cum overflow|pulling out|pulling out penis|pussy juice on penis)$/i;
+const ANAL_AFTER = /^(?:after anal|cum in ass|anal creampie)$/i;
+/** ...or in her mouth */
+const MOUTH_AFTER = /^(?:after fellatio|after oral|cum in mouth|cum on tongue|saliva on penis)$/i;
+/** Him inside her, in words: not her mouth, her room, "pulled out her phone" or "I want you to fuck me" */
+const INSIDE_SAID = new RegExp([
+    String.raw`\bfuck(?:s|ed|ing)\s+(?:her|me|you)\b(?!\s+(?:mouth|throat|face|tits|breasts|cleavage|feet|thighs|hand|fist))|\bfucked\b(?!\s+(?:up|her|me|you)\b)`,
+    String.raw`\bcame\s+(?:in|inside)\s+(?:her|me|you)\b(?!\s+(?:mouth|throat))`,
+    String.raw`\binside\s+(?:her|me|you)\b(?!\s+(?:mouth|throat|lips|head|mind|room|apartment|flat|house|place|car|bag|purse|coat|jacket|shirt|dress|panties|bra|jeans|hoodie))`,
+    String.raw`\bpull(?:s|ed|ing)?\s+out\b(?!\s+(?:her|his|my|your|a|an|the|some|its|their|one)\b)`,
+    String.raw`\b(?:slid(?:es|ing)?|slips?|slipped|pull(?:s|ed|ing)?|eases?|eased|draws?|drew)\s+(?:[\w-]+\s+){0,2}?out\s+of\s+(?:her|me)\b(?!\s+(?:mouth|lips|throat))`,
+    String.raw`\b(?:pulls?|pulled|tugs?|tugged|peels?|peeled|rolls?|rolled)\s+the\s+condom\s+off\b|\bcondom\s+(?:off|comes\s+off|came\s+off)\b(?!\s+(?:the|a|an|her|his|my|their|of)\b)`,
+    String.raw`\bafter\s+sex\b|\b(?:had|having)\s+sex\b|\bcreampie\w*`,
+    String.raw`\brid(?:es|ing)\s+(?:him|you|me)\b|\brode\s+(?:him|you|me)\b`,
+    String.raw`\bthrust(?:s|ed|ing)?\s+(?:[\w-]+\s+){0,2}?(?:into|inside)\s+(?:her|me|you)\b(?!\s+(?:mouth|throat))|\b(?:his|your)\s+thrusts\b`,
+].join('|'), 'i');
+/** Her mouth on him, in words */
+const MOUTH_SAID = /\bsuck(?:s|ed|ing)?\s+(?:him|you|it|on\s+(?:him|it|you)|(?:his|your|the)\s+(?:[\w-]+\s+)?(?:cock|dick|penis|shaft|tip|balls|length))\b|\bblow ?jobs?\b|\bdeep ?throat\w*|\b(?:cock|dick|penis|shaft|him|it)\b[^.;,]{0,25}\b(?:in|into|inside|out of|from)\s+(?:her|my)\s+mouth\b|\b(?:her|my)\s+(?:lips|mouth)\s+(?:[\w-]+\s+){0,2}?(?:around|on|over)\s+(?:his|your|the)\s+(?:[\w-]+\s+)?(?:cock|dick|penis|shaft|tip|head|length)\b|\blick(?:s|ed|ing)?\s+(?:his|your|the)\s+(?:[\w-]+\s+)?(?:cock|dick|penis|shaft|tip|head|length|balls)\b/i;
+/** His cock said wet, nothing said of what with: "his softening cock lies wet against his belly" after her breasts */
+const WET_SAID = /\b(?:wet|slick|slippery|glistening|glossy|shiny|shining|lubed)\s+(?:[\w-]+\s+){0,2}?(?:cock|dick|penis|shaft)\b|\b(?:cock|dick|penis|shaft)\b[^.;,]{0,20}\b(?:wet|slick|glistening|shining|glossy)\b/i;
+/** A condom going on him, in words: from there on it's that condom's surface */
+const CONDOM_ON_SAID = /\b(?:roll(?:s|ed|ing)?|puts?|putting|slip(?:s|ped|ping)?|slid(?:e|es|ing)?|smooth(?:s|ed|ing)?)\s+(?:(?:a|the|another|one|it)\s+)?(?:(?:fresh|new|clean)\s+)?(?:(?:condom|one)\s+)?(?:on|onto|down)\b|\b(?:fresh|new|clean)\s+(?:condom|one)\b/gi;
+/** His cock's wet layer, said early (after the first sentence: the test put it there), bare or in a condom, by what it's wet with */
+const WET_LAYER = {
+    juices: 'His cock is coated in a visible layer of clear glossy slick, a thick wet film over the whole shaft with creamy white streaks of her juices on it, strings of it stretching off and drops dripping down.',
+    // (her spit as a glossy layer and thin strings: "frothy white streaks and bubbles" drew blobs of soap foam on two of
+    // four test seeds, the user's "weird")
+    spit: 'His cock is coated in a visible layer of her glossy spit, a thick wet film over the whole shaft, a few thin strings of saliva stretching off it and drops dripping down.',
+    slick: 'His cock is coated in a visible layer of clear glossy slick, a thick wet film over the whole shaft, strings of it stretching off and drops dripping down.',
+};
+/** ...the condom's surface instead, said clear ("transparent condom" isn't a tag the model learned; the words are read) */
+const CONDOM_LAYER = {
+    juices: 'The condom on his cock is clear latex coated in a visible layer of clear glossy slick, a thick wet film over it with creamy white streaks of her juices, drops dripping down.',
+    spit: 'The condom on his cock is clear latex coated in a visible layer of her glossy spit, a thick wet film over it, a few thin strings of saliva stretching off it and drops dripping down.',
+    slick: 'The condom on his cock is clear latex coated in a visible layer of clear glossy slick, a thick wet film over it, drops dripping down.',
+    dry: 'The condom on his cock is clear, thin latex, his skin showing through it.',
+};
+
 /**
- * His cock wet whenever it's been in play: in her, in her mouth, coming, or after sex, and dry only before anything
- * has happened (the user's rule, 2026-12-17: "cock is dry! Make it general rule… except for before sex"). "saliva on
- * penis" and "glistens wet with her spit" alone still drew it matte (Paula, Tash), and shine wasn't enough ("not slick
- * yet"): `lube` and a visible layer of it said early (a clear wet film over the shaft, white streaks, strings, drops)
- * drew the coat on all four test seeds, no bottle. Her
- * spit after oral, her juices after sex, or the condom slick. No "cum on penis": finishes keep it out (it turned his
- * cock white).
+ * His cock wet whenever it's been in play, and dry only before anything has happened (the user's rule, 2026-12-17:
+ * "cock is dry! Make it general rule… except for before sex"); the one rule on it, after the condom steps, with one
+ * sentence and its tags. "saliva on penis" and "glistens wet with her spit" alone still drew it matte (Paula, Tash), and
+ * shine wasn't enough ("not slick yet"): `lube` and a visible layer of it said early (a clear wet film over the shaft,
+ * white streaks, strings, drops) drew the coat on all four test seeds, no bottle. Wet with what it's been in: her
+ * juices in her pussy, lube's slick in her ass, her spit in her mouth; by this picture's act first, then what it shows
+ * was just before (after sex, pulling out, cum in her mouth), then this picture's words, and only then the story before
+ * it; said wet with nothing said of what, a clear slick. Her hand, breasts or feet alone aren't her juices (a handjob
+ * finish got them). A condom on him: its surface, said
+ * clear. No "cum on penis": finishes keep it out (it turned his cock white); dry after his finish on her, it "stays
+ * clean and skin-coloured" ("like thick cream" coated it in cum), and only then.
  * @param {string} prompt
- * @param {string} [scene] The description and the story just before the photo
+ * @param {string} [description] This picture's description
+ * @param {string} [story] The messages just before the picture, up to its marker
  * @returns {{prompt: string, negative: string[]}}
  */
-export function wetCock(prompt, scene = '') {
+export function wetCock(prompt, description = '', story = '') {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const rest = start < 0 ? [] : all.slice(start);
-    const has = (/** @type {RegExp} */ pattern) => tags.some(tag => pattern.test(tag));
-    const shows = has(/^(?:penis|erection|hard penis|large penis|huge penis|veiny penis|uncensored penis|penis on (?:face|tongue|breasts|stomach|body|lips)|penis in mouth|fellatio|deepthroat|irrumatio|handjob|paizuri|footjob|penis grab|holding penis)$/i);
-    const done = rest.some(piece => /\bvisible layer of\b/i.test(piece));
-    if (!shows || done) {
+    const facts = sceneFacts(prompt, description);
+    const has = (/** @type {RegExp} */ pattern) => facts.tags.some(tag => pattern.test(tag));
+    const shown = has(COCK_SHOWN) || (facts.intercourse && /\b(?:cock|penis|dick|shaft|condom)\b/i.test(`${facts.sentence} ${description ?? ''}`));
+    if (!shown || rest.some(piece => /\bvisible layer of\b|\bhis skin showing through it\b/i.test(piece))) {
         return { prompt: String(prompt ?? ''), negative: [] };
     }
-    const said = String(scene ?? '');
-    const oralTags = has(/^(?:fellatio|deepthroat|irrumatio|blowjob|penis in mouth|after fellatio|after oral|licking penis|saliva on penis|penis on tongue)$/i);
-    const sexTags = has(/^(?:sex|vaginal|anal|after sex|after vaginal|after anal|cumdrip|sex from behind|doggystyle|missionary|cowgirl position|reverse cowgirl position|prone bone|standing sex|mating press|spooning|pussy juice on penis)$/i);
-    const finish = has(/^(?:ejaculation|cum|facial|cum on \w+|cum in \w+|after ejaculation)$/i);
-    const oralSaid = /\b(?:suck(?:s|ed|ing)? (?:him|you|his|your|it)|blowjob|deep ?throat\w*|(?:his|your) cock (?:in|out of) her mouth)\b/i.test(said);
-    const sexSaid = /\b(?:fucked|fucking (?:her|me|you)|came (?:in|inside|on|hard)|inside (?:her|me|you)|pull(?:s|ed|ing)? out|(?:pulls?|tugs?|peels?|rolls?|pulled|tugged) the condom off|condom (?:off|comes off)|after sex|rid(?:es|ing) (?:him|you|me)|rode (?:him|you|me)|thrust\w*)\b/i.test(said);
-    if (!oralTags && !sexTags && !finish && !oralSaid && !sexSaid) {
-        return { prompt: String(prompt ?? ''), negative: [] };
+    const byWords = (/** @type {string} */ text) => (INSIDE_SAID.test(text) ? 'juices' : MOUTH_SAID.test(text) ? 'spit' : '');
+    // (in a condom, the story only from when it went on: a fresh one rolled on after the last round was "her juices")
+    const told = String(story ?? '');
+    const from = facts.condom ? [...told.matchAll(CONDOM_ON_SAID)].reduce((at, match) => (match.index ?? 0) + match[0].length, 0) : 0;
+    const wet = facts.intercourse ? (facts.act === 'anal' ? 'slick' : 'juices')
+        : herMouthOnHim(facts) ? 'spit'
+            : has(INSIDE_AFTER) ? (has(ANAL_AFTER) ? 'slick' : 'juices')
+                : has(MOUTH_AFTER) ? 'spit'
+                    : byWords(`${facts.sentence} ${description ?? ''}`) || byWords(told.slice(from))
+                        || (WET_SAID.test(`${facts.sentence} ${description ?? ''}`) ? 'slick' : '');
+    if (!wet && !facts.condom) {
+        // (dry, and his cum on her: it stays off his cock too, said after where it lies, as addCumshot had it)
+        const clean = rest.map(piece => (piece.endsWith(ROPES_APART) ? `${piece} ${CLEAN_COCK}` : piece));
+        return { prompt: [...tags, ...clean].join(', '), negative: [] };
     }
-    const condom = has(/^(?:condom on penis|condom|wearing condom)$/i);
-    const anal = has(/^(?:anal|after anal)$/i) && !has(/^(?:vaginal|after vaginal)$/i);
-    const spit = !condom && (oralTags || oralSaid && !sexSaid && !sexTags);
-    const own = condom || anal ? '' : spit ? 'saliva on penis' : 'pussy juice on penis';
-    const add = [own, 'lube'].filter(tag => tag && !has(new RegExp(`^${tag}$`, 'i')));
-    // (a visible coat, the user asked: "a layer of slick", not shine alone; it showed on all four test seeds)
-    const line = condom
-        ? `The condom on his cock is coated in a visible layer of clear glossy slick, a thick wet film over it with ${oralTags ? 'frothy white streaks of her spit' : 'creamy white streaks of her juices'}, drops dripping down.`
-        : spit ? 'His cock is coated in a visible layer of her glossy spit, a thick wet film over the whole shaft with frothy white streaks and bubbles of it, strings of it stretching off and drops dripping down.'
-            : anal ? 'His cock is coated in a visible layer of clear glossy slick, a thick wet film over the whole shaft, strings of it stretching off and drops dripping down.'
-                : 'His cock is coated in a visible layer of clear glossy slick, a thick wet film over the whole shaft with creamy white streaks of her juices on it, strings of it stretching off and drops dripping down.';
-    // ...said early, after the first sentence (the test put it there)
+    const own = facts.condom ? '' : wet === 'juices' ? 'pussy juice on penis' : wet === 'spit' ? 'saliva on penis' : '';
+    const kept = tags.filter(tag => !/^(?:pussy juice on penis|saliva on penis)$/i.test(tag) || tag.toLowerCase() === own);
+    const add = [own, ...(wet ? ['lube'] : [])].filter(tag => tag && !kept.some(have => have.toLowerCase() === tag));
+    const line = facts.condom ? CONDOM_LAYER[wet || 'dry'] : WET_LAYER[wet];
     const end = rest.findIndex(piece => /\.\s*$/.test(piece));
     const sentences = end < 0 ? [...rest, line] : [...rest.slice(0, end + 1), line, ...rest.slice(end + 1)];
     const bottle = /\bbottles?\b/i.test(all.join(' '));
-    return { prompt: [...tags, ...add, ...sentences].join(', '), negative: bottle ? [] : ['bottle'] };
+    return { prompt: [...kept, ...add, ...sentences].join(', '), negative: wet && !bottle ? ['bottle'] : [] };
 }
 
 /**
@@ -4694,7 +5810,8 @@ export function wetCock(prompt, scene = '') {
  */
 export function eyesShut(prompt, description = '') {
     const told = String(description ?? '');
-    const said = told.match(/(\b\w+\s+)?\beyes?\b([^.,]{0,25})\b(?:shut|closed)\b/i);
+    // (her eyes closing, not something else closed after them: "with wide eyes at the closed door" shut them)
+    const said = told.match(/(\b\w+\s+)?\beyes?\b((?:\s+(?!(?:at|on|to|into|toward|towards|through|across|over|past|the|a|an|his)\b)[\w-]+){0,3})\s+(?:shut|closed)\b(?!\s+(?:door|doors|window|windows|curtains?|blinds|book|laptop|lid|gate|fridge)\b)/i);
     const plain = said && !/^his\s/i.test(said[1] ?? '') && !/half|barely|nearly/i.test(`${said[1] ?? ''}${said[2] ?? ''}`);
     const verb = /\b(?:shuts?|closes?|closing|squeez\w*) (?:her|both) eyes\b/i.test(told);
     if (/\bone eye\b|\bwink/i.test(told) || !plain && !verb) {
@@ -4724,29 +5841,45 @@ export function creampieLook(prompt) {
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const has = (/** @type {RegExp} */ re) => tags.some(tag => re.test(tag));
-    if (!has(/^(?:cum in pussy|creampie|cumdrip|cum drip|after vaginal|cum overflow)$/i) || has(/^(?:pulling out|pulling out penis|condom on penis|used condom|used condom on penis)$/i)) {
+    if (!has(/^(?:cum in pussy|creampie|cumdrip|cum drip|after vaginal|cum overflow)$/i) || sceneFacts(prompt).condom || has(/^(?:pulling out|pulling out penis|used condom)$/i)) {
         return String(prompt ?? '');
     }
     // (any sex act, from the one list of them: its own copy left out reverse cowgirl, standing sex, girl on top...)
     const inside = has(/^penis$/i) && isSexAct(tags) && !has(/^anal$/i);
     const behind = has(/^(?:from behind|all fours|on all fours|doggystyle|bent over|top-down bottom-up|ass focus)$/i);
-    const said = inside ? CREAMPIE_INSIDE : behind ? CREAMPIE_BEHIND : '';
+    // (onto the sheets only on a bed: standing against the shower wall it ran down onto sheets)
+    const sheets = has(/\b(?:bed|beds|bedsheets?|sheets?|mattress|futon|duvet|bedspread)\b/i) && !has(/^(?:standing sex|standing|against wall|suspended congress|shower)$/i);
+    const said = inside ? `${CREAMPIE_INSIDE}${sheets ? ' onto the sheets' : ''}.` : behind ? CREAMPIE_BEHIND : '';
     return said ? `${String(prompt ?? '')}, ${said}` : String(prompt ?? '');
 }
-const CREAMPIE_INSIDE = 'Thick, gooey white cum overflows out of her around the base of his shaft, creamy white and see-through where it thins, running down onto the sheets.';
+const CREAMPIE_INSIDE = 'Thick, gooey white cum overflows out of her around the base of his shaft, creamy white and see-through where it thins, running down';
 const CREAMPIE_BEHIND = 'Thick, gooey white cum oozes out of her pussy in a slow heavy drip, creamy white in the middle and see-through where it thins, running down her inner thighs, her pussy lips puffy, flushed and slick.';
 
 /** Her hands already doing something in a blowjob, or held: then they stay as the writer gave them */
 const HER_HANDS_GIVEN = /^(?:irrumatio|handjob|penis grab|holding penis|paizuri|titjob|hands behind back|arms behind back|no hands|bound|bound wrists|restrained|hands on own face|hands on own cheeks|v|peace sign|hand on another's (?:thigh|knee|hip|stomach|leg)|hands on another's (?:thighs|knees|hips|legs)|holding phone|selfie)$/i;
 
 /**
+ * A pick from the picture's own words, so a redraw keeps it: the same prompt, the same pick (as long as the steps before
+ * it give the same prompt: sexFace, which runs before strokesTheBase and addCumshot, picks a face at random)
+ * @param {string} text
+ * @param {number} n How many to pick from
+ * @param {number} seed Each rule its own, so their picks don't go together
+ * @returns {number}
+ */
+function steadyPick(text, n, seed) {
+    return [...String(text ?? '')].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) >>> 0, seed) % n;
+}
+
+/**
  * In a blowjob with her hands free, half the time her fist is wrapped round the base of his shaft, stroking what doesn't
  * fit in her mouth (the user's call: read right in his standing view, two of two). Picked from the picture's own words,
- * so a redraw keeps it; the writer's own hands (on his thighs, behind her back, a deepthroat) stay as they are.
+ * so a redraw keeps it; the writer's own hands (on his thighs, behind her back, a deepthroat) stay as they are. How deep
+ * is the description's (depthSaid): all the way down leaves nothing to stroke, only the tip leaves the rest.
  * @param {string} prompt
+ * @param {string} [description]
  * @returns {string}
  */
-export function strokesTheBase(prompt) {
+export function strokesTheBase(prompt, description = '') {
     const all = splitTags(prompt);
     // (the sentence starts at "Seen through his eyes" or the first long piece)
     const start = sentenceStart(all);
@@ -4754,7 +5887,8 @@ export function strokesTheBase(prompt) {
     const sentence = start < 0 ? [] : all.slice(start);
     const said = sentence.join(' ');
     // (a real deepthroat leaves nothing to stroke; the deepthroat tag that only sinks half of it into her mouth does)
-    const deep = tags.some(tag => /^deepthroat$/i.test(tag)) && !/\bhalf of his cock\b/i.test(said);
+    const depth = depthSaid(description);
+    const deep = depth === 'deep' || (!depth && tags.some(tag => /^deepthroat$/i.test(tag)) && !/\bhalf of his cock\b/i.test(said));
     if (!tags.some(tag => /^(?:fellatio|blowjob|deepthroat)$/i.test(tag)) || tags.some(tag => HER_HANDS_GIVEN.test(tag) || HIS_CUM_ON_HER.test(tag))) {
         return String(prompt ?? '');
     }
@@ -4775,12 +5909,14 @@ export function strokesTheBase(prompt) {
     if (/\b(?:her|both(?: of her)?|one of her|one|each) (?:hands?|fingers|palms?)\b[^.]{0,25}\b(?:on|braced|gripping|grip|holding|resting|clutching|dug)\b/i.test(said) && !herHand) {
         return String(prompt ?? '');
     }
-    const pick = [...String(prompt ?? '')].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) >>> 0, 11) % 2;
+    const pick = steadyPick(prompt, 2, 11);
     // The other half, her hands brace on his thighs to hold herself up (the user's call; four of four)
     if (!herHand && pick) {
         return [...tags, ...sentence, stands ? 'Her hands grip his hips, holding on as she sucks.' : 'Her hands are braced on his thighs on either side, holding herself up as she sucks.'].join(', ');
     }
-    return [...tags, 'handjob', 'penis grab', ...sentence, 'Her fist is wrapped around the base of his shaft, stroking what doesn\'t fit in her mouth.'].join(', ');
+    // (her fist at the base already said, up to it: the tags, not a second sentence on it)
+    const fisted = /\bfist\b[^.]{0,40}\b(?:base|root)\b/i.test(said);
+    return [...tags, 'handjob', 'penis grab', ...sentence, ...(fisted ? [] : ['Her fist is wrapped around the base of his shaft, stroking what doesn\'t fit in her mouth.'])].join(', ');
 }
 
 /** A body part reaching in from the edge of the frame, in the writer's sentence */
@@ -4813,15 +5949,21 @@ const ONE_ROPE = 'a single thick rope of cum shooting from his tip as one solid 
  */
 // (and like real cum, solid white down the middle thinning to a see-through film at the edges, with gradients between
 // and drips: the user's reference; flat opaque tubes before)
-const cumVolume = (/** @type {string} */ where) => `Three or four thick ropes of cum lie in long separate lines across ${where} where each one landed, each rope as thick as a finger: solid creamy white down the middle, shading off to a glossy see-through film at its edges and where it has thinned out, with soft gradients between, heavy drips running down off the ropes with drops hanging at their ends, each rope apart from the next. His cock itself stays clean and skin-coloured.`;
+// (his cock clean after it is wetCock's to say, the one rule on his cock: wet, it isn't also clean)
+const ROPES_APART = 'each rope apart from the next.';
+const CLEAN_COCK = 'His cock itself stays clean and skin-coloured.';
+const cumVolume = (/** @type {string} */ where) => `Three or four thick ropes of cum lie in long separate lines across ${where} where each one landed, each rope as thick as a finger: solid creamy white down the middle, shading off to a glossy see-through film at its edges and where it has thinned out, with soft gradients between, heavy drips running down off the ropes with drops hanging at their ends, ${ROPES_APART}`;
 
 const MOUTH_CUM = 'Her mouth is full of thick, gooey white cum pooling on her tongue and spilling over her lips, long sticky strands hanging from her tongue and chin, sticky strings stretching between the tip of his cock and her lips; creamy white, see-through where it thins.';
-const FACE_CUM = 'The cum on her face is solid creamy white where it is thick, shading off to a glossy see-through film at the edges and where it has thinned out, with soft gradients between, drips running down her cheeks and chin with drops hanging off.';
+// (his cock still in her mouth: no tip out of it to string to)
+const MOUTH_CUM_AROUND = 'Her mouth is full of thick, gooey white cum pooling on her tongue and spilling over her lips, long sticky strands hanging from her tongue and chin; creamy white, see-through where it thins.';
+/** The cum on her face, how it looks; with how she takes it in the same sentence (two sentences on it before) */
+const FACE_CUM = 'solid creamy white where it is thick, shading off to a glossy see-through film at the edges and where it has thinned out, with soft gradients between, drips running down her cheeks and chin with drops hanging off';
 
-/** His cum on her body or face, or in her mouth: his finish */
-const HIS_CUM_ON_HER = /^(?:cum on (?:stomach|belly|breasts?|chest|face|body|upper body|lower body|back|ass|butt|hair|tongue|thighs?|feet|glasses|hands?)|facial|cum in mouth|cum on tongue|bukkake)$/i;
-/** Said of the cum when it's from before: drying, wiped */
-const AFTERMATH_SAID = /\bcum\b[^.;]{0,40}\b(?:drying|dried|crusted|crusting|tacky|cooling|wiped|smeared off|left over|from earlier)\b|\b(?:drying|dried|crusted|wiped|leftover|cooling)\b[^.;]{0,20}\bcum\b/i;
+/** His cum on her body or face, or in her mouth: his finish (the face and chest are CUM_ON_HER's) */
+const HIS_CUM_ON_HER = new RegExp(`^(?:${CUM_UP_TOP}|cum on (?:stomach|belly|body|upper body|lower body|back|ass|butt|thighs?|feet|hands?))$`, 'i');
+/** Said of the cum when it's from before: drying, wiped, afterwards, her showing it off */
+const AFTERMATH_SAID = /\bcum\b[^.;]{0,40}\b(?:drying|dried|crusted|crusting|tacky|cooling|wiped|smeared off|left over|from earlier)\b|\b(?:drying|dried|crusted|wiped|leftover|cooling)\b[^.;]{0,20}\bcum\b|\bafterwards?\b|\bafter he(?: came|'?s (?:done|finished)| finished)\b|\bshow(?:s|ed|ing)?(?:\s+off)?(?:\s+(?:him|you|me|it))?\s+(?:(?:the|his|her|a|all|that)\s+)?(?:[\w-]+\s+)?(?:cum|load|mouthful)\b/i;
 /** She's moving away from him */
 const AWAY_SAID = /\b(?:(?:a few |some |two |three )?steps? away|across the room|walk(?:s|ing)? (?:away|off|out|ahead|to|toward|towards|into)|ahead of (?:him|me|you)|heading (?:to|for|toward|towards|off)|(?:toward|towards) the (?:bathroom|shower|door|doorway|hall|kitchen)|turned (?:away|toward|towards) the (?:door|bathroom|shower|hall)|on (?:her|the) way to|leaving the (?:room|bed))\b/i;
 /** ...or tagged so */
@@ -4836,13 +5978,16 @@ const HIS_PENIS_TAG = /^(?:(?:large |huge |small |uncut |circumcised |erect |vei
 /** A condom that isn't on him: held, in her mouth, tied off somewhere */
 const CONDOM_ELSEWHERE = /^(?:holding (?:used )?condom|condom in mouth|condom on tongue|drinking from condom|condom left inside|multiple condoms|condom wrapper|condom belt|used condoms?)$/i;
 /** A condom he has finished in */
-const CONDOM_FILLED = /\b(?:full|filled|cum-filled|heavy|swollen|ballooned|bulging|loaded)\b[^.;]{0,40}\b(?:tip|condom|latex|reservoir)\b|\b(?:condom|latex|tip)\b[^.;]{0,40}\b(?:full|filled|heavy with|swollen|ballooned|bulging)\b|\bused condom\b/i;
+// (full or heavy of the condom itself: "her full lips wrap around the tip" and "her heavy breasts... the tip poking out"
+// were filled condoms, mid-blowjob)
+const CONDOM_FILLED = /\b(?:full|filled|cum-filled|heavy|swollen|ballooned|bulging|loaded)\b[^.;,]{0,25}\b(?:condom|latex|reservoir|rubber)\b|\b(?:condom|latex|reservoir|rubber)\b[^.;,]{0,30}\b(?:full|filled|heavy with|swollen|ballooned|bulging)\b|\b(?:full|filled|heavy|swollen|ballooned|bulging) (?:at|in) the tip\b|\btip (?:is |hangs |sags )?(?:full|filled|heavy with|swollen with|ballooned|bulging)\b|\bused condom\b/i;
 
 /**
  * A condom he is wearing, in any picture with his cock in it, sex or not (the description's "condom-covered cock" just
  * after drew a bare one: the writer's "condom, used condom" read as one lying about, the user's catch): condom on penis,
  * or used condom on penis when he has finished in it, which the Used Condom LoRA draws. One held, in her mouth or
- * lying somewhere stays as it is.
+ * lying somewhere stays as it is. The first condom step, so its tags are as sheathe writes them for every rule after it
+ * (the writer's own condom on penis gets its transparent condom here, and no creampie with it).
  * @param {string} prompt
  * @param {string} [description]
  * @returns {string}
@@ -4851,32 +5996,33 @@ export function wornCondom(prompt, description = '') {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
+    const rest = start < 0 ? [] : all.slice(start);
     const said = String(description ?? '');
-    if (!tags.some(tag => HIS_PENIS_TAG.test(tag)) || tags.some(tag => /^used condom on penis$/i.test(tag)) || tags.some(tag => CONDOM_ELSEWHERE.test(tag) && !/^used condoms?$/i.test(tag))) {
+    // On him already as the writer tagged it, and full: the used one (the writer's own "condom on penis" for "full at
+    // the tip"); a wrapper or a held one beside it doesn't take it off him
+    if (tags.some(tag => /^(?:used )?condom on penis$/i.test(tag))) {
+        return [...sheathe(tags, tags.some(tag => /^used condom on penis$/i.test(tag)) || CONDOM_FILLED.test(said) ? 'used' : 'on'), ...rest].join(', ');
+    }
+    if (!tags.some(tag => HIS_PENIS_TAG.test(tag)) || tags.some(tag => CONDOM_ELSEWHERE.test(tag) && !/^used condoms?$/i.test(tag))) {
         return String(prompt ?? '');
     }
-    // On him already, and full: the used one (the writer's own "condom on penis" for "full at the tip")
-    if (tags.some(tag => /^condom on penis$/i.test(tag))) {
-        if (!CONDOM_FILLED.test(said)) {
-            return String(prompt ?? '');
-        }
-        const swapped = tags.map(tag => (/^condom on penis$/i.test(tag) ? 'used condom on penis' : tag));
-        return [...swapped, ...(start < 0 ? [] : all.slice(start))].join(', ');
-    }
-    const tagged = tags.some(tag => /^(?:condoms?|used condom|filled condom)$/i.test(tag));
+    const tagged = tags.some(tag => /^(?:condoms?|used condom|filled condom|transparent condom)$/i.test(tag));
     // (or only the description puts it on him: "condom-covered cock", "in a condom", "wearing a condom")
     const onHim = /\b(?:condom-(?:covered|clad|sheathed|wrapped)|in (?:a|the|his) condom|wearing (?:a|the) condom|condom (?:still )?on (?:him|his|it))\b/i.test(said);
-    if (!tagged && !onHim) {
+    // (the writer's "used condom" is the one lying there when the description puts it there: "his cock against his belly
+    // with the used condom beside it" got it on him)
+    const lying = /\bcondoms?\b[^.;,]{0,20}\b(?:beside|next to|lying|tossed|dropped|discarded|on the (?:bed|floor|nightstand|sheets?|pillow|table|duvet|rug|mattress))\b|\b(?:tied[- ]off|knotted|discarded|tossed)\s+(?:used\s+)?condoms?\b/i.test(said);
+    if ((!tagged && !onHim) || (lying && !onHim)) {
         return String(prompt ?? '');
     }
     const filled = tags.some(tag => /^(?:used condom|filled condom)$/i.test(tag)) || CONDOM_FILLED.test(said);
     const kept = tags.filter(tag => !/^(?:condoms?|used condom|filled condom)$/i.test(tag));
-    kept.push(...(filled ? ['used condom on penis'] : ['condom on penis', 'transparent condom']));
-    return [...kept, ...(start < 0 ? [] : all.slice(start))].join(', ');
+    return [...sheathe(kept, filled ? 'used' : 'on'), ...rest].join(', ');
 }
 
-/** His cock laid beside, against or on her cheek or face, said in words */
-const BESIDE_FACE = /\b(?:cock|penis|dick|shaft|length)\b[^.;]{0,60}\b(?:next to|beside|against|on|by|resting on|laid on|along|across|pressed to)\s+(?:her\s+)?(?:[\p{L}'’-]+\s+)?(?:cheek|face)\b/iu;
+/** His cock laid beside, against or on her cheek or face, said in words: his cock itself, and nothing of hers or a new
+ * clause between ("her shoulder-length hair falls across her face" was his cock on her face, by the "length" in it) */
+const BESIDE_FACE = /\b(?:his|the|a|your|my|\p{Lu}\p{Ll}+['’]s)\s+(?:[\p{L}'’-]+\s+){0,3}?(?:cock|penis|dick|shaft)\b(?:(?!\b(?:she|her|he|hers|they)\b)[^.;]){0,50}?\b(?:next to|beside|against|on|by|along|across|over|to)\s+(?:her\s+)?(?:[\p{L}'’-]+\s+)?(?:cheek|face)\b/iu;
 
 /**
  * His cock beside her face, not in her mouth: said so and no oral act in it, it rests on her cheek (penis on face) and
@@ -4912,11 +6058,15 @@ export function addCumshot(prompt, description = '') {
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     // ...but not when it's plainly afterwards: the cum drying on her, or her walking away from him with nothing going on
-    // between them (cum drying on her breast as she headed to the bathroom drew him coming on her, the user's catch)
+    // between them (cum drying on her breast as she headed to the bathroom drew him coming on her, the user's catch);
+    // "afterwards", her showing it off; and what's still on her from an earlier picture ("Still from earlier: his cum on
+    // her breasts": a cuddle after sex came out with a live cumshot, her fist pumping him). (The writer's "after sex" or
+    // "flaccid" alone don't make it afterwards: the user's own pictures of this rule had them, and wanted him coming)
     const said = `${description ?? ''} ${start < 0 ? '' : all.slice(start).join(', ')}`;
     const finishing = FINISHING_SAID.test(said);
     const acting = tags.some(tag => ACT_ON_HIM.test(tag));
-    if (!finishing && (AFTERMATH_SAID.test(said) || ((AWAY_SAID.test(said) || tags.some(tag => AWAY_TAG.test(tag))) && !acting))) {
+    const leftover = /\bstill from earlier\b[^.]*\bcum\b/i.test(said);
+    if (!finishing && (leftover || AFTERMATH_SAID.test(said) || ((AWAY_SAID.test(said) || tags.some(tag => AWAY_TAG.test(tag))) && !acting))) {
         return String(prompt ?? '');
     }
     const him = tags.some(tag => /^(?:\d\+?boys?|pov|male pov|faceless male)$/i.test(tag));
@@ -4926,13 +6076,18 @@ export function addCumshot(prompt, description = '') {
     if (!him || hers || !tags.some(tag => HIS_CUM_ON_HER.test(tag)) || tags.some(tag => IN_THE_CONDOM.test(tag))) {
         return String(prompt ?? '');
     }
-    const kept = tags.filter(tag => !/^(?:after sex|condom on penis|condom|flaccid|soft penis|half-erect penis)$/i.test(tag));
+    // (the condom off for it: every tag of it, or a lone "transparent condom" stayed)
+    const kept = sheathe(tags.filter(tag => !/^(?:after sex|flaccid|soft penis|half-erect penis)$/i.test(tag)), '');
     kept.push(...['penis', 'erection', 'ejaculation', 'cum'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
     // A hand on it as he comes, or it shoots from a cock hanging in the air (the user's call): hers when she faces him,
     // his own fist when she's turned away from him
     const away = kept.some(tag => /^(?:from behind|doggystyle|sex from behind|all fours|on all fours|bent over|top-down bottom-up|lying on stomach|on stomach|prone bone)$/i.test(tag));
-    // (a handjob the writer gave still gets the grip: handjob alone was her fingertips on it)
-    const busy = kept.some(tag => /^(?:holding penis|male masturbation|penis grab|fellatio|paizuri|titjob|deepthroat|irrumatio)$/i.test(tag));
+    // (a handjob the writer gave still gets the grip: handjob alone was her fingertips on it; her feet, thighs or bottom
+    // on him are busy with it: a footjob finish got her fist on it)
+    const busy = kept.some(tag => /^(?:holding penis|male masturbation|penis grab|fellatio|paizuri|naizuri|titjob|titfuck|deepthroat|irrumatio|penis in mouth|footjob|thigh sex|buttjob|hotdogging|grinding)$/i.test(tag));
+    // His cock in her mouth as he comes: no tip of it out where it lands, no rope from it (it said "half of his cock inside
+    // her mouth" beside a tip pressed to her tongue)
+    const inMouth = kept.some(tag => /^(?:fellatio|deepthroat|irrumatio|penis in mouth)$/i.test(tag));
     // (facing him, her hand, his own view too: Ayla jerking him onto her tits, stomach, face and tongue read right,
     // eight of eight; his own fist only with her turned away)
     const his = away;
@@ -4983,7 +6138,7 @@ export function addCumshot(prompt, description = '') {
         const at = kept.some(tag => /^(?:cum on tongue|cum in mouth)$/i.test(tag)) ? 'penis on tongue'
             : kept.some(tag => /^(?:facial|cum on face)$/i.test(tag)) ? 'penis on face'
                 : kept.some(tag => /^cum on breasts$/i.test(tag)) ? 'penis on breasts' : '';
-        if (at && !kept.some(tag => /^penis (?:on|near) (?:face|tongue|breasts)$/i.test(tag))) {
+        if (at && !inMouth && !kept.some(tag => /^penis (?:on|near) (?:face|tongue|breasts)$/i.test(tag))) {
             kept.push(at);
         }
         for (let i = kept.length - 1; i >= 0; i--) {
@@ -5001,15 +6156,18 @@ export function addCumshot(prompt, description = '') {
     const moodOf = () => kept.some(tag => /^(?:shy|embarrassed|nervous|flustered|averting eyes|looking away)$/i.test(tag)) ? 'shy'
         : kept.some(tag => /^(?:smug|smirk|teasing|naughty face|seductive smile|evil smile)$/i.test(tag)) ? 'smug'
             : kept.some(tag => /^(?:ahegao|dazed|exhausted|fucked silly|rolling eyes|half-closed eyes|empty eyes|drooling)$/i.test(tag)) ? 'dazed' : 'into it';
-    // ...each with the hit itself: in her bangs and lashes, splattering, dripping, her squinting from it (without it
+    // ...each with the hit itself: in her hair and lashes, splattering, dripping, her squinting from it (without it
     // her face sat still as a statue under the cum, the user's call)
     // (thick ropes and globs that cling, not a splatter: the user's call, the splatter read as an explosion)
-    // ("cum drip" is the tag for cum running out of her, so it's left out)
-    const HIT = ['cum on hair', 'cum on eyelashes'];
+    // ("cum drip" is the tag for cum running out of her, so it's left out; her lashes in words, "cum on eyelashes" is no
+    // tag the model learned)
+    const HIT = ['cum on hair'];
+    // (her bangs only when she has them: said of every face, they drew bangs on her only in her facials)
+    const fringe = kept.some(tag => /\bbangs$/i.test(tag)) ? 'bangs' : 'hair';
     // Into it, never the same face twice (the user's call): her tongue stretched out under the head of his cock, or her
     // mouth wide open with it all the way out; one eye shut, both squeezed shut, or both open on him. Both tongues read
     // right on Tsubame and Ayla. Picked from the picture's own words, so a redraw keeps its face
-    const pick = (/** @type {number} */ n) => [...String(prompt ?? '')].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) >>> 0, 7) % n;
+    const pick = (/** @type {number} */ n) => steadyPick(prompt, n, 7);
     const TONGUES = [
         { tags: ['penis on tongue', 'tongue out', 'open mouth', 'head back'], said: 'her tongue stretched far out under the head of his cock' },
         { tags: ['wide open mouth', 'tongue out', 'long tongue', 'head back'], said: 'her head tipped back, mouth wide open, tongue stuck all the way out' },
@@ -5033,10 +6191,10 @@ export function addCumshot(prompt, description = '') {
     const tongue = toldMouth ?? TONGUES[pick(TONGUES.length)];
     const eyes = toldEyes ?? EYES[pick(EYES.length * TONGUES.length) % EYES.length];
     const FACES = {
-        'into it': { tags: [...eyes.tags, ...tongue.tags, ...(eyes === SHUT ? [] : ['looking up']), ...HIT], said: `Thick heavy ropes and globs of cum cling across her face, bangs and lashes as she flinches, ${tongue.said}, ${eyes.said}.` },
-        shy: { tags: ['closed eyes', 'heavy blush', 'embarrassed', 'open mouth', 'flinch', ...HIT], said: 'She squeezes her eyes shut and flinches as thick ropes of cum land across her face and cling in her bangs, blushing hard.' },
-        smug: { tags: ['one eye closed', 'smirk', 'licking lips', 'looking up', ...HIT], said: 'A thick rope of cum clings across her closed eye and bangs; she looks up at him with the other, smirking, licking it from her lips.' },
-        dazed: { tags: ['half-closed eyes', 'tongue out', 'drooling', 'open mouth', 'looking up', ...HIT], said: 'Thick ropes of cum cling across her face and bangs; she looks up at him half-lidded and dazed, tongue out, drooling.' },
+        'into it': { tags: [...eyes.tags, ...tongue.tags, ...(eyes === SHUT ? [] : ['looking up']), ...HIT], said: `Thick heavy ropes and globs of cum cling across her face, ${fringe} and lashes as she flinches, ${tongue.said}, ${eyes.said}` },
+        shy: { tags: ['closed eyes', 'heavy blush', 'embarrassed', 'open mouth', 'flinch', ...HIT], said: `She squeezes her eyes shut and flinches as thick ropes of cum land across her face and cling in her ${fringe} and lashes, blushing hard` },
+        smug: { tags: ['one eye closed', 'smirk', 'licking lips', 'looking up', ...HIT], said: `A thick rope of cum clings across her closed eye, its lashes and her ${fringe}; she looks up at him with the other, smirking, licking it from her lips` },
+        dazed: { tags: ['half-closed eyes', 'tongue out', 'drooling', 'open mouth', 'looking up', ...HIT], said: `Thick ropes of cum cling across her face, lashes and ${fringe}; she looks up at him half-lidded and dazed, tongue out, drooling` },
     };
     // (her face as the description gives it is the face she's into it with, whatever her mood tags)
     const face = FACES[toldEyes || toldMouth ? 'into it' : moodOf()];
@@ -5052,16 +6210,18 @@ export function addCumshot(prompt, description = '') {
     }
     // ...and hard in the sentence too ("his half-soft slick cock" bent it)
     const sentence = (start < 0 ? [] : all.slice(start)).map(piece => piece.replace(/\b(?:half-soft|half soft|half-hard|softening|soft|limp|spent)\s+(?=(?:[\w-]+\s+){0,2}(?:cock|dick|penis|shaft)\b)/gi, 'hard '));
-    if (!busy) {
-        sentence.push(his ? 'His fist is wrapped tight around his shaft, pumping it as he comes on her.' : 'Her fist is wrapped tight around his shaft, pumping it as he comes on her.');
-    }
+    // (the hand on his cock and where his cock is as he comes in one sentence on it: two said his cock coming twice)
+    const hand = busy ? '' : his ? 'His fist is wrapped tight around his shaft, pumping it as he comes on her' : 'Her fist is wrapped tight around his shaft, pumping it as he comes on her';
+    let shaft = '';
     if (standing) {
         if (!sentence.some(piece => /his feet stand on the floor/i.test(piece))) {
             sentence.push('Seen from high above as he stands over her, she kneels on the floor, his feet at the bottom of the frame either side of her knees, his hand on top of her head.');
         }
-        sentence.push(`His cock reaches right to where it lands, its tip pressed there, ${ONE_ROPE}`);
-    } else if (pov && !low) {
-        sentence.push(`His cock comes in from the bottom edge of the frame, from him, its tip pressed right where it lands, ${ONE_ROPE}`);
+        if (!inMouth) {
+            shaft = `His cock reaches right to where it lands, its tip pressed there, ${ONE_ROPE}`;
+        }
+    } else if (pov && !low && !inMouth) {
+        shaft = `His cock comes in from the bottom edge of the frame, from him, its tip pressed right where it lands, ${ONE_ROPE}`;
     }
     // On her stomach: his cock laid along her belly, the tip just above her navel, not shooting up from down at her
     // pussy (the user's call, Lena's test)
@@ -5069,27 +6229,32 @@ export function addCumshot(prompt, description = '') {
         if (!kept.some(tag => /^penis on (?:stomach|body)$/i.test(tag))) {
             kept.push('penis on stomach');
         }
-        sentence.push(`His cock lies along her belly, the tip just above her navel, ${ONE_ROPE}`);
+        shaft = `His cock lies along her belly, the tip just above her navel, ${ONE_ROPE}`;
     }
-    if (facial && !unwilling) {
-        sentence.push(face.said);
+    if (hand || shaft) {
+        sentence.push(hand && shaft ? `${hand}; ${shaft.charAt(0).toLowerCase()}${shaft.slice(1)}` : hand ? `${hand}.` : shaft);
     }
     // ...and on her face the same real look, white where it's thick, a see-through film where it thinned (his cock
-    // stayed pink, six of six)
+    // stayed pink, six of six), in the one sentence on it with how she takes it
     if (facial) {
-        sentence.push(FACE_CUM);
+        sentence.push(unwilling ? `The cum on her face is ${FACE_CUM}.` : `${face.said}; the cum is ${FACE_CUM}.`);
     }
     // Into her mouth: it fills her mouth and spills over, strands hanging from her tongue and chin and strings from his
     // tip to her lips (the user's examples; only a dab on her tongue before, five of five like this)
     if (kept.some(tag => /^(?:cum in mouth|cum on tongue)$/i.test(tag))) {
-        kept.push(...['cum string', 'drooling'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
-        sentence.push(MOUTH_CUM);
+        kept.push(...[...(inMouth ? [] : ['cum string']), 'drooling'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+        sentence.push(inMouth ? MOUTH_CUM_AROUND : MOUTH_CUM);
     }
     // (on her body only: with her face or mouth in it, the words coated his cock in cum instead, two of two)
     if (!kept.some(tag => /^(?:facial|cum on face|cum in mouth|cum on tongue)$/i.test(tag))) {
-        const breasts = kept.some(tag => /^cum on (?:breasts?|chest)$/i.test(tag));
-        const belly = kept.some(tag => /^cum on (?:stomach|belly)$/i.test(tag));
-        sentence.push(cumVolume(breasts && belly ? 'her breasts and stomach' : breasts ? 'her breasts and chest' : belly ? 'her stomach' : 'her body'));
+        const on = (/** @type {RegExp} */ re) => kept.some(tag => re.test(tag));
+        const breasts = on(/^cum on (?:breasts?|chest)$/i);
+        const belly = on(/^cum on (?:stomach|belly)$/i);
+        // (where else it landed by its own name: on her feet it said "across her body")
+        const where = breasts && belly ? 'her breasts and stomach' : breasts ? 'her breasts and chest' : belly ? 'her stomach'
+            : on(/^cum on feet$/i) ? 'her feet' : on(/^cum on thighs?$/i) ? 'her thighs' : on(/^cum on (?:ass|butt)$/i) ? 'her bottom'
+                : on(/^cum on back$/i) ? 'her back' : on(/^cum on hands?$/i) ? 'her hands' : 'her body';
+        sentence.push(cumVolume(where));
     }
     return [...kept, ...sentence].join(', ');
 }
@@ -5145,7 +6310,8 @@ export function breastsFromBehind(prompt, description = '') {
     negative.push('twisted torso');
     // Down on her forearms with her cheek on the bed, as the description says, not up on all fours
     if (FOREARMS.test(String(description ?? '')) && !kept.some(tag => /^(?:top-down bottom-up|face down|lying on stomach|prone bone)$/i.test(tag))) {
-        kept = kept.flatMap(tag => (/^(?:all fours|on all fours)$/i.test(tag) ? ['top-down bottom-up', 'face down', 'head on bed'] : [tag]));
+        // (face down says her head is on the bed: "head on bed" is no tag the model knows)
+        kept = kept.flatMap(tag => (/^(?:all fours|on all fours)$/i.test(tag) ? ['top-down bottom-up', 'face down'] : [tag]));
         if (!kept.includes('top-down bottom-up')) {
             kept.push('top-down bottom-up', 'face down');
         }
@@ -5158,12 +6324,14 @@ export function breastsFromBehind(prompt, description = '') {
     }
     // Her chest down on the bed: her breasts squash under her, they don't hang or push out sideways
     if (kept.some(tag => /^(?:top-down bottom-up|face down|lying on stomach|on stomach|prone bone)$/i.test(tag))) {
-        kept = kept.filter(tag => !/^(?:hanging breasts|breasts apart|bouncing breasts)$/i.test(tag));
-        if (!kept.some(tag => /^breasts squished$/i.test(tag)) && kept.some(tag => /^(?:medium|large|huge|gigantic) breasts$/i.test(tag))) {
-            kept.push('breasts squished');
+        // (squashed under her is Danbooru's breast press: "breasts squished" is no tag it knows)
+        kept = kept.filter(tag => !/^(?:hanging breasts|breasts apart|bouncing breasts|breasts squished)$/i.test(tag));
+        if (!kept.some(tag => /^breast press$/i.test(tag)) && kept.some(tag => /^(?:medium|large|huge|gigantic) breasts$/i.test(tag))) {
+            kept.push('breast press');
         }
         negative.push('hanging breasts');
-    } else if (kept.some(tag => /^(?:all fours|on all fours|doggystyle|sex from behind|bent over|kneeling)$/i.test(tag))
+    // (kneeling upright isn't leaning over: her breasts don't hang there, and the tag brought in the Hanging Breasts LoRA)
+    } else if (kept.some(tag => /^(?:all fours|on all fours|doggystyle|sex from behind|bent over)$/i.test(tag))
         && !kept.some(tag => RIDING_AWAY.test(tag)) && !(kept.some(tag => STANDING_UP.test(tag)) && !kept.some(tag => /^(?:bent over|all fours|on all fours)$/i.test(tag)))
         && kept.some(tag => /^(?:medium|large|huge|gigantic) breasts$/i.test(tag))) {
         // Up on all fours from behind: they hang under her with their weight, not round at her sides (Tsubame's test:
@@ -5191,7 +6359,13 @@ export function breastsFromBehind(prompt, description = '') {
             }
             const before = piece.slice(0, at);
             const opener = Math.max(...[...before.matchAll(/\s(?:so|with|to bare|baring|and|showing|exposing|revealing|her bare|one bare)\b/gi)].map(m => m.index ?? -1), -1);
-            return opener > 0 ? piece.slice(0, opener).replace(/(?:\s+(?:so|with|and|to|showing|exposing|revealing|baring))+$/i, '') : '';
+            if (opener > 0) {
+                return piece.slice(0, opener).replace(/(?:\s+(?:so|with|and|to|showing|exposing|revealing|baring))+$/i, '');
+            }
+            // (her breasts first, then what she does: "Her bare breasts sway as she walks naked toward the bathroom door"
+            // keeps its walking, "She walks naked toward the bathroom door")
+            const then = /\b(?:as|while|and)\s+(she|her)\b/i.exec(piece.slice(at));
+            return then ? `${then[1][0].toUpperCase()}${piece.slice(at + then.index + then[0].length - then[1].length + 1)}` : '';
         });
         const ended = /[.!?]$/.test(String(rest[rest.length - 1] ?? ''));
         rest = cut.filter(Boolean);
@@ -5207,7 +6381,8 @@ export function breastsFromBehind(prompt, description = '') {
 const FOREARMS = /\b(?:on (?:her|my) (?:forearms|elbows)|(?:cheek|face|chest)\b[^.;]{0,25}?\b(?:on|in|into|against|to) (?:the|his|her|a) (?:bed|pillow|sheets?|mattress|duvet)|face(?:-| )down (?:in|on|into)|head down (?:on|in))\b/i;
 
 /** Glasses taken off, in the description */
-const GLASSES_OFF = /\b(?:glasses (?:off|gone|removed|taken off|discarded|on the (?:nightstand|table|floor|dresser|bedside))|(?:took|takes|taking|pulled|pulls) (?:her |his |my )?glasses off|(?:without|no) (?:her |his |my )?glasses)\b/i;
+// (hers: "he takes his glasses off" took her glasses off)
+const GLASSES_OFF = /(?<!\b(?:his|he|he's|man's)\s+)\b(?:glasses (?:off|gone|removed|taken off|discarded|on the (?:nightstand|table|floor|dresser|bedside))|(?<!\bhe\s+)(?:took|takes|taking|pulled|pulls) (?:her |my )?glasses off|(?:without|no) (?:her |my )?glasses)\b/i;
 
 /**
  * Glasses off when the description says so ("glasses off, dark eyes wide"): the looks kept them on (Mina's test).
@@ -5231,27 +6406,60 @@ const ON_TOP = /^(?:cowgirl position|reverse cowgirl position|girl on top|stradd
 const HER_ANGLE = /^(?:female pov|pov|pov hands|selfie|mirror selfie|looking down|head out of frame|from above|over shoulder|arm up|outstretched arm|reaching towards viewer)$/i;
 
 /**
- * Her own photo in sex she can't shoot from her own eyes or at arm's length (held against the wall, face down
- * under him, from behind): the model drew her upside down under a standing man, or him lying across her (Kiki's
- * test). It's drawn from the side instead, both of them in it, his face out of it. Her own view of riding him,
- * and her own view with no sex in it, stay.
+ * Whether her own photo is of sex she can't shoot from her own eyes or at arm's length (see herShotInSex): her camera
+ * (her view or her selfie, by the tags or as given), a man counted in it, sex she can't take, and her not on top of him,
+ * by the tags or the description. A mirror selfie she can take: the mirror shows it.
  * @param {string} prompt
- * @returns {{ prompt: string, negative: string[] }}
+ * @param {string} [description]
+ * @param {{ hers?: boolean, man?: boolean }} [how] hers: it's her camera, as the camera line has it (else her view's or
+ *   selfie's tags say); man: a man is in it, as the people in it say (else his count tag, hetero or faceless male)
+ * @returns {boolean}
  */
-export function herShotInSex(prompt, description = '') {
+export function herShotSide(prompt, description = '', { hers, man } = {}) {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
-    const hers = tags.some(tag => /^(?:female pov|selfie|mirror selfie)$/i.test(tag));
-    const him = tags.some(tag => /^\d\+?boys?$/i.test(tag));
-    if (!hers || !him || !tags.some(tag => SEX_SHE_CANT_SHOOT.test(tag)) || tags.some(tag => ON_TOP.test(tag))) {
+    const mirror = tags.some(tag => /^mirror selfie$/i.test(tag)) || /\bin the mirror\b|\bmirror selfie\b/i.test(String(description ?? ''));
+    const herCamera = hers || tags.some(tag => /^(?:female pov|selfie)$/i.test(tag));
+    // (before the base prompts go in, the writer's tags may count no one: his hetero or faceless male says he's there)
+    const him = man || tags.some(tag => /^(?:\d\+?boys?|hetero|faceless male)$/i.test(tag));
+    const onTop = tags.some(tag => ON_TOP.test(tag));
+    // (him inside her, by the one reading of the act: the writer's "sex" on a blowjob is still a blowjob, which her own
+    // view holds; this runs before oralIsNotSex takes that tag out)
+    return Boolean(herCamera) && !mirror && him && tags.some(tag => SEX_SHE_CANT_SHOOT.test(tag)) && sceneFacts(prompt, description).intercourse && !onTop;
+}
+
+/**
+ * Her own photo in sex she can't shoot from her own eyes or at arm's length (held against the wall, face down
+ * under him, from behind): the model drew her upside down under a standing man, or him lying across her (Kiki's
+ * test). It's drawn from the side instead, both of them in it, his face out of it, and her phone out of it as in her
+ * selfie (the side shot's camera is still hers). Her own view of riding him,
+ * and her own view with no sex in it, stay; so does a mirror selfie, which she can take.
+ * @param {string} prompt
+ * @param {string} [description] The photo's description: a mirror in it shows the shot
+ * @param {{ hers?: boolean, man?: boolean }} [how] (see herShotSide)
+ * @returns {{ prompt: string, negative: string[] }}
+ */
+export function herShotInSex(prompt, description = '', { hers, man } = {}) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    if (!herShotSide(prompt, description, { hers, man })) {
         return { prompt: String(prompt ?? ''), negative: [] };
     }
-    const kept = tags.filter(tag => !HER_ANGLE.test(tag));
+    // (and his face's looks with his face: his hair, beard and eyes stayed beside faceless male)
+    const kept = tags.filter(tag => !HER_ANGLE.test(tag) && !MALE_FACE.test(tag) && !PHONE_WORD.test(tag));
     kept.push(...['from side', 'faceless male', ...(kept.some(tag => /^prone bone$/i.test(tag)) ? ['lying on person'] : [])].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
     // (her own eyes in the sentence go too: "seen from above through Kiki's own eyes")
-    const sentence = (start < 0 ? [] : all.slice(start)).map(piece => piece.replace(/\b(?:seen )?(?:from above )?through (?:\w+'s|her) own eyes(?: over her shoulder)?,?\s*/gi, ''));
-    return { prompt: [...kept, ...sentence].join(', '), negative: ['female pov', 'selfie', 'outstretched arm'] };
+    // ...and her phone, as from her selfie (it's still her phone's picture): her holding it up drew it in her hand
+    const sentence = dropTags(withoutPhoneInSentence((start < 0 ? [] : all.slice(start)).map(piece => piece.replace(/\b(?:seen )?(?:from above )?through (?:\w+'s|her) own eyes(?: over her shoulder)?,?\s*/gi, '')), false),
+        piece => PHONE_WORD.test(piece) && piece.split(/\s+/).length <= 7)
+        // ("Seen through her own eyes, looking down at her body, she lies…": the middle piece was left among the tags)
+        .filter(piece => piece.trim() && !/^looking down (?:at |along |past |over )?(?:her|my)(?: own)? (?:body|chest|breasts|stomach)$/i.test(piece.trim()));
+    if (sentence.length && /^\p{Ll}/u.test(sentence[0])) {
+        sentence[0] = sentence[0][0].toUpperCase() + sentence[0].slice(1);
+    }
+    return { prompt: [...kept, ...sentence].join(', '), negative: ['female pov', 'selfie', 'outstretched arm', 'holding phone'] };
 }
 
 /** Doggystyle words that lift her onto her knees in prone bone */
@@ -5260,7 +6468,8 @@ const NOT_PRONE = /^(?:sex from behind|grabbing another's hips|hands on another'
 /**
  * Prone bone: her flat on her stomach, him on her. The writer's doggystyle words beside it ("sex from behind", his
  * hands on her hips) put her on her knees, her ass up, in his own view (the user's picture); without them she lay flat,
- * head on the pillow (four of four).
+ * head on the pillow (four of four). Her straight legs are said in words ("straight legs" is no Danbooru tag), unless
+ * the sentence already has her lying flat.
  * @param {string} prompt
  * @returns {{ prompt: string, negative: string[] }}
  */
@@ -5272,10 +6481,12 @@ export function fixProneBone(prompt) {
         return { prompt: String(prompt ?? ''), negative: [] };
     }
     const kept = tags.filter(tag => !NOT_PRONE.test(tag) && !/^ass$/i.test(tag));
-    kept.push(...['lying on stomach', 'legs together', 'straight legs'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    kept.push(...['lying on stomach', 'legs together'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    const sentence = start < 0 ? [] : all.slice(start);
+    const flat = sentence.some(piece => /\b(?:lies|lying|lay|laid) (?:flat |face[- ]down )?on (?:her|the) (?:stomach|belly|front)\b|\bface[- ]down\b|\blegs? (?:straight|stretched out)\b/i.test(piece));
     const pov = kept.some(tag => /^(?:pov|male pov)$/i.test(tag));
     return {
-        prompt: [...kept, ...(start < 0 ? [] : all.slice(start))].join(', '),
+        prompt: [...kept.filter(tag => !/^straight legs$/i.test(tag)), ...sentence, ...(flat ? [] : ['She lies flat on her stomach, her legs straight out behind her.'])].join(', '),
         negative: ['doggystyle', 'all fours', 'top-down bottom-up', 'ass up', 'bent over', ...(pov ? ['kneeling'] : [])],
     };
 }
@@ -5305,7 +6516,8 @@ export function fixReverseCowgirl(prompt) {
 /** Her head over the edge of the bed, in the writer's tags */
 const OVER_EDGE = /^(?:upside-down|upside down|upside-down head|head off edge of bed|head over edge of bed|head off bed|hanging head)$/i;
 /** What makes a first-person view from above, gone in the side view */
-const VIEW_FROM_ABOVE = /^(?:(?:male )?pov(?: hands| crotch)?|first-person view|from above|looking at viewer|looking up at viewer)$/i;
+// (from below too: his view's angle up at her, beside from side)
+const VIEW_FROM_ABOVE = /^(?:(?:male )?pov(?: hands| crotch)?|first-person view|from above|from below|looking at viewer|looking up at viewer)$/i;
 
 /**
  * Her head over the edge of the bed for his cock, through his own eyes: no model draws her upside-down face from
@@ -5368,15 +6580,18 @@ export function pinnedWrists(prompt) {
         return String(prompt ?? '');
     }
     const at = tags.findIndex(tag => PINNED_WORDS.test(tag));
+    // ("pinned" only when the writer's own word was: it makes the sex rough, and wrists held above her head, both of them
+    // laughing, came out as rough sex)
+    const pinned = tags.some(tag => PINNED_WORDS.test(tag) && /\bpinned\b/i.test(tag));
     const kept = tags.filter(tag => !PINNED_WORDS.test(tag) && !/^hand on another's wrists?$/i.test(tag));
-    kept.splice(Math.min(at, kept.length), 0, ...['arms above head', 'holding another\'s wrists', 'pinned'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    kept.splice(Math.min(at, kept.length), 0, ...['arms above head', 'holding another\'s wrists', ...(pinned ? ['pinned'] : [])].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
     return [...kept, ...(start < 0 ? [] : all.slice(start))].join(', ');
 }
 
 /**
  * A man hidden as a silhouette outside a kiss: the tag drew him dark-skinned, or not at all (only his cock in the
  * picture), five of five on her phone set down (the user's Ayla chat). He's hidden the way that holds, his face out
- * of the picture (faceless male, head out of frame), and the sentence's "only a dark silhouette" goes with it. In a
+ * of the picture (faceless male; head out of frame is hers), and the sentence's "only a dark silhouette" goes with it. In a
  * kiss the silhouette is what hides him (croppedMan), so it stays.
  * @param {string} prompt
  * @returns {string}
@@ -5399,11 +6614,13 @@ export function noShadowMan(prompt) {
         return String(prompt ?? '');
     }
     const kept = tags.filter(tag => !shadowTag.test(tag) && !/^backlighting$/i.test(tag));
-    kept.push(...['faceless male', 'head out of frame'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    // (faceless male only: head out of frame is hers, and beside her blue eyes and moaning it said both)
+    kept.push(...['faceless male'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
     const plain = sentence.map(piece => piece
         .replace(/,?\s*(?:who is |he is )?only (?:as )?a (?:(?:dark|backlit|black|shadowy)\s+)*silhouette(?: over her| above her)?/gi, '')
         .replace(/\ba (?:(?:dark|backlit|black|shadowy)\s+)*silhouetted man\b/gi, 'a man')
-        .replace(/\ba (?:(?:dark|backlit|black|shadowy)\s+)*silhouette(?: of a man)?\b/gi, 'a man whose face is out of the picture')
+        // (a man, no more: "whose face is out of the picture" names the face, and a named face gets drawn)
+        .replace(/\ba (?:(?:dark|backlit|black|shadowy)\s+)*silhouette(?: of a man)?\b/gi, 'a man')
         .replace(/\s{2,}/g, ' '));
     return [...kept, ...plain].join(', ');
 }
@@ -5429,13 +6646,15 @@ export function pinnedClose(prompt) {
     }
     // (her legs locked round him can't show from above: leg lock and crossed ankles crossed her legs in front of her)
     const kept = tags.filter(tag => !ROOM_SHOT.test(tag) && !/^(?:silhouette|hug|leg lock|crossed ankles)$/i.test(tag) && !LEGS_AROUND.test(tag));
-    kept.push(...['from above', 'upper body', 'faceless male', 'head out of frame'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    // (faceless male for him: head out of frame is hers, beside her face it took her head off)
+    kept.push(...['from above', 'upper body', 'faceless male'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
     // (and his hands on her wrists said first: with the tags alone they held one wrist or her hips, and the writer's
     // "her legs locked round the hips of a man" put both his hands on her hips, three of three)
     // Said the way that held three of three (one large hand on both wrists), and the writer's own sentence of the pose
     // goes: "his hands hold her wrists" with it put them on her hips again, three of three
     const said = (start < 0 ? [] : all.slice(start)).filter(piece => !/\b(?:wrists?|pinned|hips|legs (?:locked|wrapped|hooked))\b/i.test(piece));
-    return { prompt: [...kept, 'Seen from above, she lies on her back with both wrists held down above her head by a man\'s large hand, the man over her with his head out of the frame.', ...said].join(', '), changed: true };
+    // (his face out of it by faceless male, not by a sentence that names his head: a named head gets drawn)
+    return { prompt: [...kept, 'Seen from above, she lies on her back with both wrists held down above her head by a man\'s large hand, the man over her.', ...said].join(', '), changed: true };
 }
 
 /**
@@ -5547,7 +6766,8 @@ export function fixHerRide(prompt) {
     const hairy = has(/\bchest hair\b|\bhairy (?:male )?chest\b/i) ? 'hairy ' : '';
     const lies = seat ? `sits leaning back in the ${seat}, his head at the top of the picture`
         : `lies flat on his back${floor ? ` on the ${floor}` : ''}, his head ${bed ? 'on the pillow ' : ''}at the top of the picture`;
-    const kept = dropTags(tags, tag => RIDES_HIM.test(tag) || NOT_HIM.test(tag) || tag.toLowerCase() === 'tanned female' || tag.toLowerCase() === 'dark-skinned female'
+    // (looking down is her own, now his: he looks up at the viewer)
+    const kept = dropTags(tags, tag => RIDES_HIM.test(tag) || NOT_HIM.test(tag) || tag.toLowerCase() === 'tanned female' || tag.toLowerCase() === 'dark-skinned female' || /^looking down$/i.test(tag)
         || (seat !== '' && /^lying\b/i.test(tag)) || /^female pov\b/i.test(tag) || CHEST_TAG.test(tag));
     const seen = ['solo focus', ...(seat ? ['sitting'] : ['lying on back', ...(bed ? ['head on pillow'] : [])]), 'from above', 'looking up at viewer', 'pov hands', 'hands on another\'s chest'];
     return {
@@ -5564,6 +6784,14 @@ const BARING_ACT = /\b(?:sex|vaginal|anal|fellatio|irrumatio|anilingus|footjob|h
 /** Through someone's own eyes, the writer's tags that put their chest in view, or the rest of them */
 const CHEST_IN_VIEW = /\b(?:breasts?|nipples?|areolae?|cleavage|paizuri|boobs?|topless|bra)\b/i;
 const LOWER_IN_VIEW = /\b(?:sex|vaginal|anal|anus|fellatio|irrumatio|anilingus|footjob|handjob|paizuri|cunnilingus|fingering|masturbation|penis|cock|testicles|pussy|vulva|vagina|crotch|groin|pubic|spread legs|panties|bottomless)\b/i;
+/** Her lower half, as the writer tags it */
+const LOWER_HALF = /^(?:stomach|navel|belly|hips|thighs|pussy|vulva|crotch|groin|spread legs|ass|panties|lower body|(?:thigh|hip|crotch|ass|pussy) focus)$/i;
+/** What of a woman is on her face or head, not her hair: out of the picture with her head, while her hair's colour,
+ * length and how it's worn stay (its ends show over her shoulders and down her back: dropped with the rest, it came out
+ * short and orange instead of very long and brown, on every seed) */
+const HER_FACE_LOOK = /\b(?:eyes?|eyebrows?|eyelashes|eyeliner|eyeshadow|mascara|glasses|freckles|lips|lipstick|makeup|face|facial|ears?|earrings?|nose|tongue|cheeks?|chin|ahoge)\b/i;
+/** Her looks above a frame that stops below her chest */
+const ABOVE_HER_WAIST = /\b(?:breasts?|nipples?|areolae?|areolas|cleavage|chest|bra|topless|hair|ponytail|twintails|braids?|bun)\b/i;
 
 /**
  * Puts the base prompts of the people in a picture into its tag prompt: the count tags first, then each
@@ -5599,18 +6827,32 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
     // Seen through the eyes of one of them, tan like the other: tan skin is for both then
     const sameTan = given.length > 1 && given.some(base => base.framing === 'pov')
         && given.every(base => splitTags(base.looks).some(tag => TAN_SKIN.test(tag) && skinShade(tag) === 'tanned'));
-    const framingOf = base => base.framing || (faceless && guessGender(base.looks) === 'male' ? 'body' : '');
+    // (and the writer's own head out of frame or faceless female does the same for the one woman in it: her eye colour
+    // stayed beside it)
+    const herFaceOut = tags.some(tag => /^(?:head out of frame|faceless female)$/i.test(tag)) && given.filter(base => guessGender(base.looks) === 'female').length === 1;
+    const framingOf = base => base.framing || (faceless && guessGender(base.looks) === 'male' ? 'body' : '') || (herFaceOut && guessGender(base.looks) === 'female' ? 'body' : '');
+    // The frame stopping below her chest (lower body; or a close-up with her head out of it that names her lower half
+    // and nothing of her chest, "the soft curve of her stomach at the top of the frame"): her looks above it stay out.
+    // Her breasts, nipples and ear piercing pulled all of her into the hips-and-stomach shot; without them, and with
+    // lower body, it held on 2 of 2
+    const headOut = tags.some(tag => /^head out of frame$/i.test(tag)) || given.some(base => framingOf(base) === 'body' && guessGender(base.looks) === 'female');
+    // (her head out of it either way: with her face in it, lower body alone is no crop below her chest)
+    const lowerOnly = headOut && (tags.some(tag => /^lower body$/i.test(tag))
+        || (tags.some(tag => /^close-?up$/i.test(tag)) && tags.some(tag => LOWER_HALF.test(tag)) && !tags.some(tag => CHEST_IN_VIEW.test(tag) || /^(?:upper body|cowboy shot|full body|wide shot|portrait)$/i.test(tag))));
     // Through a woman's own eyes, with a man in view
     const her = given.find(base => base.framing === 'pov' && guessGender(base.looks) === 'female');
     const hersOnly = Boolean(her) && given.length === 2 && tags.some(tag => /^(?:looking down|from above)$/i.test(tag));
     const hisClothes = hersOnly ? given.filter(base => base !== her && guessGender(base.looks) === 'male' && framingOf(base) !== 'hand').map(base => wearsWords(splitTags(base.outfit ?? '')))[0] : '';
     // Strands of her hair at the edge took his colour
     const hairOf = base => splitTags(base?.looks ?? '').map(tag => HAIR_COLOUR.exec(tag)?.[1]?.toLowerCase()).find(Boolean) ?? '';
+    // ...and its length, or the strands at the edge came out short
+    const hairLength = base => ({ short: 'short', medium: 'shoulder-length', long: 'long', 'very long': 'very long', 'absurdly long': 'extremely long' })[splitTags(base?.looks ?? '').map(tag => /^(short|medium|long|very long|absurdly long) hair$/i.exec(tag)?.[1]?.toLowerCase()).find(Boolean) ?? ''] ?? '';
     /** Who wears what, and her hair, said after the closing sentence */
     const saidWorn = [
-        !hersOnly || !hisClothes ? '' : splitTags(her?.outfit ?? '').some(tag => WORN_IN_VIEW.test(tag)) ? `She wears nothing, and the man wears ${hisClothes}.` : `The man wears ${hisClothes}.`,
+        // (naked, not "wears nothing": a word for what isn't there gets drawn)
+        !hersOnly || !hisClothes ? '' : splitTags(her?.outfit ?? '').some(tag => WORN_IN_VIEW.test(tag)) ? `She is naked, and the man wears ${hisClothes}.` : `The man wears ${hisClothes}.`,
         // (whenever he's in her own view, his the same colour too: with nothing said, Ayla's came out red, then short and auburn)
-        her && given.length === 2 && hairOf(her) ? `Her own hair is ${hairOf(her)}.` : '',
+        her && given.length === 2 && hairOf(her) ? `Her own hair is ${[hairLength(her), hairOf(her)].filter(Boolean).join(' and ')}.` : '',
     ].filter(Boolean).join(' ');
     /** The writer's tags, with that after their closing sentence */
     const said = !saidWorn ? tags : /\.\s*$/.test(tags.at(-1) ?? '') ? [...tags.slice(0, -1), `${tags.at(-1)} ${saidWorn}`] : [...tags, saidWorn];
@@ -5649,8 +6891,11 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
             // Ayla's photo from her hip came out red-haired, then short and auburn
             // (alone, and only when the shot takes her in from behind or the side: her legs and coffee mug get none)
             const hairInView = tags.some(tag => /^(?:from behind|from side|back|over shoulder|looking over shoulder|ass|from below)$/i.test(tag));
-            const hair = gender !== 'female' || given.length > 1 || !hairInView ? [] : [
-                ...splitTags(base.looks).filter(tag => /^(?:[\w-]+ )*hair$/i.test(tag) && !/\b(?:pubic|body|arm|chest|facial)\b/i.test(tag)),
+            // ...or long hair falling forward round her as she looks down at her chest (its ends came out short and
+            // orange without it); never her fringe, which her own eyes don't see
+            const fallsForward = down && upper && splitTags(base.looks).some(tag => /^(?:long|very long|absurdly long) hair$/i.test(tag));
+            const hair = gender !== 'female' || given.length > 1 || !(hairInView || fallsForward) ? [] : [
+                ...splitTags(base.looks).filter(tag => /^(?:[\w-]+ )*hair$/i.test(tag) && !/\b(?:pubic|body|arm|chest|facial)\b/i.test(tag) && !FRINGE.test(tag)),
                 ...splitTags(base.outfit ?? '').filter(tag => HAIRSTYLE.test(tag)),
             ];
             return [
@@ -5669,7 +6914,12 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
         // In her own view his clothes go into the sentence: as tags, his shirt was drawn on her
         // (in an act that needs her bare, her trousers are off)
         const bare = gender === 'female' && tags.some(tag => BARE_ACT.test(tag));
-        const outfit = (bare ? bareOutfit : (/** @type {string[]} */ list) => list)(splitTags(base.outfit ?? '')).filter(tag => !(EYEWEAR.test(tag) && !eyewear)).filter(tag => !(framing === 'body' && HAIRSTYLE.test(tag)) && !(hersOnly && gender === 'male' && (GARMENTS.some(garment => garment.test(tag)) || /^(?:open|unbuttoned|rolled-up|bare|long|short)[ -]/i.test(tag))));
+        // (a woman's head out of the frame keeps how her hair is worn, as it keeps the hair: a man's goes with his head)
+        const herHead = gender === 'female';
+        // Below her chest, her looks above it stay out (see lowerOnly)
+        const cropped = herHead && lowerOnly;
+        const above = tag => cropped && ABOVE_HER_WAIST.test(tag) && !/\bpubic\b/i.test(tag);
+        const outfit = (bare ? bareOutfit : (/** @type {string[]} */ list) => list)(splitTags(base.outfit ?? '')).filter(tag => !(EYEWEAR.test(tag) && !eyewear)).filter(tag => !(framing === 'body' && !herHead && (HAIRSTYLE.test(tag) || FACE_LOOK.test(tag))) && !above(tag) && !(hersOnly && gender === 'male' && (GARMENTS.some(garment => garment.test(tag)) || /^(?:open|unbuttoned|rolled-up|bare|long|short)[ -]/i.test(tag))));
         // How the hair is worn now, from the outfit line, replaces a hairstyle the base prompt still has
         const hairNow = outfit.some(tag => HAIRSTYLE.test(tag));
         // Someone with their own outfit line is as bare as it says, not as bare as everyone else
@@ -5678,9 +6928,12 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
         if (framing === 'body') {
             facesOut.add(guessGender(base.looks) === 'male' ? 'faceless male' : 'head out of frame');
         }
+        // Her face out of the frame takes only what's on it (eyes, brows, fringe, makeup, earrings), her hair stays;
+        // a man's face out of it takes his hair and beard too, or they went on her
+        const faceOut = tag => !COUNT_TAG.test(tag) && (herHead ? HER_FACE_LOOK.test(tag) || FRINGE.test(tag) || /\bbangs\b/i.test(tag) : FACE_LOOK.test(tag));
         return [
-            ...(framing === 'body' ? looks.filter(tag => COUNT_TAG.test(tag) || !FACE_LOOK.test(tag)) : looks).filter(keep).map(ownSkin).filter(Boolean),
-            ...showUndressedLooks(base.undressed ?? '', own, tags, allow),
+            ...(framing === 'body' || cropped ? looks.filter(tag => !faceOut(tag) && !(above(tag) || (cropped && (CHEST_TAG.test(tag) || BREAST_SHAPE.test(tag))))) : looks).filter(keep).map(ownSkin).filter(Boolean),
+            ...showUndressedLooks(base.undressed ?? '', own, tags, allow).filter(tag => !(cropped && undressedPart(tag) === 'upper')),
             ...outfit,
         ];
     });
@@ -5699,6 +6952,10 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
         return ensureTags([...shapes, ...['backlighting', 'dark silhouette', 'shadow'].filter(tag => !shapes.some(own => own.toLowerCase() === tag)), ...said].join(', '),
             peopleCount(given.map(base => guessGender(base.looks))));
     }
+    // (a frame that stops below her chest says so)
+    if (lowerOnly && given.some(base => guessGender(base.looks) === 'female' && framingOf(base) !== 'pov' && framingOf(base) !== 'hand')) {
+        facesOut.add('lower body');
+    }
     const faceTags = [...facesOut].filter(tag => !tags.some(own => own.toLowerCase() === tag));
     const baseTags = [...blocks.flat(), ...faceTags];
     if (!baseTags.length) {
@@ -5707,7 +6964,11 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
     const counts = tags.filter(tag => COUNT_TAG.test(tag));
     const people = countPeople(tags) ?? given.length;
     const settled = LOOK_KINDS.filter(kind => baseTags.some(tag => kind.test(tag)));
-    const everyoneHasBase = given.length >= people;
+    // (and each one the writer counts, a man or a woman, among them: her base prompt alone doesn't settle the hair the
+    // writer gave a man it counted, who has none)
+    const countOf = (/** @type {string} */ sex) => tags.filter(tag => COUNT_TAG.test(tag)).reduce((sum, tag) => sum + [...tag.matchAll(new RegExp(`(\\d+)\\+?\\s*${sex}s?\\b`, 'gi'))].reduce((n, match) => n + Number(match[1]), 0), 0);
+    const everyoneHasBase = given.length >= people && countOf('boy') <= given.filter(base => guessGender(base.looks) === 'male').length
+        && countOf('girl') <= given.filter(base => guessGender(base.looks) === 'female').length;
     // No man's face is in it (every man is faceless or a hand): the writer's beard, a mirror and the closing
     // sentence's "dark-haired bearded man" would draw one anyway
     const men = given.filter(base => guessGender(base.looks) === 'male');
@@ -5804,16 +7065,18 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
     // A narrator's still isn't sent or taken by anyone: it's the scene itself, as the story tells it
     const still = narrator && !pov;
     const formatRules = {
-        tags: 'Write comma-separated Danbooru tags: the people count first (1girl, 1boy, 1girl 1boy, no humans), then for each person their hair, eyes, face, skin and body, '
-            + 'then clothes, pose and expression, then the place, lighting and framing (selfie, mirror selfie, upper body, full body, close-up, from above, from below). '
+        // (with base prompts, their people's looks and clothes are given: the rule below says to leave them out)
+        tags: `Write comma-separated Danbooru tags: the people count first (1girl, 1boy, 1girl 1boy, no humans), then for each person${bases.length ? ' without a base prompt below' : ''} their hair, eyes, face, skin and body, `
+            + `then clothes${bases.length ? ' (those with a base prompt have their looks given, and their clothes go in their Outfit line)' : ''}, pose and expression, then the place, lighting and framing (selfie, mirror selfie, upper body, full body, close-up, from above, from below). `
             + DANBOORU_WORDS,
-        hybrid: 'Write comma-separated Danbooru tags: the people count first (1girl, 1boy, no humans), then each person\'s hair, eyes, face, skin and body, clothes, pose, place and framing. '
+        hybrid: `Write comma-separated Danbooru tags: the people count first (1girl, 1boy, no humans), then each person's hair, eyes, face, skin and body, clothes${bases.length ? ' (for each one without a base prompt below: those with one have their looks given, and their clothes go in their Outfit line)' : ''}, pose, place and framing. `
             + DANBOORU_WORDS + ' Then, on a line of its own, write "Sentence: " and one plain sentence that says who is where, as the description gives it: each one\'s position '
             + '(she sits upright on top of him, he lies on his back under her, she kneels between his legs), which way they face and where their hands are. '
             + 'Never leave it out: from tags alone the image model guesses who lies and who sits. With two or more people in it, the sentence tells them apart by their hair '
-            + '(a blonde woman, a dark-haired bearded man behind her), so the image model doesn\'t swap their looks; someone whose face is out of frame '
+            + '(a blonde woman, a dark-haired bearded man behind her), so the image model doesn\'t swap their looks; someone whose face isn\'t in it '
             + 'only by what shows (a man\'s tanned hand on her hip). The sentence tells only of what\'s in the frame: never of whoever holds the camera '
-            + '(no "the man photographing her", "as he takes the photo"), nor of anyone else outside it.',
+            + '(no "the man photographing her", "as he takes the photo"), nor of anyone else outside it, nor of what\'s outside it (no "his face out of frame", '
+            + '"her other arm out of frame", "with no visible face": the tags keep those out, and a part the sentence names gets drawn).',
         natural: `Write 2 to 4 plain sentences describing a realistic ${pov ? 'first-person view' : 'smartphone photo'}: who is in it and how they look, their clothes, pose and expression, `
             + 'the place, lighting and camera angle. No tags and no lists.',
     }[format];
@@ -5825,7 +7088,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
     const viewRules = {
         tags: `Whose eyes the camera is matters. The tag pov on its own means a man's eyes, with everyone else facing him. ${ownEyes} `
             + 'Tag it looking down, from above and the body parts in view (breasts, stomach, navel, thighs, hands), and add female pov when they are a woman. '
-            + 'Tag a man whose face is out of view as faceless male or head out of frame.',
+            + 'Tag a man whose face is out of view as faceless male; head out of frame is only for a woman.',
         hybrid: `Whose eyes the camera is matters. The tag pov on its own means a man's eyes, with everyone else facing him. ${ownEyes} `
             + 'Tag it looking down, from above and the body parts in view, add female pov when they are a woman, tag a man whose face is out of view as faceless male, '
             + 'and say it in the sentence too (seen through her own eyes, looking down at her body).',
@@ -5847,7 +7110,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + 'A description of what they see rather than of them (from my pillow looking up at him, her view kneeling in front of him, looking down at him under me) '
         + 'is their pov, never a selfie. '
         + 'Never an angle no one there could shoot from (from the side or across the room while both are busy), unless it\'s propped up. '
-        + 'Make the prompt match: an arm\'s-length selfie has no phone in it, not in the tags nor in the sentence, and isn\'t pov (the arm that holds it goes out of frame: no arm up); a pov isn\'t a selfie. '
+        + 'Make the prompt match: an arm\'s-length selfie has no phone in it, not in the tags nor in the sentence, and isn\'t pov (no arm up, and the sentence says nothing of the arm that holds it); a pov isn\'t a selfie. '
         + 'An arm reaches only so far: an arm\'s-length selfie shows them from the thighs up at most (no full body); a picture of all of them is a mirror selfie, '
         + 'a propped-up phone or someone else\'s photo. Phone photos are close: upper body, cowboy shot or close-up, filling the frame with what it\'s sent for; '
         + 'full body only when the description asks for all of them (an outfit check, shoes), and never a small figure far off in a room. '
@@ -5860,6 +7123,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + '(bathroom, shower, white tiles, glass shower door, steam, morning light). Start from the place so far, when given, and keep its tags word for word '
         + 'while they\'re still there, adding only what this shot newly shows; give the big things in it their colour (brown leather couch, white bed sheet, wooden floor), so they keep it from picture to picture; change it only when they\'ve moved or the description shows somewhere else. '
         + 'Keep only what this shot\'s angle shows of it: looking down, the floor and what\'s on it (wet tile floor, drain, bed sheet), not the curtain, window or walls. '
+        + 'No clothes in it, not even lying about (no "dress on floor", "clothes on chair"): a tag for clothes is drawn worn. '
         + 'It goes into the prompt as written, so the prompt needn\'t repeat it.';
     // Tag models draw an act only when its tags say plainly what it is and what shows of it
     const explicitRule = !rated ? '' : 'Sex is tagged plainly, as Danbooru does, so the act the description gives is the one drawn: '
@@ -5873,19 +7137,18 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + 'breasts apart lying on her back, bouncing breasts as she rides him or is taken hard; a hand on them squeezes, the flesh giving around the fingers '
         + '(grabbing another\'s breast, deep skin). A penis is hard for an act (sex, fellatio, handjob, paizuri) and as he comes; a naked man in the picture otherwise '
         + '(resting after sex, lying beside her, standing by the bed, out of the shower) has it soft: flaccid. '
-        + 'In a man\'s pov of sex his face isn\'t in it: faceless male, with only his hands, penis, abs or thighs in view, coming into the frame at its bottom edge, '
+        + 'In a man\'s own pov of sex he isn\'t in it but for his hands, penis, abs or thighs, coming into the frame at its bottom edge (no faceless male there: it draws the whole man in the scene), '
         + 'nearest his eyes, while she faces him the right way up, her head towards the top, never upside down. '
         + 'A pov is framed from the eyes: the other person faces the camera close up (close-up, upper body or cowboy shot, from above or from below as they lie or stand), '
         + 'looking at the viewer or lost in it, and nothing needs the holder\'s head or back in view (her hands on his chest, not her arms around his neck). '
-        + 'Cum the same way. While he comes, it\'s ejaculation, his penis in view, and where it lands (facial, cum in mouth, cum on breasts, cum on stomach, cum on body, '
-        + 'cum in pussy); pulling out to come on her is this too (penis, ejaculation, cum on stomach), not after it. '
-        + 'After it, only what\'s left (cum on face, cum on breasts, cum on stomach, cum on body, after sex): when he came inside her, cum in pussy and cumdrip, '
+        + 'Cum the same way. While he comes, it\'s ejaculation, his penis in view, and where it lands (facial, cum on face, cum in mouth, cum on tongue, cum on breasts, '
+        + 'cum on stomach, cum on body, cum in pussy) with her reaction (flinching, one eye closed, laughing); pulling out to come on her is this too '
+        + '(penis, ejaculation, cum on stomach), not after it. '
+        + 'After it (afterwards, him soft, her showing it off), only what\'s left (cum on face, cum on breasts, cum on stomach, cum on body, after sex), no ejaculation: '
+        + 'when he came inside her, cum in pussy and cumdrip, '
         + 'with no penis or sex tags once he\'s out of her, or the model draws him still inside her; when he came on her, no cumdrip or after vaginal, '
         + 'which put cum running out of her. '
-        + 'Cum is thick opaque ropes and globs where it landed, clinging to her (facial, cum on face, cum on hair, cum on tongue, cum on breasts, cum on body), '
-        + 'never one rope from his penis to her mouth: no cum string or cum in mouth for a facial, and the tip isn\'t at her lips. '
-        + 'For cum on her face or breasts, even as it happens, tag where it landed and her reaction (flinching, one eye closed, laughing), '
-        + 'not ejaculation, which every model draws as that rope; ejaculation stays for him coming inside her or on her stomach. '
+        + 'Cum is thick opaque ropes and globs where it landed, clinging to her (facial, cum on face, cum on hair, cum on tongue, cum on breasts, cum on body). '
         + 'When the act needs her bare between the legs, what she still wears there is out of the way: panties around one leg (panties aside draws them still on her), pants pull, shorts pull, skirt lift. '
         + 'His cock just pulled out of her after he came inside is pulling out, penis, cum in pussy, cum string; with the condom still on it, used condom on penis. '
         + 'His hand up under her top on her breast is hand under clothes and breast grab; her sitting on his face is facesitting; her hand guiding his cock into her is guided penetration. '
@@ -5893,11 +7156,12 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + 'the sentence puts her front and face to the camera and his head behind her back. '
         + 'Silhouettes behind frosted glass, a curtain or a screen: silhouette and their pose, nothing of how they look; the sentence says only their dark shapes show. '
         + 'Bodies in sex are wet, as much as she\'s aroused: read how aroused she is from the latest messages alongside how she feels, and tag it on her body. '
-        + 'Barely: no flush, dry. Getting there: blush, parted lips, erect nipples, a little pussy juice. Very: heavy blush, sweat, panting, wet pussy, pussy juice, '
-        + 'and his penis glistening wet with her (say so in the sentence too: his cock glistening with her wetness). At the peak: trembling, pussy juice dripping, pussy juice trail. '
+        + 'Barely: no flush, dry. Getting there: blush, parted lips, erect nipples, a little pussy juice. Very: heavy blush, sweat, panting, wet pussy, pussy juice. '
+        + 'At the peak: pussy juice dripping, pussy juice trail, and trembling only as she comes. How wet his penis is (with her, her spit, a condom\'s slick) is added after you, by the act: '
+        + 'no tag or sentence of yours for it. '
         + 'A condom: when the latest messages or her rules have him in one, tag condom on penis (used condom on penis as he pulls out, a filled condom after), and no creampie; '
         + 'when they say there was none or it came off, none. '
-        + 'In oral his penis is wet with her spit (saliva, saliva trail, saliva on penis). Arousal and mood go together either way: a nervous first time can be very wet, '
+        + 'In oral: saliva, saliva trail. Arousal and mood go together either way: a nervous first time can be very wet, '
         + 'a bored one stays dry. '
         + 'An orgasm shows in the body and face: orgasm, trembling, arched back, head back, rolling eyes, open mouth, tongue out, heavy breathing '
         + '(female ejaculation only when the description gives it). '
@@ -5918,7 +7182,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + 'or nudity cropped or covered so no nipples or genitals show, as at the edge of nothing explicit), '
         + 'questionable (bare breasts or nipples, or nudity with the genitals out of view, as from behind) or explicit (genitals in view, sex or cum). '
         + 'Leave rating tags (general, sensitive, nsfw, explicit) out of the prompt: they are added from this line.'
-        + (bases.length ? '' : ' Then write "Prompt: " and the prompt.');
+        + (bases.length ? '' : ' Then write the Place line, then "Prompt: " and the prompt.');
     const outfitLines = `${rated ? 'After the Rating line, write' : pov || still ? 'Start your reply with' : 'After the Camera line, write'} one line per person: ${bases.map(base => `"Outfit ${base.name}: "`).join(', ')} and `
         + (format === 'natural' ? 'a short list of' : 'the tags for')
         + ' everything they are wearing right now and how it\'s worn (black dress, dress pulled up, bra pull, high heels; nude when they wear nothing), '
@@ -5928,7 +7192,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + 'with no outfit so far, take the hair from those, else as their card usually has it. '
         + 'Only what the camera sees of them: write "not in picture" for someone who isn\'t in it (the one it\'s sent to, someone only mentioned), '
         + '"hand only" when no more than their hand or arm shows (often whoever holds the camera; never when the phone is set down or on a timer: then anyone touching someone in it is in it whole), and start with "head out of frame" when their face isn\'t in it '
-        + '(cropped off, a silhouette, seen from behind them). ';
+        + '(cropped off, or a man who is only a silhouette; not just for being seen from behind, where her hair still shows). ';
     const baseRule = !bases.length ? '' : format === 'natural'
         ? `${baseNames}: describe how they look with their base prompt below, keeping its words. ${outfitLines}`
             + 'Then write "Prompt: " and the sentences, describing that outfit too.'
@@ -5948,7 +7212,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         'Clothes, place, time of day, lighting, pose and what\'s happening come from the photo description first, then the scene notes and latest messages.',
         'Dress everyone in the picture exactly as they are dressed right now: the photo description first, then their clothing in the scene notes, then the latest messages. '
             + 'Name every piece that shows in the frame with its colour and how it\'s worn (black dress, dress pulled up, open shirt, oversized shirt, off shoulder, bra pull, panties around one leg, '
-            + 'thighhighs, high heels), and what\'s off when it shows (no bra, topless, bottomless, naked shirt, nude). Never add, remove or change clothes the notes and description don\'t.',
+            + 'thighhighs, high heels), and what\'s off when it shows (no bra, topless, bottomless, naked shirt, nude), in their Outfit line when they have one. Never add, remove or change clothes the notes and description don\'t.',
         (format === 'natural'
             ? 'A tease shows just what the description says: a bit of stomach is only her midriff (the top not lifted to her breasts); a glimpse of panties above the jeans '
                 + 'keeps the jeans on her hips, not pulled to her thighs. '
@@ -5980,15 +7244,15 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         'Photos in a row shouldn\'t look alike. When a "Picture before" line gives how the last one was framed and the description leaves this one open, '
             + 'frame it another way that still shows what it\'s meant to and fits whose eyes or phone it is: another angle (from the side, from below, from behind, from above, '
             + 'a three-quarter view) or distance (close-up, upper body, cowboy shot, full body). A phone propped in the same spot keeps its angle. '
-            + 'In sex, pick the angle that shows the act best and wasn\'t the last one: riding him, from below (his view up at her) or from the side; '
-            + 'taken from behind, from above, over his shoulder, or her face in a mirror beside them; on her back, from above or from the side at the level of the bed; '
-            + 'oral, from above (his view down) or from the side. Her face shows what she feels, as hot as it is: not the same look in every picture. '
+            + 'In sex, pick the angle that shows the act best, wasn\'t the last one and someone there could shoot from: riding him, from below (his view up at her); '
+            + 'taken from behind, from above, over his shoulder, or her face in a mirror beside them; on her back, from above (his view down at her); '
+            + 'oral, from above (his view down); from the side only when the phone is propped up beside them. Her face shows what she feels, as hot as it is: not the same look in every picture. '
             + 'A camera the description names that isn\'t taking this photo (her phone on the dresser filming, a mirror) is part of the scene, not the viewpoint: '
             + '"taken from the pillow behind her" puts this camera behind her, so she\'s seen from behind even while she faces the other one.',
         'Only what a camera sees: no sounds, smells, thoughts, feelings or backstory.',
         'No marks on anyone (handprints, bruises, hickeys, bite marks, scratches) unless the photo description, scene notes or latest messages give them. '
             + 'A touch is a pose (finger on stomach, hand on chest), never the shape it traces (circles, lines), which the image model draws on the skin.',
-        'Never write what isn\'t in the picture (no nudity, nothing explicit, not visible, no phone): image models draw every word they get. '
+        'Never write what isn\'t in the picture (no nudity, nothing explicit, not visible, no phone, out of frame, no visible face): image models draw every word they get. '
             + 'Keep things out by the framing (close-up, upper body, from behind, cropped at the chest, steam, an arm across her breasts) and the rating.',
         still ? STILL_RULE : `Selfie: ${photographer} takes it of themself, at arm's length or in a mirror. Photo: ${photographer} sends it, and took it unless the latest messages or what they write after it `
             + 'show someone else holding the camera (a date, a friend). Whoever takes a photo isn\'t in it, but for what they\'d see of themself '
@@ -6086,32 +7350,20 @@ export function takeOutfitLines(reply, names) {
 }
 
 /**
- * The outfit an added character wore in their latest picture at or before a message, as saved with that
- * picture; else the outfit set for the chat before any picture.
- * @param {{ extra?: any }[]} chat
+ * The outfit an added character wore in their latest picture before this one, as saved with that picture (in story
+ * order, of the swipe each message shows: see picturesBefore; never a screenshot's, which shows another time); else
+ * the outfit set for the chat before any picture.
+ * @param {any[]} chat
  * @param {number} messageId
  * @param {string} avatar
- * @param {{ excludeKey?: string, start?: string }} [options] excludeKey: the picture being made again, in messageId;
- *   start: the outfit set for the chat
+ * @param {{ excludeKey?: string, start?: string }} [options] excludeKey: the picture being made (again), in messageId,
+ *   '' for the end of the message; start: the outfit set for the chat
  * @returns {{ outfit: string, messageId: number, key: string } | null} messageId -1 for the chat's starting outfit
  */
 export function findLatestOutfit(chat, messageId, avatar, { excludeKey = '', start = '' } = {}) {
-    for (let i = Math.min(Number(messageId), chat.length - 1); i >= 0; i--) {
-        const photos = chat[i]?.extra?.phone_photos;
-        if (!photos || typeof photos !== 'object') {
-            continue;
-        }
-        let best = null;
-        for (const [key, photo] of Object.entries(photos)) {
-            if ((i === messageId && key === excludeKey) || typeof photo?.outfits?.[avatar] !== 'string') {
-                continue;
-            }
-            if (!best || (photo.created ?? 0) > (best.photo.created ?? 0)) {
-                best = { key, photo };
-            }
-        }
-        if (best) {
-            return { outfit: best.photo.outfits[avatar], messageId: i, key: best.key };
+    for (const { index, key, photo } of picturesBefore(chat, messageId, excludeKey)) {
+        if (photo.kind !== 'screenshot' && typeof photo.outfits?.[avatar] === 'string') {
+            return { outfit: photo.outfits[avatar], messageId: index, key };
         }
     }
     return start.trim() ? { outfit: start.trim(), messageId: -1, key: '' } : null;
@@ -6680,15 +7932,26 @@ export function isVideoStill(marker) {
  * Whether a picture should be portrait or landscape. Selfies and screenshots are taken with the phone
  * upright; photos are too, unless the description suggests a wide scene.
  * @param {Pick<Marker, 'kind' | 'description'>} marker
+ * @param {CameraMode} [camera] How the camera was held, as the picture's prompt was made: it decides, not the description's
+ *   words (an arm's-length selfie with "the nightstand lamp" in it came out landscape, and a pinned-down shot taken close
+ *   from above never came out upright)
  * @returns {'portrait' | 'landscape'}
  */
-export function chooseOrientation(marker) {
-    // A frame from a video a set-down camera recorded takes the room in, like a phone set down
-    if (marker.kind === 'frame') {
+export function chooseOrientation(marker, camera = '') {
+    // A phone set down somewhere (on the nightstand, on a timer) takes the room in, lying on its side; held at arm's
+    // length or at a mirror, it's upright
+    if (camera === 'propped') {
         return 'landscape';
     }
-    // A phone set down somewhere (on the nightstand, on a timer) takes the room in, lying on its side
-    if ((marker.kind === 'photo' || marker.kind === 'selfie') && PROPPED_HINTS.test(marker.description) && !/\bmirror\b/i.test(marker.description)) {
+    if (camera === 'selfie' || camera === 'mirror') {
+        return 'portrait';
+    }
+    // A frame from a video a set-down camera recorded takes the room in, like a phone set down
+    if (marker.kind === 'frame' && !camera) {
+        return 'landscape';
+    }
+    // (guessed from its words only when how it was held isn't known)
+    if (!camera && (marker.kind === 'photo' || marker.kind === 'selfie') && PROPPED_HINTS.test(marker.description) && !/\bmirror\b/i.test(marker.description)) {
         return 'landscape';
     }
     if (marker.kind !== 'photo' && marker.kind !== 'pov') {
@@ -6858,7 +8121,7 @@ export const KYRUNE_SAMPLING_DEFAULTS = Object.freeze({ steps: 20, cfg: 5, sampl
  * the model is made for fewer. Tested side by side with the same seed (2026-12-10).
  * @type {{ label: string, match: RegExp, architecture: string, choice: SamplingChoice }[]}
  */
-export const SAMPLING_PRESETS = [
+const SAMPLING_PRESETS = [
     // A turbo merge: CFG 1 and 8 steps, or the hair and eyes come out the wrong colours
     { label: 'BAS:NSFW', match: /\bBAS\b\s*[:+]?\s*NSFW|Better Anime Style for NSFW/i, architecture: 'anima', choice: { cfg: 1, steps: 8, sampler: 'euler' } },
     { label: 'MiaoMiao Harem', match: /miao\s*miao\s*harem/i, architecture: 'anima', choice: { cfg: 4.5, sampler: 'euler', scheduler: 'normal' } },
@@ -7096,14 +8359,6 @@ const SQUISHY_PARTS = [
     ['grabbing another\'s thigh, grabbing own thigh, hand on another\'s thigh, hands on another\'s thighs, thigh grab', 'thigh grab, fingers_sinking_in_thigh, thigh_grab_skindentation'],
 ];
 
-/**
- * LoRAs known by their name on Kyrune (an upload's id is made from its file) and how they're used: when the key
- * has one, it's put in the LoRA list with these, ready to use. In the order they keep their place when a picture
- * calls for more than Kyrune takes: each was taken out of the full set in turn on 8 scenes with 2 seeds
- * (MiaoMiao Harem 1.6, 2026-12-10), and the ones that changed the most come first. Kyrune caps a strength at ±2.
- * Those `retired` aren't put in the list any more.
- * @type {{ label: string, match: RegExp, architecture: string, when: string, add: string, strength: number, was?: number[], wasWhen?: string[], retired?: boolean }[]}
- */
 /** A phone lying flat (on the floor, the bed), not standing up: Fixed View takes it from low down */
 const PHONE_LYING = /\b(?:lying|laid|lies|flat|face up)\b[^.]{0,40}\b(?:floor|ground|bed|mattress|carpet|rug)\b/i;
 /** A phone set down right by them: Fixed View takes them close, not the room */
@@ -7130,6 +8385,14 @@ export function phoneSetDown(description) {
     return ['phone set down', ...(PHONE_LYING.test(phone) ? ['phone on floor'] : PHONE_NEAR.test(phone) ? ['phone near'] : [])];
 }
 
+/**
+ * LoRAs known by their name on Kyrune (an upload's id is made from its file) and how they're used: when the key
+ * has one, it's put in the LoRA list with these, ready to use. In the order they keep their place when a picture
+ * calls for more than Kyrune takes: each was taken out of the full set in turn on 8 scenes with 2 seeds
+ * (MiaoMiao Harem 1.6, 2026-12-10), and the ones that changed the most come first. Kyrune caps a strength at ±2.
+ * Those `retired` aren't put in the list any more.
+ * @type {{ label: string, match: RegExp, architecture: string, when: string, add: string, strength: number, was?: number[], wasWhen?: string[], retired?: boolean }[]}
+ */
 export const LORA_PRESETS = [
     // Her own view down her body (civitai.com/models/427349, its Anima version): its trigger is the whole phrase,
     // at the strength of the author's examples. Without it, her view of riding him had a second woman on him
@@ -7313,13 +8576,18 @@ export const LORA_PRESETS = [
         when: 'doggystyle, sex from behind, prone bone, reverse cowgirl position, ass ripple', add: 'ass ripple, ar_v02', strength: 0.8 },
 ];
 
-/** What each built-in LoRA does: sets the scene (an act, a moment), or shapes a body detail */
 /** Built-in LoRAs for a woman's body, left out of a picture with no woman in it */
 const HERS_ONLY = new Set(['Breast Gravity', 'Sagging Breasts', 'Hanging Breasts', 'Pussy Juice', 'Female POV', 'Breast size slider', 'Nipple', 'Pubic hair slider']);
 
+/**
+ * What each built-in LoRA does: sets the scene (an act, a moment), or shapes a body detail; with a scene LoRA in it,
+ * the body ones run at half strength (see chooseLoras). Fixed View (the camera) and Pussy Grip (tuned at 0.8 beside
+ * the act LoRAs) are neither, so neither halves nor is halved.
+ */
 const LORA_ROLES = {
     'Cum Trail': 'scene', 'Used Condom': 'scene', 'Footjob POV': 'scene', 'Hand Under': 'scene', 'Facesit POV': 'scene', 'Guided Grab': 'scene',
     'Over the Edge': 'scene', 'Ball Lick': 'scene', 'Guided Pen': 'scene',
+    'Fucked Senseless': 'scene', 'Thrust Ripple': 'scene', 'Silhouette Sex': 'scene', 'Her Rimming': 'scene', 'Anilingus': 'scene',
     'Breast Gravity': 'body', 'Sagging Breasts': 'body', 'Hanging Breasts': 'body', 'Squishy': 'body',
 };
 

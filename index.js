@@ -39,11 +39,14 @@ import {
     addPlace,
     findLatestShot,
     fillFromLooks,
+    withCarriedFringe,
     findClothingNote,
     describeInSentence,
     fixTimeOfDay,
     withoutInventedMarks,
     withoutLooseClothes,
+    withoutClothesLying,
+    saysWhatsWorn,
     fixArmSupport,
     fixBodysuit,
     fixPovScene,
@@ -88,6 +91,7 @@ import {
     showPussy,
     coveredByTop,
     towardRoom,
+    placeFitsShot,
     shirtHem,
     suckingHard,
     restingFront,
@@ -95,20 +99,21 @@ import {
     fixReverseCowgirl,
     fixProneBone,
     herShotInSex,
+    herShotSide,
     addCumshot,
     strokesTheBase,
     wetWithSpit,
     creampieLook,
     breastsFromBehind,
-    clearCondom,
     wholeInFrame,
     fixOverEdgeView,
     asFrame,
     isVideoStill,
     addSexHeat,
     sexFace,
+    sexGaze,
+    herExpression,
     addLighting,
-    messageHour,
     keepNippleTone,
     condomInMouth,
     roughSex,
@@ -117,6 +122,7 @@ import {
     herViewOral,
     mouthFinishFocus,
     takenFromBehind,
+    fromHisPillow,
     eyesToLens,
     dropFramingLeaks,
     oralDepth,
@@ -132,7 +138,6 @@ import {
     asideAsSaid,
     herOwnEyes,
     notHerView,
-    looksBack,
     oralIsNotSex,
     strayCondoms,
     findBodyState,
@@ -144,6 +149,7 @@ import {
     pinnedClose,
     addCondom,
     wornCondom,
+    condomGuards,
     penisBesideFace,
     phoneSetDown,
     buildSendPhotoRequest,
@@ -152,7 +158,6 @@ import {
     reconcileNegative,
     withoutAskedFor,
     condomState,
-    markGuards,
     cardLoras,
     fixHerRide,
     handsAtWork,
@@ -193,6 +198,7 @@ import {
     parseSentPhotoReply,
     parseWriterReply,
     ratePicture,
+    rateForSafety,
     readCamera,
     readFraming,
     withoutLooks,
@@ -329,7 +335,7 @@ const LIMITS = { card: 3000, lore: 1000, persona: 1500, message: 700, photoMessa
 // prompt, and the picture fell back to the bare description; eight times in the 22-chat test, once for good)
 const ANSWER_TOKENS = { prompt: 12000, description: 4000, base: 4000 };
 
-/** Warnings already shown this session, so each shows once */
+/** Warnings shown, so each shows once until what failed works again (see warnOnce, warnedFixed) */
 const warned = new Set();
 
 function getContext() {
@@ -337,6 +343,8 @@ function getContext() {
 }
 
 /**
+ * A warning, shown once while the same thing keeps failing: after a picture where it worked, the next failure warns
+ * again (shown once a session, every later failure gave a bare-description prompt without a word).
  * @param {string} id
  * @param {string} text
  */
@@ -345,6 +353,14 @@ function warnOnce(id, text) {
         warned.add(id);
         toastr.warning(text, TOAST_TITLE);
     }
+}
+
+/**
+ * What a warning was about works again: its next failure is shown.
+ * @param {string} id
+ */
+function warnedFixed(id) {
+    warned.delete(id);
 }
 
 /**
@@ -705,10 +721,11 @@ function refreshAllMessages() {
 }
 
 /**
- * @typedef {{ url: string, prompt: string, negative: string, style: string, model: string, outfits?: Record<string, string>, intent?: string, doing?: string, place?: string, loras?: { id: string, strength: number }[], propped?: boolean, sideView?: boolean }} Picture
+ * @typedef {{ url: string, prompt: string, negative: string, style: string, model: string, outfits?: Record<string, string>, intent?: string, doing?: string, place?: string, loras?: { id: string, strength: number }[], propped?: boolean, sideView?: boolean, bodyOf?: string }} Picture
  *   outfits: what each added character in it wears, by avatar; the next picture of them starts from it;
  *   intent: why it was sent, as the prompt writer saw it; doing: for a POV, what the user is doing;
- *   place: where it is, as tags; the next picture starts from it
+ *   place: where it is, as tags; the next picture starts from it; bodyOf: the one woman whose body its tags show (what
+ *   the story left on her goes on from it), '' for none
  */
 
 /**
@@ -758,8 +775,6 @@ function askPromptModel(systemPrompt, prompt, maxTokens, options = {}) {
     return run;
 }
 
-/** Why the prompt writer gave no prompt for the latest picture ('' when it did): kept on the picture */
-let lastWriterTrouble = '';
 /** The prompt model's requests, one after another */
 let modelQueue = Promise.resolve();
 /** Waits before asking again when the model is still busy with another reply, in ms */
@@ -891,11 +906,12 @@ function formatSceneTracker(found) {
  * @param {import('./lib.js').Marker | null} marker null: a photo added at the end of the message; kind 'pov':
  *   what the user sees at the end of the message
  * @param {any} message
+ * @param {ReturnType<typeof getPhotoMoment>} [known] The photo's moment, when it was read already
  * @returns {Promise<{ characterName: string, sheets: { name: string, text: string }[], tracker: string,
  *   trackerWhen: 'latest' | 'before' | 'after', recent: string, sentWith: string, narrator: boolean }>} characterName: who takes the photo,
  *   or whose eyes a POV is; narrator: the card is a story's narrator (see isNarrator)
  */
-async function getScene(marker, message) {
+async function getScene(marker, message, known = undefined) {
     const context = getContext();
     const pov = marker?.kind === 'pov';
     const character = findCharacter(message)?.character;
@@ -905,7 +921,7 @@ async function getScene(marker, message) {
     const substitute = (text) => context.substituteParams(String(text ?? ''));
 
     // A POV has no marker in the message: it's at the end of it
-    const moment = getPhotoMoment(pov ? null : marker, message, messageId);
+    const moment = known ?? getPhotoMoment(pov ? null : marker, message, messageId);
     const trackerFound = moment.tracker;
     const tracker = formatSceneTracker(trackerFound);
     const present = trackerFound ? getTrackerNames(trackerFound.values) : [];
@@ -977,15 +993,17 @@ function getPhotoMoment(marker, message, messageId) {
  * @param {PictureBase[]} [bases]
  * @param {string} [place] The place tags of the latest picture before, for the writer to start from
  * @param {string} [lastShot] How the latest picture before was framed, for this one to be framed another way
+ * @param {ReturnType<typeof getPhotoMoment>} [moment] The photo's moment, when it was read already (see getScene)
  * @returns {Promise<{ prompt: string, outfits: Record<string, string>, framing: Record<string, import('./lib.js').Framing>,
- *   rating: string, intent: string, camera: string, place: string }>} prompt '' if the model didn't write a usable one; outfits by name ('' when
+ *   rating: string, intent: string, camera: string, place: string, trouble: string }>} prompt '' if the model didn't write a usable one; outfits by name ('' when
  *   they aren't in it, or only their hand is); framing: how much of each one it shows, by name; rating: the
  *   writer's rating line, '' when it gave none; intent: why the photo is sent, as the writer saw it; camera:
- *   who holds the camera and how (see readCamera), '' when it didn't say; place: where it is, as tags
+ *   who holds the camera and how (see readCamera), '' when it didn't say; place: where it is, as tags; trouble: why
+ *   it gave no usable prompt, '' when it did (returned, not kept aside: two pictures made at once overwrote each other's)
  */
-async function writePrompt(marker, message, style, bases = [], place = '', lastShot = '') {
-    lastWriterTrouble = '';
-    const scene = await getScene(marker, message);
+async function writePrompt(marker, message, style, bases = [], place = '', lastShot = '', moment = undefined) {
+    let trouble = '';
+    const scene = await getScene(marker, message, moment);
     const request = buildWriterRequest({
         marker, photographer: scene.characterName, sheets: scene.sheets, tracker: scene.tracker, trackerWhen: scene.trackerWhen,
         recent: scene.recent, sentWith: scene.sentWith, doing: String(marker.doing ?? ''), style, bases, place, lastShot, narrator: scene.narrator,
@@ -1020,10 +1038,13 @@ async function writePrompt(marker, message, style, bases = [], place = '', lastS
             prompt = endWithSentence(prompt, closing.sentence, marker);
         }
         if (!prompt) {
-            lastWriterTrouble = `no usable prompt: ${String(reply ?? '').replace(/\s+/g, ' ').slice(0, 300)}`;
+            trouble = `no usable prompt: ${String(reply ?? '').replace(/\s+/g, ' ').slice(0, 300)}`;
             console.warn(LOG_PREFIX, 'The prompt model wrote no usable prompt, using the description instead:', reply);
             // Its other lines still count: the outfit, place and camera it did write go with the description
             prompt = hasWriterLines(reply) ? describeInSentence(marker) : '';
+        } else {
+            // (it works again: its next failure is shown)
+            warnedFixed('writer-failed');
         }
         /** @type {Record<string, string>} */
         const cleanOutfits = {};
@@ -1039,12 +1060,12 @@ async function writePrompt(marker, message, style, bases = [], place = '', lastS
         for (const [name, shown] of Object.entries(others ?? {})) {
             framing[name] ??= shown;
         }
-        return { prompt: prompt ?? '', outfits: cleanOutfits, framing, rating: rated.rating, intent: why.intent, camera: held.camera, place: where.place };
+        return { prompt: prompt ?? '', outfits: cleanOutfits, framing, rating: rated.rating, intent: why.intent, camera: held.camera, place: where.place, trouble };
     } catch (error) {
-        lastWriterTrouble = `failed: ${String(error?.cause?.message || error?.message || error).slice(0, 300)}`;
+        trouble = `failed: ${String(error?.cause?.message || error?.message || error).slice(0, 300)}`;
         console.warn(LOG_PREFIX, 'The prompt model could not write the prompt, using the description instead', error);
         warnOnce('writer-failed', `The prompt model failed (${error?.cause?.message || error?.message || error}), so the description was used as the prompt.`);
-        return { prompt: '', outfits: {}, framing: {}, rating: '', intent: '', camera: '', place: '' };
+        return { prompt: '', outfits: {}, framing: {}, rating: '', intent: '', camera: '', place: '', trouble };
     }
 }
 
@@ -1167,6 +1188,57 @@ function carriedAliases(character) {
 function neverExplicit(subject) {
     const looks = /** @type {any} */ (subject.looks);
     return !!looks && typeof looks === 'object' && looks.safe === true;
+}
+
+/**
+ * Everyone the cards around a picture carry as never drawn nude or in sex (see neverExplicit) who is in it by the
+ * texts given: the sender (in their own photo, named or not), any card the texts name, and the side characters
+ * of those cards the texts name as themself or a part of them, in the form the texts show them in. Read from the
+ * cards themselves, so it holds when their base prompt was removed, new people aren't added (autoCards off), or
+ * an edited prompt brings someone back who was out of the picture.
+ * @param {import('./lib.js').Marker} marker
+ * @param {any} message
+ * @param {string[]} texts The description, and the prompt when it was edited
+ * @returns {string[]} Their names
+ */
+function namedYoung(marker, message, texts) {
+    const context = getContext();
+    const sender = findCharacter(message)?.character;
+    const added = Object.keys(getSettings().basePrompts).filter(key => !subjectKind(key)).map(avatar => context.characters?.find(x => x.avatar === avatar));
+    const cards = [...new Set([sender, ...getChatCharacters(), ...added].filter(Boolean))];
+    const named = (names) => texts.some((text) => {
+        const how = howNamed(text, names);
+        return how !== '' && how !== 'owner';
+    });
+    const found = [];
+    for (const character of cards) {
+        const own = character === sender && marker.kind !== 'pov';
+        if (!isNarrator(character) && neverExplicit(cardSubject(character)) && (own || named(getNameVariants(character.name)))) {
+            found.push(String(character.name));
+        }
+        for (const [name, usual] of Object.entries(readCarriedCast(carriedPeople(character)))) {
+            const form = pickLookForm(usual, texts.join('\n'));
+            const looks = /** @type {any} */ (form ? { .../** @type {object} */ (usual), ...form } : usual);
+            const aliases = Array.isArray(looks?.names) ? looks.names.map(String) : [];
+            if (looks && typeof looks === 'object' && looks.safe === true && named([name, ...aliases].flatMap(alias => getNameVariants(alias)))) {
+                found.push(name);
+            }
+        }
+    }
+    return [...new Set(found)];
+}
+
+/**
+ * Who of the people in a picture is a child in the story, by name: those given, and those namedYoung finds that
+ * aren't among them (a side character in a form is named with it, "Renner (demon form)").
+ * @param {string[]} given
+ * @param {string[]} more
+ * @returns {string[]}
+ */
+function joinYoung(given, more) {
+    const plain = (name) => name.replace(/\s+\([^()]*\)$/, '').toLowerCase();
+    const have = new Set(given.map(plain));
+    return [...given, ...more.filter(name => !have.has(plain(name)))];
 }
 
 /**
@@ -1405,6 +1477,8 @@ function writeBasePrompt(subject, style) {
         if (entry) {
             entry.prompts ??= {};
             entry.prompts[style] = written.base;
+            // (written, no longer typed by hand)
+            delete entry.typed?.[style];
             entry.undressed ??= {};
             entry.undressed[style] = written.undressed;
             getContext().saveSettingsDebounced();
@@ -1542,9 +1616,9 @@ async function getPictureBases(marker, message, style, onStage) {
         }
     }
     const mentioned = [...people, ...(personaNamed ? [persona] : []), ...cast];
-    if (settings.autoCards) {
-        people.push(...mentioned.slice(people.length));
-    }
+    // (with autoCards off no one new is added, but you or a side character whose base prompt is saved, or typed in
+    // by hand, still is)
+    people.push(...mentioned.slice(people.length).filter(subject => settings.autoCards || settings.basePrompts[subject.key]));
     people.push(...madeUp);
     /**
      * Someone in the picture with their base prompt, written now when it's missing; null when they were removed.
@@ -1611,6 +1685,8 @@ async function getPictureBases(marker, message, style, onStage) {
             const result = await runSheet(looksSheet, messageId);
             if (!result.ok && !result.cancelled) {
                 warnOnce(`looks-${chatId}`, `${looksSheet.name} couldn't be written (${result.error}), so base prompts were used. Write it again from the 👁 in the bar.`);
+            } else if (result.ok) {
+                warnedFixed(`looks-${chatId}`);
             }
             chatLooks = getChatLooks(looksSheet);
         }
@@ -1641,12 +1717,18 @@ async function getPictureBases(marker, message, style, onStage) {
             }
             return null;
         }
+        if (prompt) {
+            warnedFixed(`base-${subject.key}`);
+        }
         const last = findLatestOutfit(chat, messageId, subject.key, { excludeKey: marker.key, start: getStartOutfit(subject.key) });
         const tracked = findTrackerOutfit(trackerValues, getNameVariants(subject.name));
         const outfit = tracked && (!last || tracked.messageId >= last.messageId) ? tracked.outfit : last?.outfit ?? '';
         // The base prompt is how they look, word for word: the Looks sheet only fills its gaps, or is all
         // there is for someone made up
-        const looks = prompt ? fillFromLooks(prompt, undressed, own, style) : { base: own?.base ?? '', undressed: own?.undressed ?? '' };
+        // (a base prompt written on its own before the card carried a fringe gets the card's: never one typed by hand)
+        const entry = settings.basePrompts[subject.key];
+        const fringed = prompt && entry?.auto && !entry.typed?.[style] ? withCarriedFringe(prompt, readCarriedLooks(subject.looks, style)) : prompt;
+        const looks = prompt ? fillFromLooks(fringed, undressed, own, style) : { base: own?.base ?? '', undressed: own?.undressed ?? '' };
         // Someone else the description names only by a part of them shows only that: their hand ("Daniel's
         // hand"), or their body without the face ("Daniel's neck"); the writer's outfit line can say otherwise
         const how = subject.key === sender?.avatar ? '' : howNamed(marker.description, getNameVariants(subject.name));
@@ -1664,6 +1746,21 @@ async function getPictureBases(marker, message, style, onStage) {
 }
 
 /**
+ * The story up to a picture: the messages before it (as many as asked) and this one up to the picture, which is the
+ * moment it shows (for the condom and how wet his cock is, both read here the same way)
+ * @param {import('./lib.js').Marker} marker
+ * @param {any} message
+ * @param {number} count
+ * @returns {string}
+ */
+function storyBefore(marker, message, count) {
+    const chat = getContext().chat ?? [];
+    const at = chat.indexOf(message);
+    return [...chat.slice(Math.max(0, at - count), Math.max(0, at)).map(item => String(item?.mes ?? '')),
+        splitAtMarker(String(message?.mes ?? ''), marker.key).before].join('\n');
+}
+
+/**
  * Whether he wears a condom in this picture: the last word on it in the recent messages (this one up to the
  * picture, and the six before), else her card's rules for a lover ("protection, always"); with you alone in it,
  * only the messages count.
@@ -1674,10 +1771,7 @@ async function getPictureBases(marker, message, style, onStage) {
  * @returns {Promise<boolean>}
  */
 async function wearsCondom(marker, message, character, bases) {
-    const chat = getContext().chat ?? [];
-    const at = chat.indexOf(message);
-    const story = [...chat.slice(Math.max(0, at - 6), Math.max(0, at)).map(item => String(item?.mes ?? '')),
-        splitAtMarker(String(message?.mes ?? ''), marker.key).before].join('\n').slice(-5000);
+    const story = storyBefore(marker, message, 6).slice(-5000);
     const rules = character ? (await getLoreEntries(character)).filter(entry => /\brules?\b/i.test(String(entry?.comment ?? ''))).map(entry => String(entry?.content ?? '')).join('\n') : '';
     const men = bases.filter(base => !String(base.avatar).startsWith(PERSONA_KEY));
     const withUserOnly = bases.some(base => String(base.avatar).startsWith(PERSONA_KEY)) && men.length <= 1;
@@ -1728,9 +1822,10 @@ function splitTagsLower(text) {
  * @param {{ promptOverride?: string, onStage?: (stage: string) => void }} [options]
  *   promptOverride: use this prompt exactly (from the ✎ editor); otherwise a new one is written;
  *   onStage: told what's happening, for the status line
- * @returns {Promise<{ prompt: string, negative: string, style: string, outfits?: Record<string, string>, intent?: string, place?: string, propped?: boolean, sideView?: boolean, writerTrouble?: string, keepLoras?: { id: string, strength: number }[] }>}
+ * @returns {Promise<{ prompt: string, negative: string, style: string, outfits?: Record<string, string>, intent?: string, place?: string, propped?: boolean, sideView?: boolean, camera?: string, writerTrouble?: string, keepLoras?: { id: string, strength: number }[] }>}
  *   outfits: by avatar, saved with the picture so the next one starts from them; intent: why the photo is sent;
- *   place: where it is, saved so the next picture there starts from it; propped: the phone was set down somewhere, so it's landscape
+ *   place: where it is, saved so the next picture there starts from it; propped: the phone was set down somewhere, so it's landscape;
+ *   camera: how the camera was held in the end (see CameraMode), which decides whether it's upright
  */
 async function preparePicture(marker, message, { promptOverride = '', onStage = () => {} } = {}) {
     // A photo described as a still from a video is a frame: the camera was set down, and the sender can be in it
@@ -1767,9 +1862,11 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             avoid.push(ratePicture(prompt, { style }).negative);
         }
         const saved = getPhotos(message)[marker.key];
-        // Someone who is a child in the story stays out of nude and sexual pictures, an edited prompt too
-        const young = Array.isArray(saved?.young) ? saved.young.map(String) : [];
-        if (young.length && tagModel && ['questionable', 'explicit'].includes(ratePicture(prompt, { style }).rating)) {
+        // Someone who is a child in the story stays out of nude and sexual pictures, an edited prompt too, for every
+        // model type: those saved with the picture, and those the cards carry whom the description or the edited
+        // prompt names (a picture saved before the flag was, or someone who was out of it and is written back in)
+        const young = joinYoung(Array.isArray(saved?.young) ? saved.young.map(String) : [], namedYoung(marker, message, [marker.description, prompt]));
+        if (young.length && ['questionable', 'explicit'].includes(rateForSafety(prompt))) {
             throw new Error(`${young.join(' and ')} ${young.length > 1 ? 'are' : 'is'} never drawn nude or in sex, so this picture isn't made.`);
         }
         const made = finish(prompt, saved?.outfits, avoid, String(saved?.intent ?? ''), String(saved?.place ?? ''));
@@ -1780,8 +1877,10 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ...made,
             ...(same && saved.negative ? { negative: String(saved.negative) } : {}),
             ...(same && Array.isArray(saved.loras) ? { keepLoras: saved.loras } : {}),
+            ...(typeof saved?.bodyOf === 'string' ? { bodyOf: saved.bodyOf } : {}),
             ...(saved?.propped ? { propped: true } : {}),
             ...(saved?.sideView ? { sideView: true } : {}),
+            ...(saved?.camera ? { camera: String(saved.camera) } : {}),
             ...(young.length ? { young } : {}),
         };
     }
@@ -1791,6 +1890,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     const { bases, unnamedSender } = await getPictureBases(marker, message, style, onStage);
     let body = '';
     let writerRating = '';
+    /** Why the writer gave no usable prompt, kept on the picture */
+    let writerTrouble = '';
     let intent = '';
     let camera = '';
     let place = '';
@@ -1803,16 +1904,25 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     for (const base of bases) {
         framing[base.avatar] = base.framing ?? '';
     }
+    // The moment the photo is sent (its message up to it, and the scene notes then), read once for the writer, the
+    // clothes, the place and the light; and its hour, by the one reader of it (the stamp before the photo, am/pm too)
+    const moment = getPhotoMoment(marker.kind === 'pov' ? null : marker, message, getContext().chat.indexOf(message));
+    const notes = moment.when === 'after' ? [] : moment.tracker?.values ?? [];
+    const photoHour = getPhotoHour(moment.before, notes);
+    // Where the latest picture before was, read once: the writer keeps it, and the room tells its story when it's the same
+    const placeBefore = tagModel ? findLatestPlace(getContext().chat, getContext().chat.indexOf(message), { excludeKey: marker.key, sender: message?.is_user ? '' : String(message?.name ?? '') }) : '';
     if (settings.promptWriter) {
         onStage('Writing the prompt…');
         // Where the latest picture before was: the writer keeps it while they're still there, so the background stays
         const chat = getContext().chat;
-        const placeSoFar = tagModel ? findLatestPlace(chat, chat.indexOf(message), { excludeKey: marker.key }) : '';
+        // (the same sender's: another character in a group chat is somewhere else; your own message's view takes any)
+        const placeSoFar = placeBefore;
         // How the latest picture before was framed: this one is framed another way, or photos in a row look alike
-        const shotSoFar = findLatestShot(chat, chat.indexOf(message), { excludeKey: marker.key });
-        const reply = await writePrompt(marker, message, style, bases, placeSoFar, shotSoFar);
+        const shotSoFar = findLatestShot(chat, chat.indexOf(message), { excludeKey: marker.key, sender: message?.is_user ? '' : String(message?.name ?? '') });
+        const reply = await writePrompt(marker, message, style, bases, placeSoFar, shotSoFar, moment);
         body = reply.prompt;
         writerRating = reply.rating;
+        writerTrouble = reply.trouble ?? '';
         intent = body ? reply.intent : '';
         camera = body ? reply.camera ?? '' : '';
         place = body && tagModel ? reply.place ?? '' : '';
@@ -1834,16 +1944,18 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         }
         // Without a new outfit line, what they wore last carries over; so it does for someone not in it, or only their hand.
         // What the scene notes say came off is off, whatever the line kept
-        const moment = getPhotoMoment(marker.kind === 'pov' ? null : marker, message, chat.indexOf(message));
-        const notes = moment.when === 'after' ? [] : moment.tracker?.values ?? [];
-        // A photo sent at 21:34 shows the night outside
+        // No clothes lying about in the place or the prompt, a screenshot's too: their tags are drawn worn
+        place = withoutLooseClothes(place);
+        body = body && tagModel ? withoutClothesLying(body) : body;
+        // A photo sent at 21:34 shows the night outside, and one at 09:00 not last night's city lights
         if (place && marker.kind !== 'screenshot') {
-            place = fixTimeOfDay(withoutLooseClothes(place), getPhotoHour(moment.before, notes), marker.description);
-            body = /(?:^|, )night(?:,|$)/i.test(place) ? fixTimeOfDay(body, 0, marker.description) : body;
+            place = fixTimeOfDay(place, photoHour, marker.description);
+            body = /(?:^|, )night(?:,|$)/i.test(place) ? fixTimeOfDay(body, 0, marker.description) : fixTimeOfDay(body, photoHour >= 8 && photoHour < 17 ? photoHour : -1, marker.description);
         }
         const said = [marker.description, moment.when === 'before' ? moment.before : ''].join('. ');
         for (const base of bases) {
-            const outfit = reply.outfits[base.name] || base.outfit;
+            // (a piece the outfit line has lying somewhere, "black dress on floor around her feet", isn't worn)
+            const outfit = tagModel ? withoutClothesLying(reply.outfits[base.name] || base.outfit || '') : reply.outfits[base.name] || base.outfit;
             const worn = tagModel && outfit ? dropTakenOff(outfit, findClothingNote(notes, getNameVariants(base.name)), said) : outfit;
             wearing[base.avatar] = body ? (tagModel ? fixBodysuit(worn, `${said}. ${base.outfit ?? ''}`) : worn) : '';
             if (body && typeof reply.framing?.[base.name] === 'string') {
@@ -1863,7 +1975,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         }
         if (body && tagModel) {
             body = fixArmSupport(fixBodysuit(body, [said, ...Object.values(wearing)].join('. ')), said);
-            body = withoutInventedMarks(body, `${said} ${marker.kind === 'pov' ? message?.mes ?? '' : moment.before} ${JSON.stringify(notes.map(entry => entry.value))}`);
+            body = withoutInventedMarks(body, `${said} ${moment.before} ${JSON.stringify(notes.map(entry => entry.value))}`);
         }
     }
     // Who holds the camera: the phone is in no one's hand in an arm's-length selfie; through someone's own eyes,
@@ -1875,12 +1987,24 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         people: bases.map(base => ({ name: base.name, framing: framing[base.avatar] })),
     });
     let cameraMode = held.mode;
-    const holder = held.holder ? bases.find(base => base.name === held.holder) : null;
+    // "Taken from the pillow behind her" as she rides him: his own view lying down, whoever's phone it is. Decided here,
+    // so the camera's steps follow it: a set-down phone's ban on pov undid it, and its "seen at waist height" sat beside
+    // his view from the pillow
+    const pillow = !!body && tagModel && fromHisPillow(body, marker.description);
+    if (pillow) {
+        cameraMode = 'pov';
+        for (const base of bases) {
+            if (guessGender(base.prompt) === 'male' && framing[base.avatar] !== 'out') {
+                framing[base.avatar] = 'pov';
+            }
+        }
+    }
+    const holder = held.holder && !pillow ? bases.find(base => base.name === held.holder) : null;
     if (holder && (cameraMode === 'pov' || cameraMode === 'other')) {
         framing[holder.avatar] = leastFraming(framing[holder.avatar], holderFraming(cameraMode, body, holder.avatar === character?.avatar, { female: guessGender(holder.prompt) === 'female', description: marker.description }));
         // Not in it at all: a plain photo, no one's hands
         cameraMode = framing[holder.avatar] === 'out' ? 'other' : 'pov';
-    } else if (!holder && held.self && cameraMode === 'pov') {
+    } else if (!holder && !pillow && held.self && cameraMode === 'pov') {
         // The sender's own view, though the writer leaves them out of it altogether: a plain photo
         const photographer = String(message?.name || character?.name || '');
         const out = Object.entries(writerFraming).some(([name, shown]) => shown === 'out' && getNameVariants(photographer).some(variant => mentionsName(name, variant)));
@@ -1907,15 +2031,53 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     // Her own camera on someone else, with nothing of her named in it: she isn't in the picture (her looks and female pov
     // drew the top of her head at the bottom of Leo's photo, 2026-12-17)
     if (holder && cameraMode === 'pov' && marker.kind !== 'pov' && !['hand', 'body'].includes(framing[holder.avatar]) && guessGender(holder.prompt) === 'female'
-        && !/\b(?:her|my) (?:own )?(?:legs?|thighs?|knees?|feet|toes|breasts?|chest|cleavage|lap|stomach|belly|hands?|fingers?|arms?|body|nails)\b/i.test(String(marker.description ?? ''))) {
+        // (with a word or two before the part: "her soft brown stomach", "her naked body", "her spread thighs" are hers,
+        // and so is a view down at herself)
+        && !/\b(?:her|my) (?:own )?(?:[\w-]+ ){0,2}(?:legs?|thighs?|knees?|feet|toes|breasts?|chest|cleavage|lap|stomach|belly|hands?|fingers?|arms?|body|nails|mouth|lips|tongue)\b|\b(?:at|down) (?:her|my)self\b/i.test(String(marker.description ?? ''))
+        // (her mouth too: her own view of his cock in her mouth is hers, his body in front of her)
+        // ...nor when the description names a part of her by her name ("one of Ayla's wrists"): her breast in his hand,
+        // seen looking down, lost her own view with her taken out
+        && !getNameVariants(holder.name).some(variant => new RegExp(`\\b${variant.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['’]s\\s+(?:[\\w-]+\\s+){0,3}?(?:legs?|thighs?|knees?|feet|toes|breasts?|chest|lap|stomach|belly|hands?|fingers?|wrists?|arms?|body|nails)\\b`, 'i').test(String(marker.description ?? '')))) {
         framing[holder.avatar] = 'out';
+        // ...so it's a plain photo of him, not a man's pov: his eyes on the camera stay (they were dropped as hers)
+        cameraMode = 'other';
+    }
+    // Her own shot in sex she can't take from her own eyes or at arm's length (under him, held against the wall): it's
+    // drawn from the side, both of them in it, his face out of it. Decided here, so the camera's steps follow it: they
+    // made it her selfie or her view, then herShotInSex took that out again; her looks are whole, his face goes
+    const sideShot = !!body && tagModel && marker.kind !== 'pov'
+        && herShotSide(body, marker.description, {
+            hers: cameraMode === 'selfie' || (cameraMode === 'pov' && !!holder && guessGender(holder.prompt) === 'female'),
+            man: bases.some(base => guessGender(base.prompt) === 'male' && framing[base.avatar] !== 'out'),
+        });
+    if (sideShot) {
+        cameraMode = 'other';
+        // (her view's and selfie's tags out before her looks go in: the writer's head out of frame took her face out of the
+        // side shot)
+        body = herShotInSex(body, marker.description, { hers: true, man: true }).prompt;
+        for (const base of bases) {
+            const gender = guessGender(base.prompt);
+            if (gender === 'male') {
+                framing[base.avatar] = 'body';
+            } else if (gender === 'female' && base === holder) {
+                framing[base.avatar] = '';
+            }
+        }
     }
     // A woman's own view, with something of her in it, is female pov; someone whose part in it isn't known only pov
+    // (someone else in it besides the holder looks at the viewer, the holder: her own view of him licking her has his eyes)
+    // (a hand of his in her view of her lap is no one looking: the writer's 1boy there is for the hand)
+    const otherSex = !!holder && guessGender(holder.prompt) === 'female' ? 'male' : 'female';
+    const company = !!holder && (bases.some(base => base !== holder && !['out', 'hand'].includes(framing[base.avatar] ?? ''))
+        || (new RegExp(`(?:^|,)\\s*(?:\\d+\\s*${otherSex === 'male' ? 'boys?' : 'girls?'}|multiple ${otherSex === 'male' ? 'boys' : 'girls'})\\s*(?:,|$)`, 'i').test(body)
+            && !bases.some(base => base !== holder && guessGender(base.prompt) === otherSex && framing[base.avatar] === 'hand')));
     const holderLooks = {
         female: !!holder && guessGender(holder.prompt) === 'female' && framing[holder.avatar] !== 'out',
         hands: !!holder && framing[holder.avatar] === 'hand',
-        // The sender looking at themself: they can't look at the viewer
-        own: cameraMode === 'pov' && !!holder && holder.avatar === character?.avatar,
+        // The sender looking at themself, alone in it: they can't look at the viewer
+        own: cameraMode === 'pov' && !!holder && holder.avatar === character?.avatar && framing[holder.avatar] !== 'out' && !company,
+        // ...and the sender's own view with someone else in it too: looking down, it's still her own head above the frame
+        self: cameraMode === 'pov' && !!holder && holder.avatar === character?.avatar && framing[holder.avatar] !== 'out',
     };
     const written = !!body;
     // A face that shows anyway brings its hair: everyone's when the phone is set down, or a smirk on someone alone
@@ -1946,68 +2108,136 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         }
     }
     // Why the writer wrote nothing, kept on the picture
-    const writerTrouble = !body && settings.promptWriter ? lastWriterTrouble || 'no prompt' : '';
+    // (also when its other lines came with the description standing in for the prompt)
+    writerTrouble = settings.promptWriter ? writerTrouble || (!body ? 'no prompt' : '') : '';
     if (!body) {
         body = buildFallbackPrompt(marker, { kindTags, style });
     }
     /** @type {string[]} */
     const avoid = [];
     let rating = '';
+    /** Whose body the prompt's tags are of (what the story left on her goes on from it): the one woman in it, else '' */
+    let bodyOf = '';
     if (tagModel) {
         // Each base prompt and outfit goes in word for word, so the character looks and dresses the same from picture to
         // picture, and what only shows undressed when the picture shows it
         // and no more of it than the writer's rating says the picture shows. The same place keeps the same tags from
         // picture to picture (a mirror goes when it would show a faceless man's face)
-        body = mergeBasePrompts(addPlace(body, place), bases.map(base => ({ looks: base.prompt, undressed: base.undressed, outfit: wearing[base.avatar], framing: framing[base.avatar] })),
+        // (and the last outfit when the writer failed or is off, the clothes were made up; unless the description, then all
+        // the prompt there is, says what she wears: "naked in bed" got her jeans)
+        body = mergeBasePrompts(addPlace(body, place), bases.map(base => ({ looks: base.prompt, undressed: base.undressed, outfit: written || saysWhatsWorn(marker.description) ? wearing[base.avatar] : base.outfit, framing: framing[base.avatar] })),
             { rating: writerRating });
-        // Her hair down when the description says so, over the style her looks give; her glasses off likewise
+        const sheathed = await wearsCondom(marker, message, character, bases);
+        const others = bases.filter(base => base !== holder && framing[base.avatar] !== 'out').map(base => guessGender(base.prompt));
+        // (your own view: your persona's description, else your base prompt's count tag; a short persona said nothing)
+        const persona = personaSubject();
+        const viewer = marker.kind === 'pov' ? guessGender(String((persona && settings.basePrompts[persona.key]?.prompts?.[style]) ?? ''), persona?.text ?? '')
+            : cameraMode === 'pov' && holder ? guessGender(holder.prompt) : '';
+        const hisView = viewer === 'male' && !others.includes('male');
+        const hers = bases.filter(base => framing[base.avatar] !== 'out' && guessGender(base.prompt) === 'female');
+        // What her pictures before left on her, and who the man with her is (his looks, or yours when it's you): hers, the
+        // one woman in it (not on a photo of him alone, a screenshot, or another woman of a group chat or a narrator's cast)
+        const fullChat = getContext().chat ?? [];
+        const inFrame = hers.filter(base => framing[base.avatar] !== 'hand');
+        bodyOf = inFrame.length === 1 && marker.kind !== 'screenshot' ? inFrame[0].avatar : '';
+        const bodyState = bodyOf ? findBodyState(fullChat, fullChat.indexOf(message), { excludeKey: marker.key, who: bodyOf, name: String(inFrame[0].name ?? ''), description: marker.description }) : [];
+        // (her clothes from before lie on this floor only when the picture before was in this same room)
+        const roomWord = text => (String(text ?? '').toLowerCase().match(/\b(?:bedroom|hotel room|hotel|living room|bathroom|kitchen|office|studio)\b/) ?? [''])[0];
+        const sameRoom = !!roomWord(place) && roomWord(place) === roomWord(placeBefore);
+        const himBase = bases.find(base => guessGender(base.prompt) === 'male' && framing[base.avatar] !== 'out');
+        const maleLooks = himBase?.prompt ?? ((marker.kind === 'pov' || /-bull\b/i.test(String(character?.avatar ?? ''))) ? String(personaSubject()?.text ?? '') : '');
+        // The camera's negatives where fixCamera put them: a later step that changes the view (her ride from above, pinned
+        // close) swaps them for its own, rather than adding its own beside them or taking out every negative of that name
+        const view = { at: -1, negative: /** @type {string[]} */ ([]) };
+        /**
+         * @param {import('./lib.js').CameraMode} mode
+         * @param {string[]} negative
+         */
+        const setView = (mode, negative) => {
+            cameraMode = mode;
+            if (view.at >= 0) {
+                avoid.splice(view.at, view.negative.length, ...negative);
+            }
+            view.negative = negative;
+        };
+        // Whose eyes it is, for your own view as a man and for a man holding the camera alike
+        const viewerName = marker.kind === 'pov' ? String(persona?.name ?? getContext().name1 ?? '') : String(holder?.name ?? '');
         // Everything a picture's prompt goes through, in order: each step a rule in lib.js that gives the prompt back,
         // or { prompt, negative }, whose negatives are gathered; null leaves it as it is. Logged at debug level: which
         // step added or took out what
-        const sheathed = await wearsCondom(marker, message, character, bases);
-        const others = bases.filter(base => base !== holder && framing[base.avatar] !== 'out').map(base => guessGender(base.prompt));
-        const viewer = marker.kind === 'pov' ? guessGender('', personaSubject()?.text ?? '') : cameraMode === 'pov' && holder ? guessGender(holder.prompt) : '';
-        const hisView = viewer === 'male' && !others.includes('male');
-        const hers = bases.filter(base => framing[base.avatar] !== 'out' && guessGender(base.prompt) === 'female');
         /** @type {[string, (prompt: string) => string | { prompt: string, negative?: string | string[] } | null][]} */
-        // What the latest picture of her before left on her, and who the man with her is (his looks, or yours when it's you)
-        const fullChat = getContext().chat ?? [];
-        const bodyState = findBodyState(fullChat, fullChat.indexOf(message), { excludeKey: marker.key, name: String(message?.name ?? ''), description: marker.description });
-        // (her clothes from before lie on this floor only when the picture before was in this same room)
-        const roomWord = text => (String(text ?? '').toLowerCase().match(/\b(?:bedroom|hotel room|hotel|living room|bathroom|kitchen|office|studio)\b/) ?? [''])[0];
-        const sameRoom = !!roomWord(place) && roomWord(place) === roomWord(findLatestPlace(fullChat, fullChat.indexOf(message), { excludeKey: marker.key }));
-        const himBase = bases.find(base => guessGender(base.prompt) === 'male' && framing[base.avatar] !== 'out');
-        const maleLooks = himBase?.prompt ?? ((marker.kind === 'pov' || /-bull\b/i.test(String(character?.avatar ?? ''))) ? String(personaSubject()?.text ?? '') : '');
         const steps = [
-            // Her hair down when the description says so, over the style her looks give; her glasses off likewise
+            // A writer's note about someone's framing that leaked in as a tag ("john: silhouette"), first: "John with
+            // clenched teeth" read as the start of the sentences, and every step before it took the tags after it for sentence
+            ['dropFramingLeaks', prompt => dropFramingLeaks(prompt, [String(personaSubject()?.name ?? getContext().name1 ?? ''), ...bases.map(base => String(base.name ?? ''))])],
+            // Her own view by the writer's sentence, without its tag: decided first, so the camera's steps follow it
+            // (they made it her selfie, then this added her view beside it)
+            ['herOwnEyes', (prompt) => {
+                if (hisView || marker.kind === 'pov') {
+                    return null;
+                }
+                const own = herOwnEyes(prompt);
+                if (own === prompt) {
+                    return null;
+                }
+                cameraMode = 'pov';
+                holderLooks.female = true;
+                holderLooks.own = !/(?:^|,)\s*(?:\d+\s*boys?|multiple boys)\s*(?:,|$)/i.test(prompt);
+                holderLooks.self = true;
+                return own;
+            }],
             // The colours the message gives a garment win over her saved outfit's (a red stiletto, not the outfit's black heels)
-            ['colorsFromMessage', prompt => colorsFromMessage(prompt, marker.description)],
+            // (not his: his own clothes carry no "male", and her red jacket turned his black one red)
+            ['colorsFromMessage', prompt => colorsFromMessage(prompt, marker.description, { his: bases.filter(base => guessGender(base.prompt) === 'male').flatMap(base => [wearing[base.avatar] ?? '', base.outfit ?? '']).join(', ') })],
+            // Her hair down when the description says so, over the style her looks give; her glasses off likewise
             ['looseHair', prompt => looseHair(prompt, marker.description)],
             ['glassesOff', prompt => glassesOff(prompt, marker.description)],
             // ...without eyes on the camera when hers are closed or on him in a kiss (in the negative then)
+            // (a selfie's own tags only when it's taken as one: someone else's photo, a set-down phone or her own eyes took
+            // them out again)
             ['kindTags', (prompt) => {
-                const kind = kindTagsFor(prompt, kindTags.split(',').map(tag => tag.trim().toLowerCase()).filter(Boolean), marker.description);
+                // (at a mirror, a mirror selfie: fixCamera made the selfie one)
+                const own = kindTags.split(',').map(tag => tag.trim().toLowerCase()).filter(Boolean).filter(tag => ['selfie', 'mirror'].includes(cameraMode) || !/^(?:selfie|mirror selfie)$/.test(tag))
+                    .map(tag => (cameraMode === 'mirror' && tag === 'selfie' ? 'mirror selfie' : tag));
+                const kind = kindTagsFor(prompt, own, marker.description);
                 return { prompt: ensureTags(prompt, kind.tags), negative: kind.negative };
             }],
             // The writer still slips in words like chestnut hair, which tag models draw orange, and "nothing explicit";
             // and a closing sentence about whoever takes the photo, which draws them in it
             ['fixLookTags', prompt => withoutCameraTalk(fixLookTags(prompt))],
+            // A blowjob or her hands on him isn't sex (the writer's "sex" brought her juices in and her thong down a leg),
+            // before any step reads the act (the side shot for her own view of sex took a blowjob for it)
+            ['oralIsNotSex', prompt => oralIsNotSex(prompt)],
             // Her thighs in the description (his hand up her hem high on her thigh) are in the picture: cowboy shot, not
             // upper body or a close-up of her face (not through anyone's eyes, nor a phone set down)
             ['frameToThighs', prompt => (['selfie', 'mirror', 'other'].includes(cameraMode) && marker.kind !== 'pov' ? frameToThighs(prompt, marker.description, { selfie: cameraMode === 'selfie' }) : null)],
             // An arm's-length selfie is taken with the phone, so none shows in it and it's no one's eyes; someone
             // else's photo of them isn't a selfie, or the phone ends up in their hand
-            ['fixCamera', prompt => fixCamera(prompt, cameraMode, { ...holderLooks, alone })],
+            ['fixCamera', (prompt) => {
+                const fixed = fixCamera(prompt, cameraMode, { ...holderLooks, alone });
+                // (runSteps puts its negatives at the end of avoid, right after this)
+                view.at = avoid.length;
+                view.negative = fixed.negative;
+                return fixed;
+            }],
             // Her own view of her hand or mouth on him: his body in front of her, the cock his
             ['herViewOfHim', prompt => herViewOfHim(prompt)],
             // Through a man's own eyes (yours, or the one holding the camera), with no other man in view: no beard tags
             // or "dark-haired man" in the sentence, which draw him in it, and male face in the negative
             // (and their name out of the sentence: "Yui walks ahead of John" can draw John)
-            ['fixPovEyes', prompt => (marker.kind === 'pov' ? { prompt: withoutViewerName(fixPovEyes(prompt, { onlyOne: others.length === 1 }), String(personaSubject()?.name ?? getContext().name1 ?? ''), viewer || 'male'), negative: getViewerGuards(viewer, others) } : null)],
+            ['fixPovEyes', prompt => (marker.kind === 'pov' || hisView ? { prompt: withoutViewerName(fixPovEyes(prompt, { onlyOne: others.length === 1 }), viewerName, viewer || 'male'), negative: getViewerGuards(viewer, others) } : null)],
             // (and the sentence doesn't put him in as someone in it: "as a faceless man kneels behind her" drew him from the side)
             // Your own view as a man is never hers: the writer's "female pov" turned the his-view fixes off
             ['notHerView', prompt => (hisView ? notHerView(prompt) : null)],
-            ['fixPovScene', prompt => (hisView ? fixPovScene(withoutViewerClause(withoutViewerFace(prompt)), { doing: String(marker.doing ?? ''), description: marker.description }) : null)],
+            ['fixPovScene', prompt => (hisView ? fixPovScene(withoutViewerClause(withoutViewerFace(prompt)), { doing: String(marker.doing ?? ''), description: marker.description, looks: maleLooks }) : null)],
+            // Her head over the bed's edge for his cock, or her held up against the wall, through his eyes: drawn from the
+            // side instead, decided before his view's body and angle are (they took his faceless male out and gave it
+            // straight-on, then this put the one back and took the other out)
+            ['fixOverEdgeView', (prompt) => {
+                const overEdge = fixOverEdgeView(prompt);
+                sideView = overEdge.side;
+                return overEdge.prompt;
+            }],
             // A first-person view: its own hands only when they do something (as the prompt stands now: standing over
             // her, the step above gave him a hand on her head), her arms reaching to the viewer rather than around a
             // neck that isn't in it, and its angle, or it turns into a side view
@@ -2019,23 +2249,14 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
                 if (!ride.changed) {
                     return null;
                 }
-                avoid.splice(0, avoid.length, ...avoid.filter(tag => tag !== 'looking at viewer'));
+                // (only her own view's ban on it goes, not another step's)
+                setView(cameraMode, view.negative.filter(tag => tag !== 'looking at viewer'));
                 return ride.prompt;
             }],
             ['fixReverseCowgirl', prompt => fixReverseCowgirl(prompt)],
-            // Her own view by the writer's sentence, without its tag
-            ['herOwnEyes', prompt => (hisView || marker.kind === 'pov' ? null : herOwnEyes(prompt))],
-            // (and her own looks back when it's drawn from the side: as the camera's holder her hair was left out)
-            ['herShotInSex', (prompt) => {
-                const side = herShotInSex(prompt, marker.description);
-                return side.negative.includes('female pov') && holder && guessGender(holder.prompt) === 'female' ? { prompt: looksBack(side.prompt, holder.prompt), negative: side.negative } : side;
-            }],
+            // Her shot in sex from the side, as decided above (sideShot): her view's and selfie's tags out
+            ['herShotInSex', prompt => (sideShot ? herShotInSex(prompt, marker.description, { hers: true, man: true }) : null)],
             ['fixProneBone', prompt => fixProneBone(prompt)],
-            ['fixOverEdgeView', (prompt) => {
-                const overEdge = fixOverEdgeView(prompt);
-                sideView = overEdge.side;
-                return overEdge.prompt;
-            }],
             // Her wrists held down above her head in the tags the model knows, before the leg lock reads them
             ['pinnedWrists', prompt => pinnedWrists(prompt)],
             ['fixLegLock', prompt => fixLegLock(prompt)],
@@ -2048,10 +2269,9 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
                 if (!close.changed) {
                     return null;
                 }
-                cameraMode = 'other';
-                // (his hands holding her wrists reach in from where the camera is: the set-down phone's ban on them
-                // put his hands on her hips, three of three)
-                avoid.splice(0, avoid.length, ...avoid.filter(tag => tag !== 'pov hands'));
+                // Someone's photo now, close and upright: his hands holding her wrists reach in from where the camera is
+                // (the set-down phone's ban on them put his hands on her hips, three of three), and it's close
+                setView('other', ['holding phone', 'selfie', 'pov']);
                 return close.prompt;
             }],
             // Her reflection outside a mirror picture drew a second her
@@ -2070,105 +2290,97 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             }],
             // A man hidden as a silhouette outside a kiss: his face out of the picture instead (the tag drew him dark-skinned or not at all)
             ['noShadowMan', prompt => noShadowMan(prompt)],
+            // The man with her, his skin and build as his looks give them, picture to picture (before the contrast between
+            // them is said: after it, the persona's dark skin came too late for it)
+            ['hisLooks', prompt => hisLooks(prompt, maleLooks)],
             ['addSkinContrast', prompt => addSkinContrast(prompt)],
-            // A blowjob or her hands on him isn't sex (the writer's "sex" brought her juices in and her thong down a leg)
-            ['oralIsNotSex', prompt => oralIsNotSex(prompt)],
-            ['bareForAct', prompt => bareForAct(prompt)],
+            ['bareForAct', prompt => bareForAct(prompt, marker.description)],
             ['showPussy', prompt => showPussy(prompt)],
             // Her breasts stay in the top she has on, unless something bares them (her own outfit: his t-shirt doesn't cover her)
             ['coveredByTop', prompt => coveredByTop(prompt, marker.description, hers.length ? hers.map(base => wearing[base.avatar] ?? '').join(', ') : null)],
             // Walking away to another room: that room ahead of her, not the bed behind him
             ['towardRoom', prompt => towardRoom(prompt, marker.description, marker.kind === 'pov' ? String(marker.doing ?? '') : '')],
             ['shirtHem', prompt => shirtHem(prompt)],
-            // What the story left on her (his cum, her mascara, a love bite) until she cleans up
-            ['carryBodyState', prompt => carryBodyState(prompt, bodyState)],
-            // The man with her, his skin and build as his looks give them, picture to picture
-            ['hisLooks', prompt => hisLooks(prompt, maleLooks)],
             // "Taken from the pillow behind her": seen from behind, whichever other camera she faces
             ['takenFromBehind', prompt => takenFromBehind(prompt, marker.description)],
             // Her eyes on the lens while her head is turned away from it
             ['eyesToLens', prompt => eyesToLens(prompt, marker.description)],
-            // A writer's note about someone's framing that leaked in as a tag ("john: silhouette")
-            ['dropFramingLeaks', prompt => dropFramingLeaks(prompt, [String(personaSubject()?.name ?? getContext().name1 ?? ''), ...bases.map(base => String(base.name ?? ''))])],
-            ['addSexHeat', prompt => addSexHeat(prompt)],
+            ['addSexHeat', prompt => addSexHeat(prompt, marker.description)],
             // Her face in sex with some range, as hot as it is; not posing for a phone set down
+            // (her eyes on the camera or not, settled before roughSex picks her face for it)
+            ['sexGaze', prompt => sexGaze(prompt, { posing: ['selfie', 'mirror', 'pov'].includes(cameraMode) || marker.kind === 'pov', description: marker.description })],
             // Rough sex that looks it: hard and deep, her body jolting, her face strained
             ['roughSex', prompt => roughSex(prompt, marker.description)],
             // (its LoRAs draw men brown and condoms green)
             ['roughSexSkin', prompt => roughSexSkin(prompt)],
-            ['sexFace', prompt => sexFace(prompt, { propped: cameraMode === 'propped', posing: cameraMode === 'selfie' || cameraMode === 'pov' || marker.kind === 'pov', description: marker.description })],
+            ['sexFace', prompt => sexFace(prompt, { posing: ['selfie', 'mirror', 'pov'].includes(cameraMode) || marker.kind === 'pov', description: marker.description })],
             ['restingFront', prompt => restingFront(prompt)],
             ['seatedRide', prompt => seatedRide(prompt)],
-            ['strokesTheBase', prompt => strokesTheBase(prompt)],
+            ['strokesTheBase', prompt => strokesTheBase(prompt, marker.description)],
             // His mouth on her breast: sucking hard, his face buried in it, not a lick at the tip
             ['suckingHard', prompt => suckingHard(prompt)],
-            // A condom he's wearing in any picture with his cock in it, sex or not (a used one once he's finished in it)
+            // A condom he's wearing in any picture with his cock in it, sex or not (a used one once he's finished in it), and
+            // in sex when the recent messages put one on him, or her card's rules make it the rule with a lover: the one
+            // condom step (addCumshot takes it off for his finish), its guards with any condom in the picture (a condom
+            // the writer already put on him needs them too: wrappers lay scattered on the sheet; not on a selfie after the
+            // story only mentions one)
             ['wornCondom', (prompt) => {
-                const on = wornCondom(prompt, marker.description);
-                // (a condom the writer already put on him needs them kept out too: wrappers lay scattered on the sheet)
-                const worn = /(?:^|, )(?:condom on penis|used condom on penis|transparent condom)(?=,|$)/i.test(on);
-                return on === prompt && !worn ? null : { prompt: on, negative: ['pink condom', 'colored condom', 'condom wrapper', 'condom packet'] };
+                const worn = wornCondom(prompt, marker.description);
+                const on = sheathed ? addCondom(worn) : worn;
+                return { prompt: on, negative: condomGuards(on) };
             }],
             // His cock beside her face, not in her mouth
             ['penisBesideFace', prompt => penisBesideFace(prompt, marker.description)],
-            // A condom on him when the recent messages put one on him, or her card's rules make it the rule with a lover
-            // (its guards only with a condom in it: not on a selfie after the story mentions one)
-            ['addCondom', (prompt) => {
-                if (!sheathed) {
-                    return null;
-                }
-                const on = addCondom(prompt);
-                return { prompt: on, negative: /\bcondom\b/i.test(on) ? ['pink condom', 'colored condom', 'condom wrapper'] : [] };
-            }],
             // His finish caught as it happens: his cock and the ejaculation in it, the condom off for it
             ['addCumshot', prompt => addCumshot(prompt, marker.description)],
             // Both her eyes shut when the description says so (a finish winked, an eye colour opened them)
             ['eyesShut', prompt => eyesShut(prompt, marker.description)],
-            // (after the finish: it adds her tongue under his tip, which wets him too)
             // A used condom on her tongue as the model knows it: in her mouth, not her tongue made a condom
             ['condomInMouth', prompt => condomInMouth(prompt)],
             // Her tongue on his ass, not his cock
             ['herRimming', (prompt) => {
-                const rim = herRimming(prompt);
+                const rim = herRimming(prompt, marker.description);
                 sideView = sideView || rim.side;
                 return rim.prompt;
             }],
             // His mouth on her thighs or pussy in her own view: drawn from the side, where her legs hold
             ['herViewOral', (prompt) => {
-                const oral = herViewOral(prompt);
+                const oral = herViewOral(prompt, marker.description);
                 sideView = sideView || oral.side;
                 return oral.prompt;
             }],
+            // Her spit on him (after the finish: it adds her tongue under his tip, which wets him too)
             ['wetWithSpit', prompt => wetWithSpit(prompt)],
-            // His cock wet whenever it's been in play, dry only before anything has happened
-            ['wetCock', (prompt) => {
-                const text = String(message?.mes ?? '');
-                const cut = text.indexOf(marker.description);
-                const at = fullChat.indexOf(message);
-                const before = [...fullChat.slice(Math.max(0, at - 2), Math.max(0, at)).map(entry => String(entry?.mes ?? '')), cut < 0 ? text : text.slice(0, cut)].join('\n');
-                return wetCock(prompt, `${marker.description}\n${before}`);
-            }],
+            // His cock wet whenever it's been in play, dry only before anything has happened: the one rule on it, after the
+            // condom steps (this picture first, the story just before it only when the picture doesn't say)
+            ['wetCock', prompt => wetCock(prompt, marker.description, storyBefore(marker, message, 2))],
             // A finish in her mouth or on her face is a picture of her face, not a creampie below it
             ['mouthFinishFocus', prompt => mouthFinishFocus(prompt, marker.description)],
-            // Spanking or grip marks in a close picture that doesn't name them: drawn on whatever skin showed
+            // What the story left on her (his cum, her mascara, a love bite) until she cleans up: after his finish is drawn,
+            // or the cum carried in was taken for him coming now
+            ['carryBodyState', prompt => carryBodyState(prompt, bodyState)],
             // Words the model doesn't know, as the tags it does (hoops, run mascara, lipstick on him, his own hand)
             ['knownTags', prompt => knownTags(prompt, marker.description)],
             // Panties pushed aside stay on her, aside, when nothing's inside her
             ['asideAsSaid', prompt => asideAsSaid(prompt, marker.description)],
+            // Spanking or grip marks in a close picture that doesn't name them: drawn on whatever skin showed
             ['marksOutOfView', prompt => marksOutOfView(prompt, marker.description)],
             // Shoes in a picture that doesn't reach her feet drew them floating beside her
-            ['shoesOutOfView', prompt => shoesOutOfView(prompt)],
+            ['shoesOutOfView', prompt => shoesOutOfView(prompt, marker.description)],
             // How much of him is in her mouth, by what the story says (the model draws only the tip)
             ['oralDepth', prompt => oralDepth(prompt, marker.description)],
             ['creampieLook', prompt => creampieLook(prompt)],
-            ['clearCondom', prompt => clearCondom(prompt)],
             ['breastsFromBehind', prompt => breastsFromBehind(prompt, marker.description)],
-            ['markGuards', prompt => ({ prompt, negative: [...markGuards(prompt), ...(/(?:^|,\s*)footjob(?:,|$)/i.test(prompt) ? ['extra toes', 'bad feet'] : [])] })],
             ['calmShyFace', prompt => calmShyFace(prompt)],
             ['withoutComicEffects', prompt => withoutComicEffects(fixFlaccid(withoutCumRope(prompt)))],
             ['addBreastWeight', prompt => addBreastWeight(prompt)],
+            // Her face with something on it once every other step has had its say: with no expression the model drew it blank
+            ['herExpression', prompt => herExpression(prompt, marker.description)],
             // Lit like a film shot by the light the place already has (its lamp, neon, window, candles), from one side
-            ['addLighting', prompt => addLighting(prompt, { hour: messageHour(message?.mes), message: String(message?.mes ?? '') })],
+            // Only the place this shot's angle shows: no rug or lamp on the bed seen from above, no bed things once the bed is out
+            // (before the light: its sentence names a lamp only while the lamp is still in the tags)
+            ['placeFitsShot', prompt => placeFitsShot(prompt, { negative: avoid.join(', '), description: marker.description, propped: cameraMode === 'propped' })],
+            ['addLighting', prompt => addLighting(prompt, { hour: photoHour, message: moment.before })],
             // Her nipples as her looks give them: the scene's light darkened brown ones
             ['keepNippleTone', prompt => keepNippleTone(prompt)],
             // A condom named that isn't on him: no scraps of one scattered about
@@ -2189,16 +2401,21 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     } else if (bases.length && !written) {
         body = [...bases.map(base => base.prompt), body].join(' ');
     }
-    // Someone who is a child in the story is never drawn nude or in sex, whatever the scene: no picture then
-    const young = bases.filter(base => base.safe && framing[base.avatar] !== 'out');
-    if (young.length && tagModel) {
-        const level = ratePicture(body, { style, rating: writerRating }).rating;
-        if (level === 'questionable' || level === 'explicit') {
-            throw new Error(`${young.map(base => base.name).join(' and ')} ${young.length > 1 ? 'are' : 'is'} never drawn nude or in sex, so this picture isn't made.`);
-        }
+    // Someone who is a child in the story is never drawn nude or in sex, whatever the scene and the model type: no
+    // picture then. In it: in the picture, holding its camera, or named by the description or the prompt (left out
+    // of it by an outfit line, but the words still bring them in), and anyone the cards carry whom the description
+    // names, though their base prompt was removed or new people aren't added. Rated from tags and sentences alike
+    const young = joinYoung(
+        bases.filter(base => base.safe && (framing[base.avatar] !== 'out' || base === holder
+            || [marker.description, body].some(text => !['', 'owner'].includes(howNamed(text, getNameVariants(String(base.name ?? '')))))))
+            .map(base => String(base.name)),
+        namedYoung(marker, message, [marker.description]));
+    if (young.length && ['questionable', 'explicit'].includes(rateForSafety(body, { rating: writerRating }))) {
+        throw new Error(`${young.join(' and ')} ${young.length > 1 ? 'are' : 'is'} never drawn nude or in sex, so this picture isn't made.`);
     }
     // A phone set down somewhere takes the room in: the picture lies on its side
-    return { ...finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating), outfits, avoid, intent, place), ...(cameraMode === 'propped' ? { propped: true } : {}), ...(sideView ? { sideView: true } : {}), ...(writerTrouble ? { writerTrouble } : {}), ...(young.length ? { young: young.map(base => base.name) } : {}) };
+    // (and how the camera was held in the end, which decides whether it's upright)
+    return { ...finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating), outfits, avoid, intent, place), ...(cameraMode === 'propped' ? { propped: true } : {}), ...(sideView ? { sideView: true } : {}), ...(cameraMode ? { camera: cameraMode } : {}), ...(writerTrouble ? { writerTrouble } : {}), ...(young.length ? { young } : {}), bodyOf };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -2532,8 +2749,9 @@ async function requestPicture(marker, message, options = {}) {
     const character = findCharacter(message)?.character;
     // A POV on one of your messages goes to the character's gallery too
     const characterName = message.is_user ? character?.name || context.name2 : message.name || context.name2;
-    const { prompt, negative: written, style, outfits, intent, place, propped, sideView, writerTrouble, keepLoras, young } = await preparePicture(marker, message, { ...options, onStage });
-    const orientation = settings.autoOrientation ? (propped || sideView ? 'landscape' : chooseOrientation(asFrame(marker))) : '';
+    const { prompt, negative: written, style, outfits, intent, place, propped, sideView, camera, writerTrouble, keepLoras, young, bodyOf } = await preparePicture(marker, message, { ...options, onStage });
+    // (upright or not by how the camera was held in the end, not by the description's words)
+    const orientation = settings.autoOrientation ? (propped || sideView ? 'landscape' : chooseOrientation(asFrame(marker), /** @type {any} */ (camera ?? ''))) : '';
     const size = orientation ? getDimensions(orientation, settings.size) : null;
     const model = await pickModel(character);
     if (useKyrune) {
@@ -2578,7 +2796,7 @@ async function requestPicture(marker, message, options = {}) {
         onStage('Drawing the picture…');
         url = await makeWithImageGeneration({ command, prompt, negative, model, size });
     }
-    return url ? { url, prompt: sent, negative, style, model, ...(loras.length ? { loras } : {}), ...(outfits ? { outfits } : {}), ...(intent ? { intent } : {}), ...(place ? { place } : {}), ...(propped ? { propped: true } : {}), ...(sideView ? { sideView: true } : {}), ...(writerTrouble ? { writerTrouble } : {}), ...(young?.length ? { young } : {}) } : null;
+    return url ? { url, prompt: sent, negative, style, model, ...(loras.length ? { loras } : {}), ...(outfits ? { outfits } : {}), ...(intent ? { intent } : {}), ...(place ? { place } : {}), ...(propped ? { propped: true } : {}), ...(sideView ? { sideView: true } : {}), ...(camera ? { camera } : {}), ...(writerTrouble ? { writerTrouble } : {}), ...(young?.length ? { young } : {}), ...(typeof bodyOf === 'string' ? { bodyOf } : {}) } : null;
 }
 
 /**
@@ -2805,6 +3023,8 @@ function renderCards() {
             .on('input', function () {
                 entry.prompts ??= {};
                 entry.prompts[style] = String($(this).val() ?? '');
+                // (typed by hand: the card's fringe never goes into it, see withCarriedFringe)
+                entry.typed = { ...entry.typed, [style]: true };
                 getContext().saveSettingsDebounced();
             });
         // Natural-language prompts describe a person in sentences: no separate list of what shows undressed
@@ -5785,6 +6005,10 @@ async function applySettingsSnapshot() {
             settings[key] = structuredClone(value);
         }
         settings.appliedSnapshot = snapshot.version;
+        // (its sheets read as saved ones are, the Looks sheet kept up to date: they were taken raw, the check already done)
+        if ('sheets' in shipped) {
+            sheetsChecked = false;
+        }
         getSettings();
         getContext().saveSettingsDebounced();
         console.info(LOG_PREFIX, 'Settings applied from my-settings.json', snapshot.version);
