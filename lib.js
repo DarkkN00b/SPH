@@ -5963,7 +5963,7 @@ const FACE_CUM = 'solid creamy white where it is thick, shading off to a glossy 
 /** His cum on her body or face, or in her mouth: his finish (the face and chest are CUM_ON_HER's) */
 const HIS_CUM_ON_HER = new RegExp(`^(?:${CUM_UP_TOP}|cum on (?:stomach|belly|body|upper body|lower body|back|ass|butt|thighs?|feet|hands?))$`, 'i');
 /** Said of the cum when it's from before: drying, wiped, afterwards, her showing it off */
-const AFTERMATH_SAID = /\bcum\b[^.;]{0,40}\b(?:drying|dried|crusted|crusting|tacky|cooling|wiped|smeared off|left over|from earlier)\b|\b(?:drying|dried|crusted|wiped|leftover|cooling)\b[^.;]{0,20}\bcum\b|\bafterwards?\b|\bafter he(?: came|'?s (?:done|finished)| finished)\b|\bshow(?:s|ed|ing)?(?:\s+off)?(?:\s+(?:him|you|me|it))?\s+(?:(?:the|his|her|a|all|that)\s+)?(?:[\w-]+\s+)?(?:cum|load|mouthful)\b/i;
+const AFTERMATH_SAID = /\bcum\b[^.;]{0,40}\b(?:drying|dried|crusted|crusting|tacky|cooling|wiped|smeared off|left over|from earlier)\b|\b(?:drying|dried|crusted|wiped|leftover|cooling)\b[^.;]{0,20}\bcum\b|\bafterwards?\b|\bafter he(?: came|'?s (?:done|finished)| finished)\b|\bshow(?:s|ed|ing)?(?:\s+off)?(?:\s+(?:him|you|me|it))?\s+(?:(?:the|his|her|a|all|that)\s+)?(?:[\w-]+\s+)?(?:cum|load|mouthful)\b|\bswallow(?:s|ed|ing)\b|\b(?:cheeks?|mouth)\b[^.;]{0,25}\bfull of (?:his |the )?(?:cum|load)\b|\bhold(?:s|ing)? (?:it|his cum|the load|his load) in her mouth\b|\b(?:drop|bead|trace|smear)\b[^.;]{0,25}\bcorner of her (?:mouth|lips)\b/i;
 /** She's moving away from him */
 const AWAY_SAID = /\b(?:(?:a few |some |two |three )?steps? away|across the room|walk(?:s|ing)? (?:away|off|out|ahead|to|toward|towards|into)|ahead of (?:him|me|you)|heading (?:to|for|toward|towards|off)|(?:toward|towards) the (?:bathroom|shower|door|doorway|hall|kitchen)|turned (?:away|toward|towards) the (?:door|bathroom|shower|hall)|on (?:her|the) way to|leaving the (?:room|bed))\b/i;
 /** ...or tagged so */
@@ -6066,7 +6066,10 @@ export function addCumshot(prompt, description = '') {
     const finishing = FINISHING_SAID.test(said);
     const acting = tags.some(tag => ACT_ON_HIM.test(tag));
     const leftover = /\bstill from earlier\b[^.]*\bcum\b/i.test(said);
-    if (!finishing && (leftover || AFTERMATH_SAID.test(said) || ((AWAY_SAID.test(said) || tags.some(tag => AWAY_TAG.test(tag))) && !acting))) {
+    // (her swallowing it, a last drop at the corner of her mouth, the writer's "after fellatio": his cock just out of her
+    // mouth got her fist pumping it and ropes across her face, 2026-12-17)
+    const afterOral = tags.some(tag => /^after fellatio$/i.test(tag));
+    if (!finishing && (leftover || afterOral || AFTERMATH_SAID.test(said) || ((AWAY_SAID.test(said) || tags.some(tag => AWAY_TAG.test(tag))) && !acting))) {
         return String(prompt ?? '');
     }
     const him = tags.some(tag => /^(?:\d\+?boys?|pov|male pov|faceless male)$/i.test(tag));
@@ -6286,7 +6289,11 @@ export function breastsFromBehind(prompt, description = '') {
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const pov = tags.some(tag => /^(?:pov|male pov)$/i.test(tag)) && !tags.some(tag => /^female pov$/i.test(tag));
-    const back = tags.some(tag => BACK_VIEW.test(tag)) || (pov && tags.some(tag => BACK_TO_HIM.test(tag)));
+    // (on her stomach or all fours with her mouth, hands or breasts on him she faces him: two women on their stomachs
+    // between his legs, their breasts round his cock, lost their eyes on him and their nipples)
+    const facts = sceneFacts(prompt, description);
+    const facesHim = !facts.intercourse && (facts.act === 'oral' || facts.act === 'outer');
+    const back = tags.some(tag => BACK_VIEW.test(tag)) || (pov && !facesHim && tags.some(tag => BACK_TO_HIM.test(tag)));
     if (!back || tags.some(tag => FRONT_SHOWS.test(tag) && !/^from below$/i.test(tag))) {
         return { prompt: String(prompt ?? ''), negative: [] };
     }
@@ -7959,7 +7966,8 @@ export function chooseOrientation(marker, camera = '') {
     }
     // What you see through your own eyes is upright, someone close in front of you, unless it's truly wide: every view
     // says "view" or "room", which put Tsubame on all fours in landscape, and the wide frame drew it from the side
-    if (marker.kind === 'pov') {
+    // (a photo taken through someone's eyes too: "John's view looking down at her" came out landscape)
+    if (marker.kind === 'pov' || camera === 'pov') {
         return POV_WIDE.test(marker.description) ? 'landscape' : 'portrait';
     }
     if (PORTRAIT_HINTS.test(marker.description)) {
