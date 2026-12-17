@@ -4266,6 +4266,39 @@ export function addLighting(prompt, { hour = null, message = '' } = {}) {
     return [...kept, ...add, ...weatherTag, ...sentence, ...(light ? [light] : []), ...(weather ? [weather] : [])].join(', ');
 }
 
+/** Something she's bent over, standing at it */
+const BENT_OVER_WHAT = /\bben(?:t|ds|ding)\s+(?:(?:her|me|you|him)\s+)?(?:forward\s+|down\s+)?over\s+(?:(?:the|his|her|my|your|a)\s+)?(?:(?:edge|end|side|foot|arm|back)\s+of\s+(?:(?:the|his|her|my|your|a)\s+)?)?(?:[\w-]+\s+)?(bed|mattress|sofa|couch|armchair|table|desk|counter|countertop|worktop|sink|dresser|bench|railing|washing machine|car hood|hood|bonnet|windowsill)\b/i;
+
+/**
+ * Bent over the edge of the bed, a table or a counter, she stands at it: her feet on the floor, bent at the waist, her
+ * chest down on it. The writer's tags for it ("top-down bottom-up", all fours) are for kneeling on a bed, and through
+ * his eyes she was drawn lying on the bed, taken doggystyle, two of two; with her standing said, her legs went down
+ * to the floor at the bed's edge, two of two (the user's catch, 2026-12-17).
+ * @param {string} prompt
+ * @param {string} [description]
+ * @returns {{ prompt: string, negative: string[] } | null}
+ */
+export function bentOverEdge(prompt, description = '') {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const sentence = start < 0 ? [] : all.slice(start);
+    const over = BENT_OVER_WHAT.exec(`${String(description ?? '')} ${sentence.join(', ')}`);
+    const facts = sceneFacts(prompt, description);
+    if (!over || !facts.woman || tags.some(tag => /^female pov$/i.test(tag)) || sentence.some(piece => /\bstands on the floor\b/i.test(piece))) {
+        return null;
+    }
+    const kept = tags.filter(tag => !/^(?:top-down bottom-up|all fours|on all fours|kneeling|on bed|lying|lying on stomach|on stomach|prone bone)$/i.test(tag));
+    const add = ['bent over', 'standing', ...(facts.intercourse ? ['standing sex'] : [])].filter(tag => !kept.some(own => own.toLowerCase() === tag));
+    const at = kept.findIndex(tag => /^(?:sex from behind|doggystyle|from behind|from side|sex|vaginal|anal)$/i.test(tag));
+    kept.splice(at < 0 ? kept.length : at + 1, 0, ...add);
+    const what = over[1].toLowerCase();
+    return {
+        prompt: [...kept, ...sentence, `She stands on the floor at the edge of the ${what} with her legs straight, bent forward at the waist over it, her hips at its edge.`].join(', '),
+        negative: ['all fours', 'kneeling', 'lying'],
+    };
+}
+
 /**
  * A condom the writer names that isn't on him ("his cock in his hand and the condom off") came out as pink scraps
  * scattered over the bed (2026-12-17): when no condom is in the tags, loose ones and wrappers are kept out.
@@ -5773,7 +5806,7 @@ export function wetCock(prompt, description = '', story = '') {
     const facts = sceneFacts(prompt, description);
     const has = (/** @type {RegExp} */ pattern) => facts.tags.some(tag => pattern.test(tag));
     const shown = has(COCK_SHOWN) || (facts.intercourse && /\b(?:cock|penis|dick|shaft|condom)\b/i.test(`${facts.sentence} ${description ?? ''}`));
-    if (!shown || rest.some(piece => /\bvisible layer of\b|\bhis skin showing through it\b/i.test(piece))) {
+    if (!shown || rest.some(piece => /\bvisible layer of\b|\bhis skin showing through it\b|\bglistens wet where it shows\b/i.test(piece))) {
         return { prompt: String(prompt ?? ''), negative: [] };
     }
     const byWords = (/** @type {string} */ text) => (INSIDE_SAID.test(text) ? 'juices' : MOUTH_SAID.test(text) ? 'spit' : '');
@@ -5793,12 +5826,16 @@ export function wetCock(prompt, description = '', story = '') {
     }
     const own = facts.condom ? '' : wet === 'juices' ? 'pussy juice on penis' : wet === 'spit' ? 'saliva on penis' : '';
     const kept = tags.filter(tag => !/^(?:pussy juice on penis|saliva on penis)$/i.test(tag) || tag.toLowerCase() === own);
-    const add = [own, ...(wet ? ['lube'] : [])].filter(tag => tag && !kept.some(have => have.toLowerCase() === tag));
-    const line = facts.condom ? CONDOM_LAYER[wet || 'dry'] : WET_LAYER[wet];
+    // Inside her from behind, little of his shaft shows and her back and bottom fill the picture: the layer's white
+    // streaks, strings and drops, and lube, were poured over her back and bottom instead, like cum (nine pictures of
+    // ten, 2026-12-17; without the sentence none of six, without lube none of two from the side). There it only glistens
+    const fromBehind = facts.intercourse && !!wet && has(/^(?:from behind|sex from behind|doggystyle|bent over|prone bone|all fours|on all fours|top-down bottom-up|reverse cowgirl position|reverse cowgirl)$/);
+    const add = [own, ...(wet && !fromBehind ? ['lube'] : [])].filter(tag => tag && !kept.some(have => have.toLowerCase() === tag));
+    const line = fromBehind ? `${facts.condom ? 'The condom on his cock' : 'His shaft'} glistens wet where it shows.` : facts.condom ? CONDOM_LAYER[wet || 'dry'] : WET_LAYER[wet];
     const end = rest.findIndex(piece => /\.\s*$/.test(piece));
     const sentences = end < 0 ? [...rest, line] : [...rest.slice(0, end + 1), line, ...rest.slice(end + 1)];
     const bottle = /\bbottles?\b/i.test(all.join(' '));
-    return { prompt: [...kept, ...add, ...sentences].join(', '), negative: wet && !bottle ? ['bottle'] : [] };
+    return { prompt: [...kept, ...add, ...sentences].join(', '), negative: [...(wet && !bottle && !fromBehind ? ['bottle'] : []), ...(fromBehind && !facts.tags.some(tag => /^cum\b/.test(tag)) ? ['cum on back', 'cum on ass'] : [])] };
 }
 
 /**

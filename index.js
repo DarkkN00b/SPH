@@ -98,6 +98,7 @@ import {
     seatedRide,
     fixReverseCowgirl,
     fixProneBone,
+    bentOverEdge,
     herShotInSex,
     herShotSide,
     addCumshot,
@@ -2257,6 +2258,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // Her shot in sex from the side, as decided above (sideShot): her view's and selfie's tags out
             ['herShotInSex', prompt => (sideShot ? herShotInSex(prompt, marker.description, { hers: true, man: true }) : null)],
             ['fixProneBone', prompt => fixProneBone(prompt)],
+            // Bent over the edge of the bed or a table she stands at it, not on all fours on it
+            ['bentOverEdge', prompt => bentOverEdge(prompt, marker.description)],
             // Her wrists held down above her head in the tags the model knows, before the leg lock reads them
             ['pinnedWrists', prompt => pinnedWrists(prompt)],
             ['fixLegLock', prompt => fixLegLock(prompt)],
