@@ -110,6 +110,9 @@ import {
     addLighting,
     messageHour,
     keepNippleTone,
+    condomInMouth,
+    roughSex,
+    herRimming,
     strayCondoms,
     findBodyState,
     carryBodyState,
@@ -1880,9 +1883,15 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     if (holder && cameraMode === 'pov' && framing[holder.avatar] === 'hand' && idleHands) {
         framing[holder.avatar] = 'out';
     }
+    // Her own camera on someone else, with nothing of her named in it: she isn't in the picture (her looks and female pov
+    // drew the top of her head at the bottom of Leo's photo, 2026-12-17)
+    if (holder && cameraMode === 'pov' && marker.kind !== 'pov' && !['hand', 'body'].includes(framing[holder.avatar]) && guessGender(holder.prompt) === 'female'
+        && !/\b(?:her|my) (?:own )?(?:legs?|thighs?|knees?|feet|toes|breasts?|chest|cleavage|lap|stomach|belly|hands?|fingers?|arms?|body|nails)\b/i.test(String(marker.description ?? ''))) {
+        framing[holder.avatar] = 'out';
+    }
     // A woman's own view, with something of her in it, is female pov; someone whose part in it isn't known only pov
     const holderLooks = {
-        female: !!holder && guessGender(holder.prompt) === 'female',
+        female: !!holder && guessGender(holder.prompt) === 'female' && framing[holder.avatar] !== 'out',
         hands: !!holder && framing[holder.avatar] === 'hand',
         // The sender looking at themself: they can't look at the viewer
         own: cameraMode === 'pov' && !!holder && holder.avatar === character?.avatar,
@@ -2032,6 +2041,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['hisLooks', prompt => hisLooks(prompt, maleLooks)],
             ['addSexHeat', prompt => addSexHeat(prompt)],
             // Her face in sex with some range, as hot as it is; not posing for a phone set down
+            // Rough sex that looks it: hard and deep, her body jolting, her face strained
+            ['roughSex', prompt => roughSex(prompt, marker.description)],
             ['sexFace', prompt => sexFace(prompt, { propped: cameraMode === 'propped', posing: cameraMode === 'selfie' || cameraMode === 'pov' || marker.kind === 'pov', description: marker.description })],
             ['restingFront', prompt => restingFront(prompt)],
             ['seatedRide', prompt => seatedRide(prompt)],
@@ -2057,6 +2068,10 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // His finish caught as it happens: his cock and the ejaculation in it, the condom off for it
             ['addCumshot', prompt => addCumshot(prompt, marker.description)],
             // (after the finish: it adds her tongue under his tip, which wets him too)
+            // A used condom on her tongue as the model knows it: in her mouth, not her tongue made a condom
+            ['condomInMouth', prompt => condomInMouth(prompt)],
+            // Her tongue on his ass, not his cock
+            ['herRimming', prompt => herRimming(prompt)],
             ['wetWithSpit', prompt => wetWithSpit(prompt)],
             ['creampieLook', prompt => creampieLook(prompt)],
             ['clearCondom', prompt => clearCondom(prompt)],

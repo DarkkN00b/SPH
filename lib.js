@@ -2459,8 +2459,10 @@ export function withoutComicEffects(prompt) {
         .replace(/\bstripe\s+of\s+(?:his\s+)?(cum|come|semen)\b/gi, 'streak of $1')
         .replace(/\b(cum|come|semen)\s+stripes?\b/gi, '$1 streaks'));
     const orgasm = tags.some(tag => /^(?:orgasm|female orgasm|ahegao|squirting)$/i.test(tag));
-    const kept = dropTags(tags, tag => COMIC_EFFECT.test(tag) && !(orgasm && ORGASM_EFFECT.test(tag)));
-    return { prompt: kept.join(', '), negative: orgasm ? ['emphasis lines'] : ['emphasis lines', 'motion lines'] };
+    // (rough sex keeps its motion lines: the impact of each thrust, the user's call, 2026-12-17)
+    const rough = tags.some(tag => /^rough sex$/i.test(tag));
+    const kept = dropTags(tags, tag => COMIC_EFFECT.test(tag) && !(orgasm && ORGASM_EFFECT.test(tag)) && !(rough && /^motion lines$/i.test(tag)));
+    return { prompt: kept.join(', '), negative: orgasm || rough ? ['emphasis lines'] : ['emphasis lines', 'motion lines'] };
 }
 
 /** A condom in what she wrote: on him, put on, "condom." */
@@ -2616,6 +2618,79 @@ export function addSexHeat(prompt) {
     const act = posed && !tags.some(tag => /^(?:sex|vaginal|anal)$/i.test(tag)) ? ['sex', 'vaginal', 'penis'] : [];
     const extra = [...act, ...sweat, ...wet, ...bounce, ...(inside ? ['pussy juice on penis', 'vulva', 'pussy grip'] : []), ...(inAss ? ['anal grip'] : [])].filter(tag => !tags.some(own => own.toLowerCase() === tag));
     return [...tags, ...extra, ...(start < 0 ? [] : all.slice(start)), ...stretched].join(', ');
+}
+
+/**
+ * A used condom on her tongue in the tags the model knows: "condom on tongue" with tongue out drew her tongue as a
+ * condom (2026-12-17). It's in her mouth, its end between her fingers, hanging from her lips.
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function condomInMouth(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const sentence = start < 0 ? [] : all.slice(start);
+    const said = sentence.some(piece => /\bcondom\b[^.]{0,30}\b(?:on|across|over) her tongue\b|\bcondom\b[^.]{0,20}\bin her mouth\b/i.test(piece));
+    if (!tags.some(tag => /^(?:condom on tongue|licking condom)$/i.test(tag)) && !said) {
+        return String(prompt ?? '');
+    }
+    const kept = tags.filter(tag => !/^(?:condom on tongue|tongue out|long tongue)$/i.test(tag));
+    kept.push(...['condom in mouth', 'holding condom', 'used condom'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    const plain = sentence.map(piece => piece.replace(/\b(?:resting|lying|draped|laid)?\s*(?:on|across|over) her tongue\b/gi, 'hanging from her lips, its knotted end pinched between her fingers'));
+    return [...kept, ...plain].join(', ');
+}
+
+/** What makes sex rough, in the tags or the description's words */
+const ROUGH_TAG = /^(?:rough sex|hair pull|hair pulling|grabbing another's hair|pinned|pinned down|wrist grab|holding another's wrists?|spanking|spanked|restrained|full nelson)$/i;
+const ROUGH_SAID = /\b(?:hard(?:er)?|rough(?:ly|er)?|pound(?:s|ed|ing)?|slam(?:s|med|ming)?|ram(?:s|med|ming)?|brutal(?:ly)?|takes? her hard|fucks? her hard|pinning|pinned)\b/i;
+
+/**
+ * Rough sex that looks it: the writer's "pinned" with her laughing into the pillow came out as a gentle lie-down (the
+ * user's call, 2026-12-17). Taken hard and deep, her body jolting with each thrust, her fingers twisting in the sheets
+ * (or his hands gripping her hips from behind), her face strained; the abstract happy and playful tags go, a grin may
+ * stay.
+ * @param {string} prompt
+ * @param {string} [description]
+ * @returns {string}
+ */
+export function roughSex(prompt, description = '') {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const sentence = start < 0 ? [] : all.slice(start);
+    if (!isSexAct(tags) || !(tags.some(tag => ROUGH_TAG.test(tag)) || ROUGH_SAID.test(String(description ?? '')))) {
+        return String(prompt ?? '');
+    }
+    const lying = tags.some(tag => /^(?:lying|lying on stomach|on stomach|prone bone|lying on back|on back|missionary|mating press|face down|top-down bottom-up)$/i.test(tag));
+    const behind = tags.some(tag => /^(?:doggystyle|sex from behind|all fours|on all fours|bent over|standing sex|prone bone)$/i.test(tag));
+    // (a grin or a laugh led even with the rest added: rough sex shows on her face)
+    const kept = tags.filter(tag => !/^(?:happy|playful|laughing|cheerful|relaxed|peaceful|smile|light smile|grin|wide grin|smirk|closed mouth)$/i.test(tag));
+    const watching = kept.some(tag => /^looking at viewer$/i.test(tag));
+    const add = ['rough sex', 'deep penetration', ...(lying ? ['sheet grab'] : []), ...(behind && !lying ? ["hands on another's hips"] : []),
+        'moaning', 'mouth wide open', watching ? 'clenched teeth' : 'eyes squeezed shut', 'tears', 'very sweaty', 'motion lines'];
+    const line = `He takes her hard and deep, his hips slamming into her, her whole body jolting and her flesh rippling with the impact of each thrust${lying ? ', her fingers twisting in the sheets' : behind ? ', his hands gripping her hips' : ''}.`;
+    return [...kept, ...add.filter(tag => !kept.some(own => own.toLowerCase() === tag)), ...sentence, line].join(', ');
+}
+
+/**
+ * Her tongue on his ass seen through his eyes: with his cock in her hand in the picture the model put her tongue on
+ * his cock instead (the test set, 2026-12-17). Her face goes low under his balls between his lifted thighs, his cock
+ * above it; licking it and precum go. Him on her is the Anilingus LoRA's.
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function herRimming(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    if (!tags.some(tag => /^anilingus$/i.test(tag)) || !tags.some(tag => /^(?:penis|testicles|handjob|1boy)$/i.test(tag))
+        || !tags.some(tag => /^(?:pov|kneeling|between legs)$/i.test(tag))) {
+        return String(prompt ?? '');
+    }
+    const kept = tags.filter(tag => !/^(?:licking penis|precum|fellatio|tongue on penis|penis on tongue)$/i.test(tag));
+    kept.push(...['legs up', 'testicles', 'spread legs'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    return [...kept, ...(start < 0 ? [] : all.slice(start)), 'Her face is pressed low beneath his balls between his lifted thighs, her tongue on his ass, his cock standing above her face in her hand.'].join(', ');
 }
 
 /** A face that says something in sex (bland ones, blush, open mouth, a smile, don't count) */
@@ -6441,6 +6516,11 @@ export const LORA_PRESETS = [
     // 1; at 0.8 it softened the act toward an embrace, so 0.7
     { label: 'Silhouette Sex', match: /silouhette|silhouette[\s_-]*sex/i, architecture: 'anima',
         when: 'silhouette + sex, silhouette + vaginal, silhouette + standing sex, silhouette + sex from behind, silhouette + cowgirl position, silhouette + fellatio', strength: 0.7 },
+    // Anilingus, anal licking (civitai.com/models/1585875; the user's upload "Anningulus Male POV Anima"): him licking her,
+    // AnilingusSP its trigger; its author: no "anal" or "anus" in the prompt, or his tongue drifts off. Her on him (his
+    // cock or her hand on it in the picture) isn't this one
+    { label: 'Anilingus', match: /ann?ing?ulus|anilingus|rim[\s_-]*job/i, architecture: 'anima',
+        when: 'handjob, fellatio, penis, testicles, licking penis = 0; anilingus', add: 'AnilingusSP', strength: 0.8 },
     // (its author says it can garble limbs in sex, so with him inside her Pussy Grip takes over)
     { label: 'Better Pussy', match: /^ps1$|better[\s_-]*pussy|pussy[\s_-]*(?:and|&)[\s_-]*anus/i, architecture: 'anima',
         when: 'pussy grip, anal grip = 0; pussy, spread pussy, pussy focus, vulva, cum in pussy, cumdrip, anus, presenting', add: 'vulva', strength: 0.7 },
