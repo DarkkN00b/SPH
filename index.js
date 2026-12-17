@@ -128,6 +128,12 @@ import {
     wetCock,
     eyesShut,
     shoesOutOfView,
+    knownTags,
+    asideAsSaid,
+    herOwnEyes,
+    notHerView,
+    looksBack,
+    oralIsNotSex,
     strayCondoms,
     findBodyState,
     carryBodyState,
@@ -1999,6 +2005,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // (and their name out of the sentence: "Yui walks ahead of John" can draw John)
             ['fixPovEyes', prompt => (marker.kind === 'pov' ? { prompt: withoutViewerName(fixPovEyes(prompt, { onlyOne: others.length === 1 }), String(personaSubject()?.name ?? getContext().name1 ?? ''), viewer || 'male'), negative: getViewerGuards(viewer, others) } : null)],
             // (and the sentence doesn't put him in as someone in it: "as a faceless man kneels behind her" drew him from the side)
+            // Your own view as a man is never hers: the writer's "female pov" turned the his-view fixes off
+            ['notHerView', prompt => (hisView ? notHerView(prompt) : null)],
             ['fixPovScene', prompt => (hisView ? fixPovScene(withoutViewerClause(withoutViewerFace(prompt)), { doing: String(marker.doing ?? ''), description: marker.description }) : null)],
             // A first-person view: its own hands only when they do something (as the prompt stands now: standing over
             // her, the step above gave him a hand on her head), her arms reaching to the viewer rather than around a
@@ -2015,7 +2023,13 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
                 return ride.prompt;
             }],
             ['fixReverseCowgirl', prompt => fixReverseCowgirl(prompt)],
-            ['herShotInSex', prompt => herShotInSex(prompt)],
+            // Her own view by the writer's sentence, without its tag
+            ['herOwnEyes', prompt => (hisView || marker.kind === 'pov' ? null : herOwnEyes(prompt))],
+            // (and her own looks back when it's drawn from the side: as the camera's holder her hair was left out)
+            ['herShotInSex', (prompt) => {
+                const side = herShotInSex(prompt, marker.description);
+                return side.negative.includes('female pov') && holder && guessGender(holder.prompt) === 'female' ? { prompt: looksBack(side.prompt, holder.prompt), negative: side.negative } : side;
+            }],
             ['fixProneBone', prompt => fixProneBone(prompt)],
             ['fixOverEdgeView', (prompt) => {
                 const overEdge = fixOverEdgeView(prompt);
@@ -2057,6 +2071,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // A man hidden as a silhouette outside a kiss: his face out of the picture instead (the tag drew him dark-skinned or not at all)
             ['noShadowMan', prompt => noShadowMan(prompt)],
             ['addSkinContrast', prompt => addSkinContrast(prompt)],
+            // A blowjob or her hands on him isn't sex (the writer's "sex" brought her juices in and her thong down a leg)
+            ['oralIsNotSex', prompt => oralIsNotSex(prompt)],
             ['bareForAct', prompt => bareForAct(prompt)],
             ['showPussy', prompt => showPussy(prompt)],
             // Her breasts stay in the top she has on, unless something bares them (her own outfit: his t-shirt doesn't cover her)
@@ -2073,7 +2089,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // Her eyes on the lens while her head is turned away from it
             ['eyesToLens', prompt => eyesToLens(prompt, marker.description)],
             // A writer's note about someone's framing that leaked in as a tag ("john: silhouette")
-            ['dropFramingLeaks', prompt => dropFramingLeaks(prompt)],
+            ['dropFramingLeaks', prompt => dropFramingLeaks(prompt, [String(personaSubject()?.name ?? getContext().name1 ?? ''), ...bases.map(base => String(base.name ?? ''))])],
             ['addSexHeat', prompt => addSexHeat(prompt)],
             // Her face in sex with some range, as hot as it is; not posing for a phone set down
             // Rough sex that looks it: hard and deep, her body jolting, her face strained
@@ -2135,6 +2151,10 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // A finish in her mouth or on her face is a picture of her face, not a creampie below it
             ['mouthFinishFocus', prompt => mouthFinishFocus(prompt, marker.description)],
             // Spanking or grip marks in a close picture that doesn't name them: drawn on whatever skin showed
+            // Words the model doesn't know, as the tags it does (hoops, run mascara, lipstick on him, his own hand)
+            ['knownTags', prompt => knownTags(prompt, marker.description)],
+            // Panties pushed aside stay on her, aside, when nothing's inside her
+            ['asideAsSaid', prompt => asideAsSaid(prompt, marker.description)],
             ['marksOutOfView', prompt => marksOutOfView(prompt, marker.description)],
             // Shoes in a picture that doesn't reach her feet drew them floating beside her
             ['shoesOutOfView', prompt => shoesOutOfView(prompt)],

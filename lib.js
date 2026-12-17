@@ -2925,15 +2925,29 @@ export function oralDepth(prompt, description = '') {
  * @param {string} prompt
  * @returns {string}
  */
-export function dropFramingLeaks(prompt) {
+export function dropFramingLeaks(prompt, names = []) {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const leak = /^(?!score|rating|source|artist|style|year|quality)[a-z][a-z' -]{1,30}:\s+\S/i;
-    if (!tags.some(tag => leak.test(tag))) {
+    // ...and "John with clenched teeth, John open mouth": a person's tags with their name in front, taken for the start
+    // of the sentences, so the tags after them went in as sentences too (Ayla's frame, 2026-12-17). They go, and the
+    // plain tags caught between them and the first real sentence go back to the tags.
+    const rest = start < 0 ? [] : all.slice(start);
+    const known = names.map(name => String(name ?? '').trim().split(/\s+/)[0]).filter(name => name.length > 1);
+    // (tag-like after the name: "with clenched teeth", "open mouth"; "Elena in the mirror" is a sentence's start)
+    const named = (/** @type {string} */ piece) => known.some(name => {
+        const match = piece.match(new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+(?:with\\s+)?(\\p{Ll}[\\p{L}' -]*)$`, 'u'));
+        return !!match && match[1].split(/\s+/).length <= 3 && !/\b(?:a|an|the|her|his|their|my|your|in|on|at|of|to|into|onto|from|by|behind|beside|under|over|and)\b/i.test(match[1]);
+    });
+    const real = rest.findIndex(piece => /\.\s*$/.test(piece) || piece.split(/\s+/).length >= 7);
+    const lead = real > 0 ? rest.slice(0, real) : [];
+    if (!tags.some(tag => leak.test(tag)) && !lead.some(named)) {
         return String(prompt ?? '');
     }
-    return [...tags.filter(tag => !leak.test(tag)), ...(start < 0 ? [] : all.slice(start))].join(', ');
+    const back = lead.some(named) ? lead.filter(piece => !named(piece) && /^[\p{Ll}@]/u.test(piece)) : [];
+    const after = lead.some(named) ? rest.slice(real) : rest;
+    return [...tags.filter(tag => !leak.test(tag)), ...back, ...after].join(', ');
 }
 
 /**
@@ -3045,6 +3059,198 @@ export function hairShadeAsTagged(prompt) {
         return colour;
     }));
     return changed ? [...tags, ...rest].join(', ') : String(prompt ?? '');
+}
+
+/**
+ * Words the writer tags with that the model doesn't know, as the tags it does (Ayla's chat, 2026-12-17): "big gold hoops"
+ * drew small studs, "running mascara" nothing, "lipstick ring on penis" red blotches like a rash, "bra marks" red slashes
+ * across her breasts, "red skin" a red man, "breathing through nose" snot, a bare "pubic hair" hair on her shaved pussy,
+ * and his own hand round his cock ("hand on penis") switched off her own view's LoRA as if it were hers. Snot stays out
+ * unless the story has it; so does her pubic hair when she's shaved; "cum" goes when nothing has come yet.
+ * @param {string} prompt
+ * @param {string} [description]
+ * @returns {{prompt: string, negative: string[]}}
+ */
+export function knownTags(prompt, description = '') {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    let rest = start < 0 ? [] : all.slice(start);
+    const said = `${description ?? ''} ${rest.join(' ')}`;
+    const has = (/** @type {RegExp} */ pattern) => tags.some(tag => pattern.test(tag));
+    const penis = has(/\b(?:penis|cock|fellatio|deepthroat|handjob)\b/i);
+    const out = [];
+    const push = (/** @type {string} */ tag) => {
+        if (!out.some(own => own.toLowerCase() === tag.toLowerCase())) {
+            out.push(tag);
+        }
+    };
+    let underwire = false;
+    for (const tag of tags) {
+        const hoop = tag.match(/^(?:(?:big|large|huge|chunky|thin|small|little) )?(?:(gold|golden|silver) )?hoops?(?: earrings?)?$/i);
+        if (hoop) {
+            push('hoop earrings');
+            if (hoop[1]) {
+                push(`${hoop[1].toLowerCase().replace('golden', 'gold')} earrings`);
+            }
+        } else if (/^(?:running|run|smeared|smudged|streaked) mascara$|^mascara (?:running|streaks?|smeared|tracks)$|^mascara streaks?$/i.test(tag)) {
+            push('runny makeup');
+        } else if (/^lipstick (?:ring|stain|stains|smear|mark|marks)(?: on (?:penis|cock|shaft|him))?$/i.test(tag)) {
+            // (no tag for it: "lipstick mark on penis" drew kiss prints on his belly, the rest red blotches like a rash)
+        } else if (/^(?:bra|underwire|strap) (?:marks?|lines?|indents?)$/i.test(tag)) {
+            underwire = true;
+        } else if (/^(?:red skin|breathing through nose|nose breathing)$/i.test(tag)) {
+            // (dropped)
+        } else if (/^pubic hair$/i.test(tag) && has(/^(?:1boy|hetero|penis)$/i) && has(/^shaved pussy$/i)) {
+            push('male pubic hair');
+        } else if (/^(?:hand on penis|penis grab|holding penis)$/i.test(tag)
+            && /\b(?:a man's|his) (?:own )?(?:hand|fist)\b[^.]{0,60}?\b(?:grips?|gripping|wrapped|round|around|strok\w*|pump\w*|holds?|holding)\b[^.]{0,25}?\bhis (?:own )?(?:bare )?(?:\w+ )?(?:cock|penis|shaft|dick)\b/i.test(said)) {
+            push('male masturbation');
+        } else if (/^cum$/i.test(tag) && !has(/^(?:ejaculation|facial|cumshot|after ejaculation|cum (?:on|in) \w+|cum on \w+ \w+)$/i)
+            && !/\b(?:cum(?:s|ming)?|came|comes|finish\w*|spurt\w*|load)\b/i.test(String(description ?? ''))) {
+            // (nothing has come yet: precum is its own tag)
+        } else {
+            push(tag);
+        }
+    }
+    if (underwire && !rest.some(piece => /underwire|bra marks/i.test(piece))) {
+        rest = [...rest, 'Faint pink lines curve under her breasts where the underwire pressed.'];
+    }
+    // ...and lipstick on his cock out of the sentences too: "with a red lipstick ring" drew a red band round it
+    const LIP_ON_HIM = /,?\s*(?:with|and)\s+(?:a|its|the|her)\s+(?:[\w-]+\s+){0,2}lipstick\s+(?:ring|mark|smear|stain|smudge)s?\b(?:\s+(?:is\s+)?(?:visible\s+)?(?:round|around|on|along|at)\s+(?:the\s+)?(?:base\s+of\s+)?(?:his|the)\s+(?:cock|shaft|penis|dick)\b(?:\s+where[^,.]*)?)?/gi;
+    const LIP_PIECE = /^(?:and\s+)?(?:a|its|the|her)\s+(?:[\w-]+\s+){0,2}lipstick\s+(?:ring|mark|smear|stain|smudge)s?\b[^.]*\b(?:cock|shaft|penis|dick)\b/i;
+    if (penis) {
+        const kept = [];
+        rest.forEach((piece, index) => {
+            if (LIP_PIECE.test(piece)) {
+                // (only its own sentence goes; its full stop goes to the piece before, and what follows it stays)
+                const end = piece.indexOf('.');
+                if (end >= 0 && kept.length && !/[.!?]\s*$/.test(kept[kept.length - 1])) {
+                    kept[kept.length - 1] += '.';
+                }
+                const after = end >= 0 ? piece.slice(end + 1).trim() : '';
+                if (after) {
+                    kept.push(after);
+                }
+                return;
+            }
+            kept.push(/\b(?:cock|shaft|penis|dick)\b/i.test(piece) || /\b(?:cock|shaft|penis|dick)\b/i.test(rest[index - 1] ?? '') ? piece.replace(LIP_ON_HIM, '') : piece);
+        });
+        rest = kept;
+    }
+    // (black: "runny makeup" alone ran red under her eyes, like blood, Ayla's replay)
+    const runny = out.some(tag => /^runny makeup$/i.test(tag));
+    if (runny && !rest.some(piece => /\bmascara\b/i.test(piece))) {
+        rest = [...rest, 'Thin black streaks of mascara run down her cheeks from her eyes.'];
+    }
+    const negative = runny ? ['blood'] : [];
+    // (where it comes: her mouth on him, gagging, tears)
+    if (has(/^(?:fellatio|deepthroat|irrumatio|gagging|penis in mouth|face in crotch|tears|crying|streaming tears)$/i) && !/\b(?:snot|runny nose|sniffl\w*|nose running)\b/i.test(said)) {
+        negative.push('snot');
+    }
+    if (has(/^shaved pussy$/i)) {
+        negative.push('female pubic hair');
+    }
+    return { prompt: [...out, ...rest].join(', '), negative };
+}
+
+/**
+ * Panties the description pushes aside, with nothing inside her: they stay on her, aside, not hanging off one leg (the
+ * leg is for sex, where "aside" drew them still on her; Ayla touching herself, 2026-12-17).
+ * @param {string} prompt
+ * @param {string} [description]
+ * @returns {string}
+ */
+export function asideAsSaid(prompt, description = '') {
+    if (!/\b(?:pushed|pulled|tugged|moved|hooked|shoved|held|nudged)\s+(?:\w+\s+){0,2}aside\b|\baside\b/i.test(String(description ?? ''))) {
+        return String(prompt ?? '');
+    }
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    if (tags.some(tag => /^(?:sex|vaginal|anal|penetration|imminent penetration)$/i.test(tag))) {
+        return String(prompt ?? '');
+    }
+    const leg = tags.find(tag => / around one leg$/i.test(tag));
+    if (!leg) {
+        return String(prompt ?? '');
+    }
+    const garment = leg.replace(/ around one leg$/i, '');
+    const kept = tags.flatMap(tag => (tag === leg ? [garment, 'panties aside'] : [tag]));
+    return [...kept, ...(start < 0 ? [] : all.slice(start))].join(', ');
+}
+
+/**
+ * Her own view by the writer's own sentence ("Seen through her own eyes, looking down at her bare chest") without the
+ * tag: drawn from in front, her face in it with someone else's short hair (Ayla's hallway photo, 2026-12-17).
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function herOwnEyes(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const rest = start < 0 ? [] : all.slice(start);
+    if (!rest.some(piece => /\bthrough her own eyes\b|\bher own (?:view|pov)\b/i.test(piece)) || tags.some(tag => /^female pov$/i.test(tag))) {
+        return String(prompt ?? '');
+    }
+    const kept = tags.filter(tag => !/^(?:from side|from front|from behind|from below)$/i.test(tag));
+    const at = Math.max(0, kept.findIndex(tag => /^(?:pov|1girl|solo)$/i.test(tag)));
+    kept.splice(at, 0, ...['female pov', 'pov'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    return [...kept, ...rest].join(', ');
+}
+
+/**
+ * "female pov" in the user's own view as a man: the writer's tag turned the his-view fixes off (the bed drawn behind her
+ * while he sat on its edge, Ayla's 2026-12-17).
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function notHerView(prompt) {
+    const tags = splitTags(prompt);
+    return tags.some(tag => /^female pov(?: looking down her breasts)?$/i.test(tag)) ? tags.filter(tag => !/^female pov(?: looking down her breasts)?$/i.test(tag)).join(', ') : String(prompt ?? '');
+}
+
+/**
+ * Her own looks back in a picture that stopped being her own view (her shot in sex drawn from the side): her hair and
+ * eyes had been left out as the camera's holder, and the side shot drew a stranger with short hair (Ayla, 2026-12-17;
+ * her own view on her back drew two bodies instead).
+ * @param {string} prompt
+ * @param {string} base Her base prompt
+ * @returns {string}
+ */
+export function looksBack(prompt, base) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const looks = splitTags(base).filter(tag => /\b(?:hair|eyes|bangs|fringe|ponytail|braids?|twintails|bun|sidelocks|ahoge|skin|freckles|mole)\b/i.test(tag) && !/\b(?:pubic|armpit|body) hair\b/i.test(tag))
+        .filter(tag => !tags.some(own => own.toLowerCase() === tag.toLowerCase()));
+    if (!looks.length) {
+        return String(prompt ?? '');
+    }
+    const at = tags.findIndex(tag => /^1girl$/i.test(tag)) + 1;
+    const kept = [...tags];
+    kept.splice(at > 0 ? at : kept.length, 0, ...looks);
+    return [...kept, ...(start < 0 ? [] : all.slice(start))].join(', ');
+}
+
+/**
+ * A blowjob or her hands on him isn't sex: the writer's "sex" tag on it brought her pussy juice and wetness in, made his
+ * condom wet "with her juices", and took her thong down one leg though she still wore it (Ayla's replay, 2026-12-17).
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function oralIsNotSex(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const oral = tags.some(tag => /^(?:fellatio|deepthroat|irrumatio|licking penis|handjob|paizuri|penis on tongue)$/i.test(tag));
+    const inside = tags.some(tag => /^(?:vaginal|anal|penetration|missionary|doggystyle|cowgirl position|reverse cowgirl position|prone bone|standing sex|sex from behind|mating press|spooning|cunnilingus|fingering|69)$/i.test(tag));
+    if (!oral || inside || !tags.some(tag => /^sex$/i.test(tag) || / around one leg$/i.test(tag))) {
+        return String(prompt ?? '');
+    }
+    const kept = tags.filter(tag => !/^sex$/i.test(tag)).map(tag => tag.replace(/ around one leg$/i, ''));
+    return [...kept, ...(start < 0 ? [] : all.slice(start))].join(', ');
 }
 
 /** A face that says something in sex (bland ones, blush, open mouth, a smile, don't count) */
@@ -3171,7 +3377,9 @@ export function addLighting(prompt, { hour = null, message = '' } = {}) {
                 : /\b(?:bar|pub|club|restaurant|cafe|café|booth)\b/i.test(text) ? 'the low warm lights of the bar'
                     : /\b(?:car|tram|train|bus|taxi)\b/i.test(text) ? 'the streetlights sliding past the window'
                         : /\b(?:living room|sofa|couch)\b/i.test(text) ? 'a warm floor lamp'
-                            : 'a warm bedside lamp';
+                            // (a hallway has its own light, not a bedside lamp: one stood in Ayla's, 2026-12-17)
+                            : /\b(?:hallway|hall|corridor|entryway|entrance|stairs|stairwell|landing|shoe rack)\b/i.test(text) ? 'the dim light from the hallway ceiling'
+                                : /\b(?:bedroom|bed|bedside|nightstand)\b/i.test(text) ? 'a warm bedside lamp' : 'a warm lamp';
         light = `The light comes from ${source} to one side, lighting her from the side with a soft rim of light along her body, the rest falling into shadow.`;
     } else if (night && OUTDOOR.test(text)) {
         light = 'The warm glow of the streetlights falls from one side, a soft rim of light along her, the street behind in shadow.';
@@ -4290,7 +4498,10 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
         tags = tags.filter(tag => !/^holding penis$/i.test(tag)).flatMap(tag => (/^fellatio$/i.test(tag) && !deep ? [tag, 'deepthroat'] : [tag]));
     }
 
-    const seat = about.match(HIS_SEAT)?.[1] ?? '';
+    // (kneeling before him with a bed in the place and no other seat named: he sits on its edge; the bed was drawn
+    // behind her, Ayla's 2026-12-17)
+    const seat = about.match(HIS_SEAT)?.[1]
+        ?? (has(BEFORE_HIM) && !/\b(?:couch|sofa|armchair|chair|stool|bench|car|floor)\b/i.test(about) && has(BED_TAG) && !KNEELS_UP_THERE.test(about) ? 'edge of bed' : '');
     if (seat && (has(ON_HIM) || (has(BEFORE_HIM) && !KNEELS_UP_THERE.test(about)))) {
         const unseen = /bed|mattress/i.test(seat) ? BED_TAG : SEAT_TAG;
         tags = tags.filter(tag => !unseen.test(tag));
@@ -4379,7 +4590,13 @@ export function fixPovScene(prompt, { doing = '', description = '' } = {}) {
         // MiaoMiao and Anima Flat, two seeds each); "half of his cock" in her mouth already does
         // ...and her face pressed into his crotch, his pubic hair at her lips, none of the shaft out: the closest it came to
         // all the way down (it still shows some of him; the balls-deep LoRA, if uploaded, does the rest)
-        if (has(/^deepthroat$/i) && !has(HIS_CUM_ON_HER) && !sentence.some(piece => /\bhalf of his cock\b/i.test(piece))) {
+        // (not with her fist round the base: her lips meet her fist, the rest in her mouth; the face in his crotch left only
+        // the tip in her mouth above her fist, Ayla's 2026-12-17)
+        const fist = has(/^(?:fist at base|hand at base|hand on base)$/i) || /\b(?:up|down) to her (?:own )?fist\b|\bher (?:own )?fist (?:at|round|around|on) the (?:base|root)\b|\blips? (?:meet|met|meeting|touch\w*) her (?:own )?fist\b/i.test(about);
+        if (has(/^deepthroat$/i) && fist && !has(HIS_CUM_ON_HER)) {
+            tags = tags.filter(tag => !/^(?:face in crotch|fist at base|hand at base|hand on base)$/i.test(tag));
+            sentence = [...sentence, 'Her lips are stretched down his shaft to meet her own fist wrapped round the base of his cock, everything above her fist inside her mouth.'];
+        } else if (has(/^deepthroat$/i) && !has(HIS_CUM_ON_HER) && !sentence.some(piece => /\bhalf of his cock\b/i.test(piece))) {
             tags.push(...['pov crotch', 'face in crotch', 'male pubic hair', 'from above', 'looking up'].filter(tag => !has(new RegExp(`^${tag}$`, 'i'))));
             sentence = [...sentence, 'Her face is pressed flat against his crotch at the bottom of the frame, her lips sealed around the root of his cock in his pubic hair, her nose against his belly, her throat full.'];
             negative.push('penis between breasts');
@@ -4457,7 +4674,7 @@ export function wetCock(prompt, scene = '') {
     const add = [own, 'lube'].filter(tag => tag && !has(new RegExp(`^${tag}$`, 'i')));
     // (a visible coat, the user asked: "a layer of slick", not shine alone; it showed on all four test seeds)
     const line = condom
-        ? 'The condom on his cock is coated in a visible layer of clear glossy slick, a thick wet film over it with creamy white streaks of her juices, drops dripping down.'
+        ? `The condom on his cock is coated in a visible layer of clear glossy slick, a thick wet film over it with ${oralTags ? 'frothy white streaks of her spit' : 'creamy white streaks of her juices'}, drops dripping down.`
         : spit ? 'His cock is coated in a visible layer of her glossy spit, a thick wet film over the whole shaft with frothy white streaks and bubbles of it, strings of it stretching off and drops dripping down.'
             : anal ? 'His cock is coated in a visible layer of clear glossy slick, a thick wet film over the whole shaft, strings of it stretching off and drops dripping down.'
                 : 'His cock is coated in a visible layer of clear glossy slick, a thick wet film over the whole shaft with creamy white streaks of her juices on it, strings of it stretching off and drops dripping down.';
@@ -5021,7 +5238,7 @@ const HER_ANGLE = /^(?:female pov|pov|pov hands|selfie|mirror selfie|looking dow
  * @param {string} prompt
  * @returns {{ prompt: string, negative: string[] }}
  */
-export function herShotInSex(prompt) {
+export function herShotInSex(prompt, description = '') {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
@@ -6121,7 +6338,7 @@ export function buildNudge(frequency, { characterName, userName, recentPhoto, na
             : `${characterName} hasn't sent ${userName} a photo in a while. If ${characterName} is texting and something is worth showing (an outfit, a place, a moment), ${characterName} can send one.`;
     return `[Photos: ${when} A photo ${characterName} sends is written as [📷 Selfie: description] when ${characterName} takes it of themself (in a mirror too), `
         + 'or [📷 Photo: description] otherwise, right where it\'s sent, describing only what can be seen: clothes, place, pose, expression, framing. '
-        + `A still from a video ${characterName} recorded with the camera set down (a tripod, an action camera, the phone propped up) is [🎬 Frame: description] (the word Frame, a colon, the description, all inside the brackets, never a time) only when it's a far shot of the whole scene from a camera set down across the room; a close still from a video is a [📷 Photo: …]. `
+        + `A still from a video ${characterName} recorded with the camera set down (a tripod, an action camera, the phone propped up) is [🎬 Frame: description] (the word Frame, a colon, the description, all inside the brackets, never a time) only when it's a far shot of the whole scene from a camera set down across the room, and only when the story has set that camera down to record (never one nobody put there); a close still from a video is a [📷 Photo: …]. A [📷 Screenshot: …] lists its messages in the order they were sent, each reply under what it answers. `
         + 'A photo during sex is taken while it happens and shows it: the position, him in it (no face needed), and whether he wears a condom; not her alone a moment before. '
         + 'A photo of his finish catches him coming: his cock in it and his cum landing on her (face, breasts, stomach, back, or in her mouth), not her alone afterwards. '
         + `What ${userName} says he has done has already happened when ${characterName} answers (if he's already inside her, he's inside her in the photo); never replay it or move it later. Never only tell of sending a photo: write its marker.]`;
