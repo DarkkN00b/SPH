@@ -4209,7 +4209,87 @@ export function fixOverEdgeView(prompt) {
 const LEGS_AROUND = /^(?:her )?legs? (?:wrapped |locked )?around (?:his |the man's |another's |partner's )?(?:waist|hips|back)$/i;
 /** What holds him up off her: with it he kneeled upright and her legs went up in the air */
 const HELD_UP = /^(?:leaning forward|hands on bed|arm support|arms support|straight arms)$/i;
-const PINNED_WRISTS = /^(?:pinned wrists|pinned down|wrists held above head|arms held above head|hand on another's wrists?|holding another's wrists?|grabbing another's wrists?|restrained|arms pinned)$/i;
+const PINNED_WRISTS = /^(?:pinned|pinned wrists|pinned down|wrists held above head|arms held above head|hand on another's wrists?|holding another's wrists?|grabbing another's wrists?|restrained|arms pinned)$/i;
+/** The writer's own words for her wrists held down: not tags the model knows */
+const PINNED_WORDS = /^(?:pinned wrists|wrists pinned|wrists held above head|arms held above head|arms pinned|wrists pinned above head|pinned down)$/i;
+/** A shot that takes in the room: wide or from the side, the phone set down */
+const ROOM_SHOT = /^(?:from side|full body|wide shot|very wide shot|from slightly above|fixed perspective view|side perspective view)$/i;
+
+/**
+ * Her wrists held down above her head, in the tags the model knows: arms above head, holding another's wrists,
+ * pinned. The writer's "pinned wrists" or "wrists held above head" drew her arms down at her sides, five of five
+ * (the user's Ayla chat, 2026-12-17)
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function pinnedWrists(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    if (!tags.some(tag => PINNED_WORDS.test(tag))) {
+        return String(prompt ?? '');
+    }
+    const at = tags.findIndex(tag => PINNED_WORDS.test(tag));
+    const kept = tags.filter(tag => !PINNED_WORDS.test(tag) && !/^hand on another's wrists?$/i.test(tag));
+    kept.splice(Math.min(at, kept.length), 0, ...['arms above head', 'holding another\'s wrists', 'pinned'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    return [...kept, ...(start < 0 ? [] : all.slice(start))].join(', ');
+}
+
+/**
+ * A man hidden as a silhouette outside a kiss: the tag drew him dark-skinned, or not at all (only his cock in the
+ * picture), five of five on her phone set down (the user's Ayla chat). He's hidden the way that holds, his face out
+ * of the picture (faceless male, head out of frame), and the sentence's "only a dark silhouette" goes with it. In a
+ * kiss the silhouette is what hides him (croppedMan), so it stays.
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function noShadowMan(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const sentence = start < 0 ? [] : all.slice(start);
+    const kiss = tags.some(tag => KISS_TAG.test(tag));
+    const man = tags.some(tag => /^(?:\d\+?boys?|1boy|multiple boys|hetero)$/i.test(tag));
+    const said = sentence.some(piece => /\bsilhouette\b/i.test(piece));
+    if (kiss || !man || !(tags.some(tag => /^silhouette$/i.test(tag)) || said)) {
+        return String(prompt ?? '');
+    }
+    const kept = tags.filter(tag => !/^(?:silhouette|backlighting)$/i.test(tag));
+    kept.push(...['faceless male', 'head out of frame'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    const plain = sentence.map(piece => piece
+        .replace(/,?\s*(?:who is |he is )?only (?:as )?a (?:(?:dark|backlit|black|shadowy)\s+)*silhouette(?: over her| above her)?/gi, '')
+        .replace(/\ba (?:(?:dark|backlit|black|shadowy)\s+)*silhouette(?: of a man)?\b/gi, 'a man whose face is out of the picture')
+        .replace(/\s{2,}/g, ' '));
+    return [...kept, ...plain].join(', ');
+}
+
+/**
+ * Sex on her back with her wrists held down, from a phone set down: from across the room it never held, her wrists
+ * free and him gone or hugging her (five of five). Close from above it did, three of three: his hands holding her
+ * wrists above her head, his face out of the picture. So that picture is taken close, from above, and it's no longer
+ * a set-down view of the room (no Fixed View, upright).
+ * @param {string} prompt
+ * @returns {{ prompt: string, changed: boolean }}
+ */
+export function pinnedClose(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const pinned = tags.some(tag => /^holding another's wrists?$/i.test(tag)) && tags.some(tag => /^(?:arms above head|pinned)$/i.test(tag));
+    const onBack = tags.some(tag => /^(?:on back|lying on back|missionary|mating press)$/i.test(tag));
+    if (!pinned || !onBack || !isSexAct(tags)) {
+        return { prompt: String(prompt ?? ''), changed: false };
+    }
+    // (her legs locked round him can't show from above: leg lock and crossed ankles crossed her legs in front of her)
+    const kept = tags.filter(tag => !ROOM_SHOT.test(tag) && !/^(?:silhouette|hug|leg lock|crossed ankles)$/i.test(tag) && !LEGS_AROUND.test(tag));
+    kept.push(...['from above', 'upper body', 'faceless male', 'head out of frame'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    // (and his hands on her wrists said first: with the tags alone they held one wrist or her hips, and the writer's
+    // "her legs locked round the hips of a man" put both his hands on her hips, three of three)
+    // Said the way that held three of three (one large hand on both wrists), and the writer's own sentence of the pose
+    // goes: "his hands hold her wrists" with it put them on her hips again, three of three
+    const said = (start < 0 ? [] : all.slice(start)).filter(piece => !/\b(?:wrists?|pinned|hips|legs (?:locked|wrapped|hooked))\b/i.test(piece));
+    return { prompt: [...kept, 'Seen from above, she lies on her back with both wrists held down above her head by a man\'s large hand, the man over her with his head out of the frame.', ...said].join(', '), changed: true };
+}
 
 /**
  * Her legs wrapped around him as she lies on her back, both of them seen whole: leg lock alone came out as her legs

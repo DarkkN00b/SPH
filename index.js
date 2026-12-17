@@ -106,6 +106,9 @@ import {
     asFrame,
     isVideoStill,
     addSexHeat,
+    pinnedWrists,
+    noShadowMan,
+    pinnedClose,
     addCondom,
     wornCondom,
     penisBesideFace,
@@ -1978,7 +1981,26 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
                 sideView = overEdge.side;
                 return overEdge.prompt;
             }],
+            // Her wrists held down above her head in the tags the model knows, before the leg lock reads them
+            ['pinnedWrists', prompt => pinnedWrists(prompt)],
             ['fixLegLock', prompt => fixLegLock(prompt)],
+            // From a phone set down her pinned wrists never held: that picture is taken close, from above, upright
+            ['pinnedClose', (prompt) => {
+                if (cameraMode !== 'propped') {
+                    return null;
+                }
+                const close = pinnedClose(prompt);
+                if (!close.changed) {
+                    return null;
+                }
+                cameraMode = 'other';
+                // (his hands holding her wrists reach in from where the camera is: the set-down phone's ban on them
+                // put his hands on her hips, three of three)
+                avoid.splice(0, avoid.length, ...avoid.filter(tag => tag !== 'pov hands'));
+                return close.prompt;
+            }],
+            // A man hidden as a silhouette outside a kiss: his face out of the picture instead (the tag drew him dark-skinned or not at all)
+            ['noShadowMan', prompt => noShadowMan(prompt)],
             ['addSkinContrast', prompt => addSkinContrast(prompt)],
             ['bareForAct', prompt => bareForAct(prompt)],
             ['showPussy', prompt => showPussy(prompt)],
