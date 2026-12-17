@@ -120,18 +120,6 @@
     font-variant-numeric: tabular-nums;
 }
 
-/* Description under a picture opened in the image viewer */
-.img_enlarged_container .pp_viewer_caption {
-    max-width: min(90vw, 600px);
-    margin: 0.5em auto 0;
-    padding: 0.4em 0.8em;
-    border-radius: 10px;
-    background: var(--SmartThemeBlurTintColor, rgba(0, 0, 0, 0.6));
-    font-size: 0.9em;
-    font-style: italic;
-    text-align: center;
-}
-
 /* The camera button is only for the character's messages */
 #chat .mes[is_user="true"] .pp_send_photo,
 #chat .mes[is_system="true"] .pp_send_photo {

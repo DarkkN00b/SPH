@@ -4825,9 +4825,6 @@ function onPictureClick(event) {
         return;
     }
     const context = getContext();
-    const messageId = Number(image.closest('.mes')?.getAttribute('mesid'));
-    const photo = getPhotos(context.chat[messageId])[image.getAttribute('data-pp-key') ?? ''];
-
     const enlarged = document.createElement('img');
     enlarged.src = image.getAttribute('src') ?? '';
     enlarged.alt = image.getAttribute('alt') ?? '';
@@ -4837,14 +4834,9 @@ function onPictureClick(event) {
     holder.append(enlarged);
     const container = document.createElement('div');
     container.classList.add('img_enlarged_container');
+    // The picture alone: its description under it covered half the screen on a phone (the user's call); it's still
+    // under the picture in the chat
     container.append(holder);
-    if (photo?.description) {
-        const caption = document.createElement('div');
-        caption.classList.add('pp_viewer_caption');
-        caption.textContent = photo.kind === 'pov' ? `👁 You see: ${photo.description}` : `📷 ${KIND_LABELS[photo.kind] ?? 'Photo'}: ${photo.description}`;
-        caption.addEventListener('click', e => e.stopPropagation());
-        container.append(caption);
-    }
     enlarged.addEventListener('click', (e) => {
         enlarged.classList.toggle('zoomed');
         e.stopPropagation();

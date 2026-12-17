@@ -3583,10 +3583,11 @@ export function wetWithSpit(prompt) {
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const sentence = start < 0 ? [] : all.slice(start);
-    if (!tags.some(tag => /^(?:fellatio|deepthroat|irrumatio|licking penis|blowjob)$/i.test(tag))) {
+    // (and his cock on her tongue or lips for the finish, her hand pumping it: dry in the user's Ayla chat)
+    if (!tags.some(tag => /^(?:fellatio|deepthroat|irrumatio|licking penis|blowjob|penis on tongue|tongue on penis|penis in mouth|penis on lips|kissing penis|penis to mouth)$/i.test(tag))) {
         return String(prompt ?? '');
     }
-    const add = ['saliva', 'saliva trail'].filter(tag => !tags.some(own => own.toLowerCase() === tag));
+    const add = ['saliva', 'saliva trail', 'saliva on penis'].filter(tag => !tags.some(own => own.toLowerCase() === tag));
     return [...tags, ...add, ...sentence, 'His shaft glistens wet with her spit, strings of saliva stretching between her lips and his cock.'].join(', ');
 }
 
@@ -4253,7 +4254,10 @@ export function noShadowMan(prompt) {
     const kiss = tags.some(tag => KISS_TAG.test(tag));
     const man = tags.some(tag => /^(?:\d\+?boys?|1boy|multiple boys|hetero)$/i.test(tag));
     const said = sentence.some(piece => /\bsilhouette\b/i.test(piece));
-    if (kiss || !man || !(tags.some(tag => /^silhouette$/i.test(tag)) || said)) {
+    // (both of them dark shapes against a lit curtain or window is a silhouette scene, not him hidden: it stays)
+    const both = sentence.some(piece => /\b(?:both|their|two|couple)\b[^.]*\bsilhouettes?\b|\bsilhouettes\b|\bsilhouetted\b[^.]*\b(?:both|together)\b/i.test(piece))
+        || (tags.some(tag => /^backlighting$/i.test(tag)) && tags.some(tag => /^(?:curtains|see-through curtains|window|shoji|sliding doors?|against glass)$/i.test(tag)));
+    if (kiss || both || !man || !(tags.some(tag => /^silhouette$/i.test(tag)) || said)) {
         return String(prompt ?? '');
     }
     const kept = tags.filter(tag => !/^(?:silhouette|backlighting)$/i.test(tag));
@@ -6050,6 +6054,12 @@ export const LORA_PRESETS = [
     // training images are tagged loli: the pictures came out as the same adult women, and the child negatives stay
     { label: 'Pussy Grip', match: /pussy[\s_-]*grip|anal[\s_-]*grip|^pa[\s_-]*grip$/i, architecture: 'anima',
         when: 'pussy grip, anal grip, extremely pussy grip, extremely anal grip', strength: 0.8 },
+    // Silhouette Sex (civitai.com/models/830722, v1.0 Anima; the user's upload "Silouhette s 2"): the two of them as dark
+    // shapes against a lit curtain or window. The plain model already did the lamp-lit curtain; against a night window it
+    // made the couple whole and clean where the plain one drew a giant man reaching in (2026-12-17). Its author: 0.6 to
+    // 1; at 0.8 it softened the act toward an embrace, so 0.7
+    { label: 'Silhouette Sex', match: /silouhette|silhouette[\s_-]*sex/i, architecture: 'anima',
+        when: 'silhouette + sex, silhouette + vaginal, silhouette + standing sex, silhouette + sex from behind, silhouette + cowgirl position, silhouette + fellatio', strength: 0.7 },
     // (its author says it can garble limbs in sex, so with him inside her Pussy Grip takes over)
     { label: 'Better Pussy', match: /^ps1$|better[\s_-]*pussy|pussy[\s_-]*(?:and|&)[\s_-]*anus/i, architecture: 'anima',
         when: 'pussy grip, anal grip = 0; pussy, spread pussy, pussy focus, vulva, cum in pussy, cumdrip, anus, presenting', add: 'vulva', strength: 0.7 },

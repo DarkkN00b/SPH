@@ -1,6 +1,6 @@
 {
- "version": "2026-12-13T18:36:20.550Z",
- "exportedFrom": "",
+ "version": "2026-12-17T00:41:27.613Z",
+ "exportedFrom": "pp-mxm75wtf-e3pl019p",
  "note": "Phone Photos settings without the Kyrune key. Applied once per version on any other install; paste your key in the panel.",
  "settings": {
   "enabled": true,
@@ -32,7 +32,7 @@
   "styleQuality": true,
   "styleTags": "",
   "source": "kyrune",
-  "promptProfile": "3e920fb5-b0e6-4d3e-bf24-498e1903682a",
+  "promptProfile": "5f500f0a-e49e-4a72-83b8-61d913775d2d",
   "useTracker": true,
   "styleOverrides": {
    "anima": {
@@ -45,103 +45,6 @@
    "gf-mind": true
   },
   "basePrompts": {
-   "Emily.png": {
-    "name": "Emily",
-    "prompts": {
-     "anima": "1girl, short hair, red hair, blunt bangs, brown eyes, porcelain skin, medium breasts, thick thighs, plump ass",
-     "illustrious": "1girl, red hair, short hair, blunt bangs, bob cut, brown eyes, porcelain skin, medium breasts, thick thighs, plump ass, freckles"
-    },
-    "undressed": {
-     "anima": "shaved pussy, pink nipples",
-     "illustrious": "shaved pussy, pink nipples"
-    }
-   },
-   "Elena.png": {
-    "name": "Elena",
-    "prompts": {
-     "anima": "1girl, blonde hair, medium hair, green eyes, freckles, athletic build, medium breasts"
-    },
-    "undressed": {
-     "anima": ""
-    }
-   },
-   "persona:John": {
-    "name": "John",
-    "prompts": {
-     "anima": "1boy, short hair, dark brown hair, hazel eyes, green eyes, pale skin, lean, athletic"
-    },
-    "auto": true,
-    "kind": "persona",
-    "undressed": {
-     "anima": "uncut penis, pubic hair, medium balls, medium penis"
-    }
-   },
-   "Ayla.png": {
-    "name": "Ayla",
-    "prompts": {
-     "anima": "1girl, brown hair, very long hair, straight hair, thick eyebrows, brown eyes, fair skin, curvy, large breasts, ear piercing"
-    },
-    "auto": true,
-    "undressed": {
-     "anima": "dark nipples, shaved pussy"
-    }
-   },
-   "Amara.png": {
-    "name": "Amara",
-    "prompts": {
-     "anima": "1girl, mature female, black hair, long hair, curly hair, brown eyes, dark skin, dark-skinned female, curvy, large breasts, wide hips"
-    },
-    "auto": true,
-    "undressed": {
-     "anima": "dark nipples, pubic hair"
-    }
-   },
-   "cast:Amara.png:Luca": {
-    "name": "Luca",
-    "prompts": {
-     "anima": "1boy, brown hair, medium hair, wavy hair, brown eyes, fair skin, stubble, slim, tall"
-    },
-    "auto": true,
-    "kind": "cast",
-    "owner": "Amara.png",
-    "undressed": {
-     "anima": ""
-    }
-   },
-   "cast:Amara.png:Pepperbird": {
-    "name": "Pepperbird",
-    "prompts": {
-     "anima": "1girl, black hair, short hair, curly hair, brown eyes, dark skin, tall, muscular, toned, medium breasts"
-    },
-    "auto": true,
-    "kind": "cast",
-    "owner": "Amara.png",
-    "undressed": {
-     "anima": "shaved pussy, pubic tattoo"
-    }
-   },
-   "Tsubame.png": {
-    "name": "Tsubame",
-    "prompts": {
-     "anima": "1girl, terasumc tsubame, mature female, brown hair, long hair, twintails, blunt bangs, sidelocks, blue eyes, fang, fair skin, ear piercing, black earrings, slim waist, large breasts"
-    },
-    "auto": true,
-    "undressed": {
-     "anima": "pink nipples, shaved pussy"
-    }
-   },
-   "cast:Tsubame.png:Youta": {
-    "name": "Youta",
-    "prompts": {
-     "anima": "1boy, black hair, short hair, mole under eye, tan skin, muscular, tall, broad shoulders"
-    },
-    "auto": true,
-    "kind": "cast",
-    "owner": "Tsubame.png",
-    "undressed": {
-     "anima": ""
-    }
-   },
    "Tsubame-Bull.png": {
     "name": "Tsubame",
     "prompts": {
@@ -152,88 +55,47 @@
      "anima": "pink nipples, shaved pussy"
     }
    },
-   "cast:Ayla.png:Can": {
-    "name": "Can",
+   "persona:John": {
+    "name": "John",
     "prompts": {
-     "anima": "1boy, black hair, short hair, brown eyes, tan skin, stubble, muscular"
+     "anima": "1boy, dark brown hair, short hair, messy hair, hazel eyes, green eyes, pale skin, lean, athletic, adult, male focus"
+    },
+    "auto": true,
+    "kind": "persona",
+    "undressed": {
+     "anima": "pubic hair, uncut penis, veins on penis, large penis, medium testicles, NONE"
+    }
+   },
+   "cast:Tsubame-Bull.png:Phone": {
+    "name": "Phone",
+    "prompts": {
+     "anima": ""
     },
     "auto": true,
     "kind": "cast",
-    "owner": "Ayla.png",
+    "owner": "Tsubame-Bull.png",
     "undressed": {
      "anima": ""
     }
    },
-   "Paula.png": {
-    "name": "Paula",
+   "Sasha.png": {
+    "name": "Sasha",
     "prompts": {
-     "anima": "1girl, blonde hair, long hair, straight hair, grey eyes, fair skin, mole on cheek, tall female, slim, long legs, large breasts"
+     "anima": "1girl, black hair, very long hair, straight hair, grey eyes, pale skin, eyebrow piercing, tall female, slim, long legs, large breasts"
     },
     "auto": true,
     "undressed": {
      "anima": "pink nipples, shaved pussy"
     }
    },
-   "cast:Paula.png:Aaron": {
-    "name": "Aaron",
+   "Clara-Bull.png": {
+    "name": "Clara",
     "prompts": {
-     "anima": "1boy, black hair, short hair, blue eyes, fair skin, slim, muscular"
-    },
-    "auto": true,
-    "kind": "cast",
-    "owner": "Paula.png",
-    "undressed": {
-     "anima": ""
-    }
-   },
-   "Seoyeon-Bull.png": {
-    "name": "Seoyeon",
-    "prompts": {
-     "anima": "1girl, light brown hair, long hair, wavy hair, brown eyes, fair skin, ear piercing, slim, long legs, large breasts"
+     "anima": "1girl, blonde hair, long hair, straight hair, green eyes, fair skin, slim, long legs, large breasts"
     },
     "auto": true,
     "undressed": {
      "anima": "pink nipples, shaved pussy"
-    }
-   },
-   "Mira-Bull.png": {
-    "name": "Mira",
-    "prompts": {
-     "anima": "1girl, mature female, black hair, long hair, straight hair, grey eyes, mole under eye, pale skin, tall female, slim, small breasts, shoulder tattoo"
-    },
-    "auto": true,
-    "undressed": {
-     "anima": "pink nipples, pubic hair"
-    }
-   },
-   "Zoe-Bull.png": {
-    "name": "Zoe",
-    "prompts": {
-     "anima": "1girl, pink hair, very long hair, straight hair, blue eyes, fair skin, ear piercing, slim, long legs, large breasts"
-    },
-    "auto": true,
-    "undressed": {
-     "anima": "pink nipples, shaved pussy"
-    }
-   },
-   "Ingrid-Bull.png": {
-    "name": "Ingrid",
-    "prompts": {
-     "anima": "1girl, platinum blonde hair, very long hair, straight hair, blue eyes, pale skin, tall female, slim, long legs, large breasts"
-    },
-    "auto": true,
-    "undressed": {
-     "anima": "pink nipples, shaved pussy"
-    }
-   },
-   "Yui-Bull.png": {
-    "name": "Yui",
-    "prompts": {
-     "anima": "1girl, brown hair, long hair, straight hair, swept bangs, brown eyes, fair skin, slim, long legs, large breasts"
-    },
-    "auto": true,
-    "undressed": {
-     "anima": "pink nipples, pubic hair"
     }
    },
    "Ayla-Bull.png": {
@@ -243,7 +105,17 @@
     },
     "auto": true,
     "undressed": {
-     "anima": "dark nipples, shaved pussy"
+     "anima": "brown nipples, shaved pussy"
+    }
+   },
+   "Valentina-Bull.png": {
+    "name": "Valentina",
+    "prompts": {
+     "anima": "1girl, mature female, red hair, very long hair, wavy hair, green eyes, olive skin, mole on breast, red lips, slim, long legs, large breasts"
+    },
+    "auto": true,
+    "undressed": {
+     "anima": "pink nipples, shaved pussy"
     }
    }
   },
@@ -255,10 +127,10 @@
   "removedCards": {},
   "tracker": {
    "enabled": true,
-   "profile": "",
+   "profile": "5f500f0a-e49e-4a72-83b8-61d913775d2d",
    "inject": true,
    "depth": 1,
-   "profileName": ""
+   "profileName": "Claude Sonnet"
   },
   "sheets": [
    {
@@ -1563,7 +1435,8 @@
     "category": "Style",
     "strength": 1,
     "when": "flat chest, small breasts, prone bone, lying on stomach, on stomach, top-down bottom-up, face down, breasts squished = 0; nipples, areolae, topless, bare breasts, breasts out, exposed breasts, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude",
-    "add": "breasts"
+    "add": "breasts",
+    "presetChecked": "1|flat chest, small breasts, prone bone, lying on stomach, on stomach, top-down bottom-up, face down, breasts squished = 0; nipples, areolae, topless, bare breasts, breasts out, exposed breasts, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude|breasts"
    },
    {
     "id": "user:28939270d1d2ff95",
@@ -1571,8 +1444,9 @@
     "architecture": "anima",
     "category": "Style",
     "strength": 0.7,
-    "when": "female pov",
-    "add": "female pov looking down her breasts"
+    "when": "female pov + handjob, female pov + holding penis, female pov + penis grab, female pov + hand on penis, female pov + fellatio, female pov + licking penis, female pov + deepthroat, female pov + ball licking = 0; female pov",
+    "add": "female pov looking down her breasts",
+    "presetChecked": "0.7|female pov + handjob, female pov + holding penis, female pov + penis grab, female pov + hand on penis, female pov + fellatio, female pov + licking penis, female pov + deepthroat, female pov + ball licking = 0; female pov|female pov looking down her breasts"
    },
    {
     "id": "user:83e41e6eb611f401",
@@ -1580,8 +1454,9 @@
     "architecture": "anima",
     "category": "Style",
     "strength": 0.5,
-    "when": "flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach, cum on breasts, penis on breasts, paizuri = 0; nude + lying on back, completely nude + lying on back, topless + lying on back, nipples + lying on back, bare breasts + lying on back, breasts out + lying on back, nude + on back, completely nude + on back, topless + on back, nipples + on back, bare breasts + on back, breasts out + on back, nude + lying on side, completely nude + lying on side, topless + lying on side, nipples + lying on side, bare breasts + lying on side, breasts out + lying on side, nude + on side, completely nude + on side, topless + on side, nipples + on side, bare breasts + on side, breasts out + on side, nude + lying, completely nude + lying, topless + lying, nipples + lying, bare breasts + lying, breasts out + lying, nude + missionary, completely nude + missionary, topless + missionary, nipples + missionary, bare breasts + missionary, breasts out + missionary, nude + mating press, completely nude + mating press, topless + mating press, nipples + mating press, bare breasts + mating press, breasts out + mating press, breasts apart",
-    "add": "sagging breasts, breasts apart"
+    "when": "flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach, face down, top-down bottom-up, breasts squished, cum on breasts, penis on breasts, paizuri = 0; nude + lying on back, completely nude + lying on back, topless + lying on back, nipples + lying on back, bare breasts + lying on back, breasts out + lying on back, nude + on back, completely nude + on back, topless + on back, nipples + on back, bare breasts + on back, breasts out + on back, nude + lying on side, completely nude + lying on side, topless + lying on side, nipples + lying on side, bare breasts + lying on side, breasts out + lying on side, nude + on side, completely nude + on side, topless + on side, nipples + on side, bare breasts + on side, breasts out + on side, nude + lying, completely nude + lying, topless + lying, nipples + lying, bare breasts + lying, breasts out + lying, nude + missionary, completely nude + missionary, topless + missionary, nipples + missionary, bare breasts + missionary, breasts out + missionary, nude + mating press, completely nude + mating press, topless + mating press, nipples + mating press, bare breasts + mating press, breasts out + mating press, breasts apart",
+    "add": "sagging breasts, breasts apart",
+    "presetChecked": "0.5|flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach, face down, top-down bottom-up, breasts squished, cum on breasts, penis on breasts, paizuri = 0; nude + lying on back, completely nude + lying on back, topless + lying on back, nipples + lying on back, bare breasts + lying on back, breasts out + lying on back, nude + on back, completely nude + on back, topless + on back, nipples + on back, bare breasts + on back, breasts out + on back, nude + lying on side, completely nude + lying on side, topless + lying on side, nipples + lying on side, bare breasts + lying on side, breasts out + lying on side, nude + on side, completely nude + on side, topless + on side, nipples + on side, bare breasts + on side, breasts out + on side, nude + lying, completely nude + lying, topless + lying, nipples + lying, bare breasts + lying, breasts out + lying, nude + missionary, completely nude + missionary, topless + missionary, nipples + missionary, bare breasts + missionary, breasts out + missionary, nude + mating press, completely nude + mating press, topless + mating press, nipples + mating press, bare breasts + mating press, breasts out + mating press, breasts apart|sagging breasts, breasts apart"
    },
    {
     "id": "user:af41ca4f67ca50ef",
@@ -1589,8 +1464,9 @@
     "architecture": "anima",
     "category": "Style",
     "strength": 0.8,
-    "when": "top-down bottom-up, face down, head on bed, breasts squished, lying on stomach, on stomach, prone bone = 0; hanging breasts, nude + all fours, completely nude + all fours, topless + all fours, nipples + all fours, bare breasts + all fours, breasts out + all fours, nude + doggystyle, completely nude + doggystyle, topless + doggystyle, nipples + doggystyle, bare breasts + doggystyle, breasts out + doggystyle, nude + bent over, completely nude + bent over, topless + bent over, nipples + bent over, bare breasts + bent over, breasts out + bent over",
-    "add": "hanging breasts"
+    "when": "small breasts, flat chest, top-down bottom-up, face down, head on bed, breasts squished, lying on stomach, on stomach, prone bone = 0; hanging breasts, nude + all fours, completely nude + all fours, topless + all fours, nipples + all fours, bare breasts + all fours, breasts out + all fours, nude + doggystyle, completely nude + doggystyle, topless + doggystyle, nipples + doggystyle, bare breasts + doggystyle, breasts out + doggystyle, nude + bent over, completely nude + bent over, topless + bent over, nipples + bent over, bare breasts + bent over, breasts out + bent over",
+    "add": "hanging breasts",
+    "presetChecked": "0.8|small breasts, flat chest, top-down bottom-up, face down, head on bed, breasts squished, lying on stomach, on stomach, prone bone = 0; hanging breasts, nude + all fours, completely nude + all fours, topless + all fours, nipples + all fours, bare breasts + all fours, breasts out + all fours, nude + doggystyle, completely nude + doggystyle, topless + doggystyle, nipples + doggystyle, bare breasts + doggystyle, breasts out + doggystyle, nude + bent over, completely nude + bent over, topless + bent over, nipples + bent over, bare breasts + bent over, breasts out + bent over|hanging breasts"
    },
    {
     "id": "user:7c20aa4a97006738",
@@ -1599,7 +1475,8 @@
     "category": "Style",
     "strength": 0.6,
     "when": "grabbing another's breast, grabbing another's breasts, grabbing own breast, grabbing own breasts, hand on another's breast, hands on another's breast, hands on another's breasts, hand on breast, hands on breasts, breast grab, breast hold, groping, guided breast grab, grabbing from behind, grabbing another's ass, grabbing own ass, hand on another's ass, hands on another's ass, ass grab, grabbing another's thigh, grabbing own thigh, hand on another's thigh, hands on another's thighs, thigh grab",
-    "add": "grabbing another's breast, grabbing another's breasts, grabbing own breast, grabbing own breasts, hand on another's breast, hands on another's breast, hands on another's breasts, hand on breast, hands on breasts, breast grab, breast hold, groping = breast grab, fingers_sinking_in_breast, breast_grab_skindentation; grabbing another's ass, grabbing own ass, hand on another's ass, hands on another's ass, ass grab = ass grab, fingers_sinking_in_ass, ass_grab_skindentation; grabbing another's thigh, grabbing own thigh, hand on another's thigh, hands on another's thighs, thigh grab = thigh grab, fingers_sinking_in_thigh, thigh_grab_skindentation"
+    "add": "grabbing another's breast, grabbing another's breasts, grabbing own breast, grabbing own breasts, hand on another's breast, hands on another's breast, hands on another's breasts, hand on breast, hands on breasts, breast grab, breast hold, groping = breast grab, fingers_sinking_in_breast, breast_grab_skindentation; grabbing another's ass, grabbing own ass, hand on another's ass, hands on another's ass, ass grab = ass grab, fingers_sinking_in_ass, ass_grab_skindentation; grabbing another's thigh, grabbing own thigh, hand on another's thigh, hands on another's thighs, thigh grab = thigh grab, fingers_sinking_in_thigh, thigh_grab_skindentation",
+    "presetChecked": "0.6|grabbing another's breast, grabbing another's breasts, grabbing own breast, grabbing own breasts, hand on another's breast, hands on another's breast, hands on another's breasts, hand on breast, hands on breasts, breast grab, breast hold, groping, guided breast grab, grabbing from behind, grabbing another's ass, grabbing own ass, hand on another's ass, hands on another's ass, ass grab, grabbing another's thigh, grabbing own thigh, hand on another's thigh, hands on another's thighs, thigh grab|grabbing another's breast, grabbing another's breasts, grabbing own breast, grabbing own breasts, hand on another's breast, hands on another's breast, hands on another's breasts, hand on breast, hands on breasts, breast grab, breast hold, groping, guided breast grab, grabbing from behind = breast grab, fingers_sinking_in_breast, breast_grab_skindentation; grabbing another's ass, grabbing own ass, hand on another's ass, hands on another's ass, ass grab = ass grab, fingers_sinking_in_ass, ass_grab_skindentation; grabbing another's thigh, grabbing own thigh, hand on another's thigh, hands on another's thighs, thigh grab = thigh grab, fingers_sinking_in_thigh, thigh_grab_skindentation"
    },
    {
     "id": "user:c9daae46fd4f9721",
@@ -1608,7 +1485,8 @@
     "category": "Style",
     "strength": 0.8,
     "when": "female pov, on back, lying on back, missionary, lying = 0; reaching towards viewer, outstretched arm, outstretched hand, reaching out, hand towards viewer, incoming hug, foreshortening, fisheye, perspective, low angle, high angle, dynamic angle, extreme angle, worm's-eye view, dutch angle",
-    "add": "foreshortening"
+    "add": "foreshortening",
+    "presetChecked": "0.8|female pov, on back, lying on back, missionary, lying = 0; reaching towards viewer, outstretched arm, outstretched hand, reaching out, hand towards viewer, incoming hug, foreshortening, fisheye, perspective, low angle, high angle, dynamic angle, extreme angle, worm's-eye view, dutch angle|foreshortening"
    },
    {
     "id": "user:d83a6b17ac48c8cb",
@@ -1617,7 +1495,8 @@
     "category": "Style",
     "strength": 1,
     "when": "female pov = 0; pov + facesitting, pov + sitting on face",
-    "add": "@facesittingpov, from below, looking down at viewer"
+    "add": "@facesittingpov, from below, looking down at viewer",
+    "presetChecked": "1|female pov = 0; pov + facesitting, pov + sitting on face|@facesittingpov, from below, looking down at viewer"
    },
    {
     "id": "user:9b8833de4ba66e01",
@@ -1626,7 +1505,8 @@
     "category": "Style",
     "strength": 0.8,
     "when": "guided penetration",
-    "add": "guided penetration, penis"
+    "add": "guided penetration, penis",
+    "presetChecked": "0.8|guided penetration|guided penetration, penis"
    },
    {
     "id": "user:798c09494ca9f6aa",
@@ -1635,7 +1515,8 @@
     "category": "Style",
     "strength": 1,
     "when": "female pov = 0; pov + footjob",
-    "add": "footjob, male pov"
+    "add": "footjob, male pov",
+    "presetChecked": "1|female pov = 0; pov + footjob|footjob, male pov"
    },
    {
     "id": "user:46a1405f5d36d4f6",
@@ -1644,7 +1525,8 @@
     "category": "Style",
     "strength": 0.7,
     "when": "pov = 0; upside-down + fellatio, upside-down + irrumatio, upside-down + deepthroat, upside down + fellatio, upside down + irrumatio, upside down + deepthroat",
-    "add": "upside-down head, head off edge of bed"
+    "add": "upside-down head, head off edge of bed",
+    "presetChecked": "0.7|pov = 0; upside-down + fellatio, upside-down + irrumatio, upside-down + deepthroat, upside down + fellatio, upside down + irrumatio, upside down + deepthroat|upside-down head, head off edge of bed"
    },
    {
     "id": "user:5792552ffc12375a",
@@ -1653,7 +1535,8 @@
     "category": "Style",
     "strength": 0.8,
     "when": "pov + guided breast grab",
-    "add": "guided breast grab"
+    "add": "guided breast grab",
+    "presetChecked": "0.8|pov + guided breast grab|guided breast grab"
    },
    {
     "id": "user:e2c25276d5542716",
@@ -1662,7 +1545,8 @@
     "category": "Style",
     "strength": 1,
     "when": "hand under clothes, hand under shirt, groping under clothes",
-    "add": "breast grab, hand under clothes"
+    "add": "breast grab, hand under clothes",
+    "presetChecked": "1|hand under clothes, hand under shirt, groping under clothes|breast grab, hand under clothes"
    },
    {
     "id": "user:e3f7882f57ddf3b2",
@@ -1671,7 +1555,8 @@
     "category": "Style",
     "strength": 0.8,
     "when": "used condom on penis, condom on penis + used condom",
-    "add": "used condom on penis"
+    "add": "used condom on penis",
+    "presetChecked": "0.8|used condom on penis, condom on penis + used condom|used condom on penis"
    },
    {
     "id": "user:6f7fb1f812084832",
@@ -1680,7 +1565,8 @@
     "category": "Style",
     "strength": 1,
     "when": "pov = 0; licking testicles, testicle sucking",
-    "add": "balllicking, penis on face"
+    "add": "balllicking, penis on face",
+    "presetChecked": "1|pov = 0; licking testicles, testicle sucking|balllicking, penis on face"
    },
    {
     "id": "user:578d8cd9382729fc",
@@ -1689,7 +1575,8 @@
     "category": "Style",
     "strength": 0.9,
     "when": "pulling out + cum in pussy, pulling out + cumdrip, pulling out + cum string, pulling out + cum in ass, pulling out + cum in mouth, pulling out penis + cum in pussy, pulling out penis + cumdrip, pulling out penis + cum string, pulling out penis + cum in ass, pulling out penis + cum in mouth",
-    "add": "ctrail_a, pulling out penis, penis, cum string; cum in pussy, cumdrip = vtp_a, after sex; cum in ass = atp_a, after anal; cum in mouth = mtp_a, after oral"
+    "add": "ctrail_a, pulling out penis, penis, cum string; cum in pussy, cumdrip = vtp_a, after sex; cum in ass = atp_a, after anal; cum in mouth = mtp_a, after oral",
+    "presetChecked": "0.9|pulling out + cum in pussy, pulling out + cumdrip, pulling out + cum string, pulling out + cum in ass, pulling out + cum in mouth, pulling out penis + cum in pussy, pulling out penis + cumdrip, pulling out penis + cum string, pulling out penis + cum in ass, pulling out penis + cum in mouth|ctrail_a, pulling out penis, penis, cum string; cum in pussy, cumdrip = vtp_a, after sex; cum in ass = atp_a, after anal; cum in mouth = mtp_a, after oral"
    },
    {
     "id": "user:c03c1f74f86b517d",
@@ -1698,7 +1585,8 @@
     "category": "Style",
     "strength": 0.5,
     "when": "phone on floor = 0.8; phone near = 0.3; phone set down",
-    "add": "fixed perspective view; from side = side perspective view"
+    "add": "fixed perspective view; from side = side perspective view",
+    "presetChecked": "0.5|phone on floor = 0.8; phone near = 0.3; phone set down|fixed perspective view; from side = side perspective view"
    },
    {
     "id": "user:ba14d22dd77eb89a",
@@ -1707,7 +1595,8 @@
     "category": "Style",
     "strength": 0.6,
     "when": "very sweaty = 0.8; sweaty = 0.6; sweat = 0.35",
-    "add": "@sweat; sweaty = sweaty; very sweaty = very sweaty"
+    "add": "@sweat; sweaty = sweaty; very sweaty = very sweaty",
+    "presetChecked": "0.6|very sweaty = 0.8; sweaty = 0.6; sweat = 0.35|@sweat; sweaty = sweaty; very sweaty = very sweaty"
    },
    {
     "id": "user:fca0aeee1104b7a1",
@@ -1716,7 +1605,8 @@
     "category": "Style",
     "strength": 0.6,
     "when": "spread pussy, pussy focus",
-    "add": "pussy juice"
+    "add": "pussy juice",
+    "presetChecked": "0.6|spread pussy, pussy focus|pussy juice"
    },
    {
     "id": "user:6c1971d231a6ef2a",
@@ -1725,13 +1615,32 @@
     "category": "Style",
     "strength": 1,
     "when": "pulling out, pulling out penis = 0; cum in mouth, cum on tongue, facial, cum on face, cum in pussy, creampie, cumdrip, cum overflow",
-    "add": "cum bubbles"
+    "add": "cum bubbles",
+    "presetChecked": "1|pulling out, pulling out penis = 0; cum in mouth, cum on tongue, facial, cum on face, cum in pussy, creampie, cumdrip, cum overflow|cum bubbles"
+   },
+   {
+    "id": "user:e089479ef993e617",
+    "name": "PS1",
+    "architecture": "anima",
+    "category": "Character",
+    "strength": 0.7,
+    "when": "pussy, spread pussy, pussy focus, vulva, pussy juice on penis, cum in pussy, cumdrip, anus, presenting",
+    "add": "vulva",
+    "presetChecked": "0.7|pussy grip, anal grip = 0; pussy, spread pussy, pussy focus, vulva, cum in pussy, cumdrip, anus, presenting|vulva"
+   },
+   {
+    "id": "user:9567e6b5f3e86ddc",
+    "name": "Pussy grip and anal grip",
+    "architecture": "anima",
+    "category": "Style",
+    "strength": 0.8,
+    "when": "pussy grip, anal grip, extremely pussy grip, extremely anal grip"
    }
   ],
   "samplingByModel": {},
   "lorasRemoved": [],
   "retiredLorasOut": true,
   "upscale": "propped",
-  "promptProfileName": "IMAGES"
+  "promptProfileName": "Claude Sonnet"
  }
 }
