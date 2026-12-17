@@ -2805,10 +2805,14 @@ export function takenFromBehind(prompt, description = '') {
     const riding = tags.some(tag => /^(?:cowgirl position|girl on top|straddling|riding|reverse cowgirl position)$/i.test(tag));
     const kept = tags.filter(tag => !/^(?:from front|looking at viewer|facing viewer|eye contact|straight-on)$/i.test(tag))
         .map(tag => (riding && /^cowgirl position$/i.test(tag) ? 'reverse cowgirl position' : tag));
-    kept.push(...['from behind', 'back', 'facing away', ...(riding ? ['reverse cowgirl position'] : [])].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    // (from the pillow, riding him, it's his own view lying down: from behind alone drew him half sitting up)
+    const hisHead = riding && /\b(?:pillow|his head|where he lies|beneath her|under her)\b/i.test(said);
+    kept.push(...['from behind', 'back', 'facing away', ...(riding ? ['reverse cowgirl position'] : []), ...(hisHead ? ['pov', 'lying on back', 'sex from behind', 'ass'] : [])]
+        .filter(tag => !kept.some(own => own.toLowerCase() === tag)));
     const other = /\b(?:camera|phone)\b[^.,]{0,30}\b(?:on|against|propped on)\b[^.,]{0,10}\b(?:the )?(dresser|nightstand|shelf|desk|table|lamp|wall)\b/i.exec(said);
     const sentence = (start < 0 ? [] : all.slice(start)).map(piece => piece.replace(/\bfacing the camera\b/gi, 'facing away from the viewer'));
-    return [...kept, ...sentence, ...(other ? [`Ahead of her, her phone stands on the ${other[1].toLowerCase()} filming her, its small red recording light on.`] : [])].join(', ');
+    const view = hisHead ? ['Seen from where his head lies on the pillow, looking down along his own body lying flat on his back on the bed, his chest at the bottom of the frame, as she rides him facing away.'] : [];
+    return [...kept, ...view, ...sentence, ...(other ? [`Ahead of her, her phone stands on the ${other[1].toLowerCase()} filming her, its small red recording light on.`] : [])].join(', ');
 }
 
 /** A face that says something in sex (bland ones, blush, open mouth, a smile, don't count) */
