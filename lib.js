@@ -2669,6 +2669,17 @@ export function roughSex(prompt, description = '') {
     const watching = kept.some(tag => /^looking at viewer$/i.test(tag));
     const add = ['rough sex', 'deep penetration', ...(lying ? ['sheet grab'] : []), ...(behind && !lying ? ["hands on another's hips"] : []),
         'moaning', 'mouth wide open', watching ? 'clenched teeth' : 'eyes squeezed shut', 'tears', 'very sweaty', 'motion lines'];
+    // Her bottom to the camera: it ripples with each thrust (the Thrust Ripple LoRA's trigger for this view)
+    const pov = tags.some(tag => POV_TAG.test(tag));
+    const side = tags.some(tag => /^(?:from side|profile|side view)$/i.test(tag));
+    const prone = tags.some(tag => /^(?:prone bone|lying on stomach|on stomach)$/i.test(tag));
+    const ripple = tags.some(tag => /^reverse cowgirl position$/i.test(tag)) ? 'Ripple reverse cowgirl'
+        : prone ? (pov && !side ? 'Ripple pronebone POV' : 'Ripple pronebone sideview')
+            : behind && tags.some(tag => /^standing sex$/i.test(tag)) ? 'Ripple standing doggystyle'
+                : behind ? (pov && !side ? 'Ripple doggystyle POV' : 'Ripple doggystyle sideview') : '';
+    if (ripple && tags.some(tag => /^(?:nude|completely nude|naked|ass|bottomless|bare ass)$/i.test(tag))) {
+        add.push('ass ripple', ripple);
+    }
     const line = `He takes her hard and deep, his hips slamming into her, her whole body jolting and her flesh rippling with the impact of each thrust${lying ? ', her fingers twisting in the sheets' : behind ? ', his hands gripping her hips' : ''}.`;
     return [...kept, ...add.filter(tag => !kept.some(own => own.toLowerCase() === tag)), ...sentence, line].join(', ');
 }
@@ -6504,6 +6515,21 @@ export const LORA_PRESETS = [
     // Better pussy and anus (civitai.com/models/2441235, v2.0 Anima; the user's upload is "PS1"): no trigger, 0.7 to 1
     // by its author and lower beside other LoRAs, helped by "vulva" in the prompt. Where her pussy is in the picture:
     // in the doggy test (2026-12-17) at 0.6 and 0.7 her lips wrapped round him instead of sitting beside him
+    // Ass ripple (civitai.com/models/2634049, Anima 1.0; the user's upload "SSRipple"): her bottom rippling with the impact
+    // of his thrust, trained on stills, with a trigger per view that roughSex adds (Ripple doggystyle POV / sideview,
+    // Ripple pronebone POV / sideview, Ripple reverse cowgirl, Ripple standing doggystyle). Not the retired one (2625147),
+    // which showed nothing in a still. For rough sex: the user wanted the impact of each thrust (2026-12-17)
+    { label: 'Thrust Ripple', match: /\bss[\s_-]*ripple\b|^ass[\s_-]*ripple[\s_-]*$/i, architecture: 'anima',
+        when: 'ass ripple', strength: 0.8 },
+    // Rough Sex / Fucked Senseless (civitai.com/models/1332917, Anima version; the user's upload "Fsenseless"): the
+    // pounded look of rough sex; FSSV1 its trigger
+    { label: 'Fucked Senseless', match: /fsenseless|fucked[\s_-]*sens(?:e)?less|fucked[\s_-]*silly/i, architecture: 'anima',
+        when: 'rough sex', add: 'FSSV1, fucked senseless', strength: 0.8 },
+    // Vacuum Rimjob (civitai.com/models/2753299, Anima; the user's upload "Anning"): her mouth on his ass, him on his back
+    // with his knees up or bent forward; "rimming, tongue" shows her tongue, about 1 by its author. Him on her is the
+    // Anilingus one. 6 of its 104 training images are tagged shota: the child negatives stay
+    { label: 'Her Rimming', match: /^anning$|vacuum[\s_-]*(?:anilingus|rimjob)/i, architecture: 'anima',
+        when: 'sucking anus, anilingus + penis, anilingus + testicles, anilingus + handjob', add: 'sucking anus, rimming, tongue', strength: 1 },
     // Pussy grip and anal grip (civitai.com/models/2631313, v1.0 Anima; the user's upload "PA Grip"): her flesh clinging
     // round his cock as he's inside her, where it shows; its triggers are the tags (pussy grip, anal grip; "extremely"
     // for puffier). At 0.8 on the doggy test (2026-12-17) it gripped him where PS1 only wrapped. About 14 of its ~230
@@ -6523,7 +6549,9 @@ export const LORA_PRESETS = [
         when: 'handjob, fellatio, penis, testicles, licking penis = 0; anilingus', add: 'AnilingusSP', strength: 0.8 },
     // (its author says it can garble limbs in sex, so with him inside her Pussy Grip takes over)
     { label: 'Better Pussy', match: /^ps1$|better[\s_-]*pussy|pussy[\s_-]*(?:and|&)[\s_-]*anus/i, architecture: 'anima',
-        when: 'pussy grip, anal grip = 0; pussy, spread pussy, pussy focus, vulva, cum in pussy, cumdrip, anus, presenting', add: 'vulva', strength: 0.7 },
+        when: 'pussy grip, anal grip = 0; pussy, spread pussy, pussy focus, vulva, cum in pussy, cumdrip, anus, spread anus, presenting', add: 'vulva', strength: 0.7,
+        wasWhen: ['pussy, spread pussy, pussy focus, vulva, pussy juice on penis, cum in pussy, cumdrip, anus, presenting',
+            'pussy grip, anal grip = 0; pussy, spread pussy, pussy focus, vulva, cum in pussy, cumdrip, anus, presenting'] },
     { label: 'Pussy Juice', match: /^p(?:ussy)?[\s_-]*juice(?![\s_-]*extraction)/i, architecture: 'anima',
         when: 'spread pussy, pussy focus', add: 'pussy juice', strength: 0.6, was: [1, 0.7],
         wasWhen: ['pussy juice, wet pussy, pussy juice trail, pussy juice drip', 'pussy juice drip, pussy juice trail = 0.85; wet pussy = 0.7; pussy juice = 0.5'] },
