@@ -621,7 +621,7 @@ export function composeNote(deck, card, state, { alt = false, proposal = null } 
         if (beat.kind === 'finish') parts.push(`${plan.turns > 0 ? 'If it comes to that' : 'If he comes in this reply'}, ${t ? `what she wants: ${t}` : 'she says what she wants'}.`);
         else if (beat.kind === 'twist') parts.push(`Something goes differently in this reply: ${t}.`);
         else if (beat.kind === 'redirect') parts.push(`She doesn't just go along tonight: ${t}.`);
-        else if (t) parts.push(plan.turns > 0 ? `When the moment allows, not forced: ${t}.` : `In this reply: ${t}.`);
+        else if (t) parts.push(plan.turns > 0 ? `When the moment allows, not forced: ${t}.` : `Now: ${t}.`);
         if (beat.kind === 'foreplay') parts.push('Nothing past that yet.');
         if (['act', 'position'].includes(beat.kind)) parts.push(plan.bare ? 'Nothing between them: that was asked and answered.' : 'With a condom.');
         if (beat.kind === 'act' && man?.cock === 'thicker') parts.push('He is thicker than she is used to, not longer, so the first push is slow.');
