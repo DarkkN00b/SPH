@@ -3591,17 +3591,32 @@ const ONLY_TIP_SAID = /\b(?:just|only)\s+(?:the\s+)?(?:tip|head)\b|\b(?:tip|head
 const TIP_SAID = /\b(?:teas|lick|kiss|flick|swirl)\w*\s+(?:(?:his|the|your|its)\s+(?:[\w-]+\s+)?)?(?:tip|head|cock|dick|penis|shaft|length|balls|him|it)\b|\b(?:tongue|lips?|mouth)\b[^.;,]{0,20}\b(?:around|over|on|under|along)\s+(?:just\s+)?(?:his|the|your|its)\s+(?:[\w'’-]+\s+){0,3}?(?:tip|head)\b/i;
 /** A sentence that already says how deep */
 const DEPTH_SHOWN = /\bhalf of his cock\b|\bhalf his length\b|\bhis whole length\b|\bpressed flat against his crotch\b|\bto meet her own fist\b/i;
+/** Seen from above or through his eyes, and not turned to the side (nor his view over the bed's edge, drawn from the side) */
+const ORAL_FROM_ABOVE = /^(?:from above|high angle|pov|male pov)$/i;
+const ORAL_FROM_SIDE = /^(?:from side|side view|profile|in profile|from below)$/i;
+/** Only the tip or head in so many words, or her teasing, licking or kissing it: the first halves of ONLY_TIP_SAID and TIP_SAID */
+const ONLY_TIP_NAMED = /\b(?:just|only)\s+(?:the\s+)?(?:tip|head)\b|\b(?:teas|lick|kiss|flick|swirl)\w*\s+(?:(?:his|the|your|its)\s+(?:[\w-]+\s+)?)?(?:tip|head|cock|dick|penis|shaft|length|balls|him|it)\b/i;
 
 /**
  * How deep he is in her mouth by the story's own words, the one reading of it that fixPovScene, strokesTheBase and
  * oralDepth all follow: up to her fist at the base, all the way (down her throat, to the base, her nose to his belly),
  * only the tip (teasing, licking, kissing it), or '' when it doesn't say; "only the head" in so many words wins over
  * her fist at the base and over deep words.
+ * Seen from above or through his eyes (by the tags), it's all the way unless the words say only the tip or head: from
+ * above "half his length" drew her lips on the tip, 3 of 3, and the deep wording the head inside her mouth, 3 of 3;
+ * nothing got past the head from above in 24 pictures (Ayla's photo from above, the user's call, 2026-12-18). Her lips
+ * "around the head of his cock" is no limit there: the deep wording is what draws that much. From the side, the words.
  * @param {string} said The description
+ * @param {string[]} [tags] The picture's tags, for the view
+ * @param {string} [own] The prompt's own sentences: "only the head" there is the tip from above too (his view's "just
+ *   the head" reaches the writer, not the description)
  * @returns {'fist' | 'deep' | 'tip' | ''}
  */
-function depthSaid(said) {
+function depthSaid(said, tags = [], own = '') {
     const text = String(said ?? '');
+    if (tags.some(tag => ORAL_FROM_ABOVE.test(tag)) && !tags.some(tag => ORAL_FROM_SIDE.test(tag) || OVER_EDGE.test(tag))) {
+        return ONLY_TIP_NAMED.test(text) || ONLY_TIP_NAMED.test(String(own ?? '')) ? 'tip' : 'deep';
+    }
     // (in that order: "her fist around the base of his cock… only the head is in her mouth" is the tip, ayla-replay2 #16)
     return TO_FIST_SAID.test(text) ? 'fist' : ONLY_TIP_SAID.test(text) ? 'tip' : DEEP_SAID.test(text) ? 'deep'
         : FIST_SAID.test(text) ? 'fist' : TIP_SAID.test(text) ? 'tip' : '';
@@ -3611,7 +3626,8 @@ function depthSaid(said) {
  * How much of him is in her mouth, by what the story says (depthSaid): the model draws a blowjob as the tip alone
  * (Sofia's frame, 2026-12-17). The tip when she teases, licks or kisses it (no deepthroat then, the writer's or
  * fixPovScene's); all of him when the story says deep or down her throat; otherwise about half, which drew a third to a
- * half on the test seeds. Nothing when a sentence already says how deep, or the writer's deepthroat stands unsaid.
+ * half on the test seeds; seen from above or through his eyes, all of him unless only the tip (depthSaid). Nothing
+ * when a sentence already says how deep, or the writer's deepthroat stands unsaid.
  * @param {string} prompt
  * @param {string} [description]
  * @returns {string}
@@ -3626,7 +3642,7 @@ export function oralDepth(prompt, description = '') {
     if (!sucking || has(/^(?:licking penis|kissing penis|penis on tongue|tongue out|cum on tongue|cum in mouth|after fellatio)$/i)) {
         return String(prompt ?? '');
     }
-    const depth = depthSaid(description);
+    const depth = depthSaid(description, tags, rest.join(' '));
     const deepthroat = has(/^deepthroat$/i);
     if (depth === 'tip') {
         // (her mouth on him still: deepthroat alone becomes fellatio)
@@ -5587,7 +5603,7 @@ export function fixPovScene(prompt, { doing = '', description = '', looks = '' }
     // then; her hand around it in the sentence is enough
     // ...as deep as the story says (depthSaid): only the tip, the writer's words stand and no deepthroat; all the way, her
     // face pressed into his crotch below says it; unsaid (or up to her fist), half of it
-    const depth = depthSaid(about);
+    const depth = depthSaid(about, tags, sentence.join(' '));
     if (depth === 'tip') {
         tags = tags.filter(tag => !/^deepthroat$/i.test(tag));
     }
@@ -5947,7 +5963,7 @@ export function strokesTheBase(prompt, description = '') {
     const sentence = start < 0 ? [] : all.slice(start);
     const said = sentence.join(' ');
     // (a real deepthroat leaves nothing to stroke; the deepthroat tag that only sinks half of it into her mouth does)
-    const depth = depthSaid(description);
+    const depth = depthSaid(description, tags, said);
     const deep = depth === 'deep' || (!depth && tags.some(tag => /^deepthroat$/i.test(tag)) && !/\bhalf of his cock\b/i.test(said));
     if (!tags.some(tag => /^(?:fellatio|blowjob|deepthroat)$/i.test(tag)) || tags.some(tag => HER_HANDS_GIVEN.test(tag) || HIS_CUM_ON_HER.test(tag))) {
         return String(prompt ?? '');
@@ -5956,6 +5972,12 @@ export function strokesTheBase(prompt, description = '') {
     const big = tags.some(tag => /^(?:large|huge|gigantic) breasts$/i.test(tag));
     // (him standing over her: his thighs are kept out of that view, which reads as him sitting, so his hips)
     const stands = tags.some(tag => /^(?:male feet|on floor)$/i.test(tag)) && tags.some(tag => /^standing$/i.test(tag));
+    const herHand = /\b(?:her|she)\b[^.]{0,40}\b(?:hand|hands|fist|fingers)\b[^.]{0,30}\b(?:around|on|stroking|pumping|wrapped|grips?|holds?)\b[^.]{0,20}\b(?:cock|penis|shaft|base|dick)\b/i.test(said);
+    // (the writer already put her hands somewhere: "her hands braced on his thighs" got "her hands grip his hips" too;
+    // all the way down as well, which his own view now is)
+    if (/\b(?:her|both(?: of her)?|one of her|one|each) (?:hands?|fingers|palms?)\b[^.]{0,25}\b(?:on|braced|gripping|grip|holding|resting|clutching|dug)\b/i.test(said) && !herHand) {
+        return String(prompt ?? '');
+    }
     if (deep && stands) {
         return [...tags, ...sentence, 'Her hands grip his hips as she takes him all the way down.'].join(', ');
     }
@@ -5963,11 +5985,6 @@ export function strokesTheBase(prompt, description = '') {
         return [...tags, ...sentence, big
             ? 'Her hands are braced on his thighs, and as she takes him all the way down her heavy breasts press against his thighs, squashed between her and him.'
             : 'Her hands are braced on his thighs as she takes him all the way down.'].join(', ');
-    }
-    const herHand = /\b(?:her|she)\b[^.]{0,40}\b(?:hand|hands|fist|fingers)\b[^.]{0,30}\b(?:around|on|stroking|pumping|wrapped|grips?|holds?)\b[^.]{0,20}\b(?:cock|penis|shaft|base|dick)\b/i.test(said);
-    // (the writer already put her hands somewhere: "her hands braced on his thighs" got "her hands grip his hips" too)
-    if (/\b(?:her|both(?: of her)?|one of her|one|each) (?:hands?|fingers|palms?)\b[^.]{0,25}\b(?:on|braced|gripping|grip|holding|resting|clutching|dug)\b/i.test(said) && !herHand) {
-        return String(prompt ?? '');
     }
     const pick = steadyPick(prompt, 2, 11);
     // The other half, her hands brace on his thighs to hold herself up (the user's call; four of four)
