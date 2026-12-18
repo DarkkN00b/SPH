@@ -2259,8 +2259,6 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
                 return ride.prompt;
             }],
             ['fixReverseCowgirl', prompt => fixReverseCowgirl(prompt)],
-            // Her shot in sex from the side, as decided above (sideShot): her view's and selfie's tags out
-            ['herShotInSex', prompt => (sideShot ? herShotInSex(prompt, marker.description, { hers: true, man: true }) : null)],
             ['fixProneBone', prompt => fixProneBone(prompt)],
             // Bent over the edge of the bed or a table she stands at it, not on all fours on it
             ['bentOverEdge', prompt => bentOverEdge(prompt, marker.description)],
