@@ -89,7 +89,6 @@ import {
     showPussy,
     coveredByTop,
     towardRoom,
-    placeFitsShot,
     shirtHem,
     suckingHard,
     restingFront,
@@ -2370,11 +2369,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // Her face with something on it once every other step has had its say: with no expression the model drew it blank
             ['herExpression', prompt => herExpression(prompt, marker.description)],
             // Lit like a film shot by the light the place already has (its lamp, neon, window, candles), from one side
-            // Only the place this shot's angle shows: no rug or lamp on the bed seen from above, no bed things once the bed is out
-            // (before the light: its sentence names a lamp only while the lamp is still in the tags)
             // On the bed when the description has her on it: no "on floor" tags to pull her down to the floorboards
             ['onTheBedAsSaid', prompt => onTheBedAsSaid(prompt, marker.description)],
-            ['placeFitsShot', prompt => placeFitsShot(prompt, { negative: avoid.join(', '), description: marker.description, propped: cameraMode === 'propped' })],
             ['addLighting', prompt => addLighting(prompt, { hour: photoHour, message: moment.before })],
             // Her nipples as her looks give them: the scene's light darkened brown ones
             ['keepNippleTone', prompt => keepNippleTone(prompt)],

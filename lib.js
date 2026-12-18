@@ -2523,8 +2523,8 @@ const ROOM_AHEAD = {
     door: { tags: ['door', 'doorway'], said: 'Ahead of her is the door.' },
 };
 /**
- * The bed and what's on it, as tags: what goes with it when the bed is out of the picture (behind him as she walks off,
- * or behind the viewer sitting on its edge), "messy bed" and "white bedsheet" too
+ * The bed and what's on it, as tags: what goes with it when the bed is out of the picture (behind him as she walks
+ * off), "messy bed" and "white bedsheet" too
  */
 const BED_THING = /^(?:(?:[\w'-]+ ){0,3}(?:bed|beds|bedding|bedsheets?|bed ?sheets?|sheets|bedspreads?|duvets?|comforters?|quilts?|blankets?|mattress|headboard|footboard|bedposts?|bed frame|pillows?)|(?:[\w'-]+ )*(?:on|in|across|over) (?:the )?bed|bedside(?: table| lamp)?|nightstand)$/i;
 const BEHIND_HIM = /^bedroom$/i;
@@ -2561,48 +2561,6 @@ export function towardRoom(prompt, description = '', doing = '') {
         prompt: [...kept, ...rest, ahead.said].join(', '),
         negative: [...(left ? ['bed', 'pillow', 'bedroom'] : []), ...(walking ? ['sitting', 'male thighs', 'lap'] : [])],
     };
-}
-
-/** Her lying on a bed: on her back, side or front, or the act that has her so */
-const LYING_DOWN = /^(?:lying|lying on back|on back|lying on bed|lying on side|on side|lying on stomach|on stomach|missionary|mating press|prone bone)$/i;
-/** Upright on it: "on bed" with one of these is no lying down (Ben sitting on the hotel bed's edge) */
-const UPRIGHT = /^(?:sitting|sitting on bed|kneeling|kneeling on bed|standing|squatting|all fours|on all fours|straddling|cowgirl position|girl on top|seiza)$/i;
-/** ...seen from above, or through his or her own eyes */
-const LOOKING_DOWN = /^(?:from above|high angle|pov|female pov|male pov)$/i;
-/** Her on the floor herself: the floor is where she is, in the picture */
-const ON_FLOOR = /^(?:(?:lying|sitting|kneeling|standing|squatting|seiza) )?on (?:the )?(?:floor|rug|carpet|ground|tatami|mat|floorboards)$/i;
-/** The floor and what lies on it */
-const FLOOR_THING = /^(?!.*\b(?:\d+(?:st|nd|rd|th)?|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|\w+teenth|\w+tieth|top|ground|upper|lower|high) floor\b)(?:(?:[\w'-]+ ){0,3}(?:rugs?|carpets?|carpeting|floors?|floorboards|tatami|floor mat|bath mat|doormat)|(?:[\w'-]+ )+on (?:the )?(?:floor|rug|carpet|floorboards))$/i;
-/** A lamp, a nightstand or other furniture standing by the bed */
-const BY_THE_BED = /^(?:(?:[\w'-]+ ){0,3}(?:lamps?|lampshade|nightstands?|bedside table|side table|end table|dresser|chest of drawers)|(?:[\w'-]+ )+on (?:the )?(?:nightstand|bedside table|side table|dresser))$/i;
-
-/**
- * Only what this shot's angle shows of the place. The place goes in whole to keep the room the same from picture to
- * picture, but what the camera can't see got drawn where it can: looking down at her lying on the bed, the small rug
- * came out as black fur on the bed and the copper pipe lamp stood on the sheet (four seeds of four; the light sentence
- * still gives the lamp's light). With the bed out of the picture by an earlier rule (he sits on its edge and she kneels
- * before him, or she walks off to another room), its sheet and pillows still drew a bed behind her (two of two). Her on
- * the floor keeps the floor: it filled the space behind her and kept a bed out. A phone set down in the room, or a wide
- * shot, takes the room in; what the description names stays. Only this picture's prompt: the place saved with it stays
- * whole, for the next wide shot (2026-12-17).
- * @param {string} prompt
- * @param {{ negative?: string, description?: string, propped?: boolean }} [options] negative: the negatives the steps
- *   before gave; propped: the phone is set down
- * @returns {string}
- */
-export function placeFitsShot(prompt, { negative = '', description = '', propped = false } = {}) {
-    const all = splitTags(prompt);
-    const start = sentenceStart(all);
-    const tags = start < 0 ? all : all.slice(0, start);
-    const has = (/** @type {RegExp} */ re) => tags.some(tag => re.test(tag));
-    const said = String(description ?? '').toLowerCase();
-    const bedOut = splitTags(negative).some(tag => /^bed$/i.test(tag));
-    const wide = propped || has(/^(?:wide shot|very wide shot|full body)$/i);
-    const floor = has(ON_FLOOR) || /\bon (?:the |a )?(?:[\w-]+ )?(?:floor|rug|carpet|ground|floorboards)\b/i.test(said);
-    const onBed = !wide && !floor && (has(LYING_DOWN) || (has(/^on bed$/i) && !has(UPRIGHT))) && has(LOOKING_DOWN) && has(BED_THING);
-    const unseen = (/** @type {string} */ tag) => !said.includes(tag.toLowerCase())
-        && ((bedOut && BED_THING.test(tag)) || (onBed && (FLOOR_THING.test(tag) || BY_THE_BED.test(tag))));
-    return tags.some(unseen) ? [...tags.filter(tag => !unseen(tag)), ...(start < 0 ? [] : all.slice(start))].join(', ') : String(prompt ?? '');
 }
 
 /**
