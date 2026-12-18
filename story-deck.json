@@ -1,0 +1,1401 @@
+{
+    "version": 1,
+    "about": "Phone Photos, Story: the shared deck. text: a normal card (she is with another man, you are at home). with: a -Bull card (you are the man with her; only her side). weight, when (conditions), cooldown (meetings), tags/boost (what an item makes likelier), act (the act it is). Everyone an adult, everything consensual; nothing on her neck or throat; no interruptions.",
+    "twistChance": 0.3,
+    "herNoChance": 0.18,
+    "aspects": [
+        "in bed",
+        "as company",
+        "at kissing",
+        "at listening",
+        "at making her laugh"
+    ],
+    "ledgerSeed": {
+        "bf": {
+            "kiss": 1,
+            "hands": 1,
+            "her-mouth": 0.95,
+            "his-mouth": 0.85,
+            "sex-condom": 0.7,
+            "sex-bare": 0.7,
+            "finish-inside": 0.6,
+            "anal": 0.25,
+            "toy": 0.55,
+            "overnight": 0.95,
+            "photos": 0.5,
+            "second-man": 0
+        }
+    },
+    "tables": {
+        "mood": [
+            {
+                "id": "mood-playful",
+                "text": "playful, laughing easily",
+                "with": "playful, laughing easily",
+                "weight": 3,
+                "cooldown": 1,
+                "tags": [
+                    "play"
+                ]
+            },
+            {
+                "id": "mood-slow",
+                "text": "slow and unhurried",
+                "with": "slow and unhurried",
+                "weight": 3,
+                "cooldown": 1,
+                "tags": [
+                    "slow"
+                ]
+            },
+            {
+                "id": "mood-nervous",
+                "text": "nervous at first, then bolder",
+                "with": "nervous at first, then bolder",
+                "weight": 2,
+                "when": {
+                    "familiar": [
+                        "new"
+                    ]
+                }
+            },
+            {
+                "id": "mood-hungry",
+                "text": "hungry for it after waiting all day",
+                "with": "hungry for it after waiting all day",
+                "weight": 2,
+                "cooldown": 1,
+                "tags": [
+                    "urgent"
+                ]
+            }
+        ],
+        "foreplay": [
+            {
+                "id": "f-kiss-slow",
+                "text": "a long slow kiss somewhere they shouldn't, his hands staying on her waist",
+                "with": "a long slow kiss somewhere you shouldn't; she keeps it slow on purpose",
+                "weight": 3,
+                "act": "kiss",
+                "cooldown": 1,
+                "tags": [
+                    "slow"
+                ]
+            },
+            {
+                "id": "f-undress-him",
+                "text": "she undresses him first, one piece at a time, and stops his hands when he reaches for her: her turn first",
+                "with": "she undresses you first, one piece at a time, and stops your hands when you reach for her: her turn first",
+                "weight": 3,
+                "cooldown": 2,
+                "tags": [
+                    "lead"
+                ]
+            },
+            {
+                "id": "f-his-mouth",
+                "text": "he goes down on her first, slowly, until she comes before anything else",
+                "with": "she asks you to use your mouth on her first, and tells you exactly where",
+                "weight": 2,
+                "act": "oral_him",
+                "cooldown": 2,
+                "tags": [
+                    "oral_him",
+                    "slow"
+                ]
+            },
+            {
+                "id": "f-over-clothes",
+                "text": "hands over clothes for a long time, nothing coming off yet",
+                "with": "she keeps her clothes on for a long time and guides your hand over them",
+                "weight": 2,
+                "cooldown": 1,
+                "tags": [
+                    "slow"
+                ]
+            },
+            {
+                "id": "f-shower",
+                "text": "a shower together first, washing each other, no hurry",
+                "with": "she pulls you into the shower first and washes you, no hurry",
+                "weight": 1,
+                "cooldown": 3
+            },
+            {
+                "id": "f-massage",
+                "text": "she asks for a massage and it turns into something else, slowly",
+                "with": "she asks you for a massage and lets it turn into something else, slowly",
+                "weight": 1,
+                "cooldown": 3,
+                "tags": [
+                    "slow"
+                ]
+            },
+            {
+                "id": "f-tease-mouth",
+                "text": "she teases him with her mouth through his clothes, then makes him wait",
+                "with": "she teases you with her mouth through your clothes, then makes you wait",
+                "weight": 2,
+                "cooldown": 2,
+                "tags": [
+                    "tease"
+                ]
+            },
+            {
+                "id": "f-wait",
+                "text": "she makes him wait: she undresses slowly across the room and won't let him touch yet",
+                "with": "she makes you wait: she undresses slowly across the room and won't let you touch yet",
+                "weight": 2,
+                "cooldown": 2,
+                "tags": [
+                    "tease",
+                    "lead"
+                ]
+            },
+            {
+                "id": "f-dare",
+                "text": "a dare game that gets out of hand, laughing",
+                "with": "she starts a dare game that gets out of hand, laughing",
+                "weight": 1,
+                "cooldown": 3,
+                "tags": [
+                    "play"
+                ]
+            },
+            {
+                "id": "f-toy",
+                "text": "she brought a toy and shows him how she likes it",
+                "with": "she brought a toy and shows you how she likes it",
+                "weight": 1,
+                "act": "toy",
+                "cooldown": 3
+            },
+            {
+                "id": "f-lap",
+                "text": "she sits in his lap and grinds on him, still dressed, for a long time",
+                "with": "she sits in your lap and grinds on you, still dressed, taking her time",
+                "weight": 2,
+                "cooldown": 2,
+                "tags": [
+                    "lead"
+                ]
+            },
+            {
+                "id": "f-down-her",
+                "text": "he kisses his way down her body, slowly, and she lets him take his time",
+                "with": "she guides your mouth down her body, slowly, and tells you not to hurry",
+                "weight": 2,
+                "cooldown": 2,
+                "tags": [
+                    "slow",
+                    "oral_him"
+                ]
+            }
+        ],
+        "act": [
+            {
+                "id": "a-her-mouth-slow",
+                "text": "her mouth on him, slow and showing off",
+                "with": "her mouth on you, slow, watching your face",
+                "weight": 3,
+                "when": {
+                    "act": [
+                        "oral_she"
+                    ]
+                },
+                "act": "oral_she"
+            },
+            {
+                "id": "a-her-mouth-fast",
+                "text": "her mouth on him, quick and giggling, because there isn't much time",
+                "with": "her mouth on you, quick and giggling",
+                "weight": 2,
+                "when": {
+                    "act": [
+                        "oral_she"
+                    ]
+                },
+                "act": "oral_she"
+            },
+            {
+                "id": "a-her-hands",
+                "text": "her hands on him, slow, and she watches his face the whole time",
+                "with": "her hands on you, slow, watching your face the whole time",
+                "weight": 1,
+                "when": {
+                    "act": [
+                        "oral_she"
+                    ]
+                },
+                "act": "hands"
+            },
+            {
+                "id": "a-his-mouth-long",
+                "text": "his mouth on her, and he takes so long she has to ask him to stop",
+                "with": "she asks for your mouth on her and tells you what she likes",
+                "weight": 3,
+                "when": {
+                    "act": [
+                        "oral_him"
+                    ]
+                },
+                "act": "oral_him"
+            },
+            {
+                "id": "a-his-mouth-hands",
+                "text": "his mouth and his fingers on her until she comes twice",
+                "with": "she asks for your mouth and your fingers, and says when",
+                "weight": 2,
+                "when": {
+                    "act": [
+                        "oral_him"
+                    ]
+                },
+                "act": "oral_him"
+            }
+        ],
+        "position": [
+            {
+                "id": "p-on-top",
+                "text": "she gets on top and sets the pace",
+                "with": "she gets on top of you and sets the pace",
+                "weight": 3,
+                "cooldown": 1,
+                "tags": [
+                    "lead"
+                ]
+            },
+            {
+                "id": "p-behind",
+                "text": "from behind, his hands on her hips",
+                "with": "she turns and asks for it from behind",
+                "weight": 3,
+                "cooldown": 1
+            },
+            {
+                "id": "p-missionary",
+                "text": "on her back, legs around him, slow and close",
+                "with": "she lies back and pulls you down onto her, legs around you",
+                "weight": 2,
+                "cooldown": 1,
+                "tags": [
+                    "slow"
+                ]
+            },
+            {
+                "id": "p-wall",
+                "text": "standing against the wall, one of her legs lifted",
+                "with": "she backs against the wall and lifts one leg for you",
+                "weight": 1,
+                "cooldown": 2,
+                "tags": [
+                    "urgent"
+                ]
+            },
+            {
+                "id": "p-edge",
+                "text": "at the edge of the bed, him standing",
+                "with": "she lies at the edge of the bed and pulls you to her",
+                "weight": 2,
+                "cooldown": 2
+            },
+            {
+                "id": "p-spoon",
+                "text": "on their sides, slow, his arm around her",
+                "with": "she rolls onto her side and pulls your arm around her, slow",
+                "weight": 2,
+                "cooldown": 2,
+                "tags": [
+                    "slow"
+                ]
+            },
+            {
+                "id": "p-lap",
+                "text": "in his lap on the sofa, face to face",
+                "with": "she climbs into your lap on the sofa, face to face",
+                "weight": 2,
+                "cooldown": 2,
+                "tags": [
+                    "lead"
+                ]
+            },
+            {
+                "id": "p-reverse",
+                "text": "on top facing away, she looks back at him over her shoulder",
+                "with": "on top facing away, looking back at you over her shoulder",
+                "weight": 1,
+                "cooldown": 2,
+                "tags": [
+                    "lead"
+                ]
+            },
+            {
+                "id": "p-sofa-arm",
+                "text": "bent over the arm of the sofa",
+                "with": "she bends over the arm of the sofa and looks back at you",
+                "weight": 1,
+                "cooldown": 2
+            }
+        ],
+        "twist": [
+            {
+                "id": "t-condom-tears",
+                "text": "the first condom tears on the wrapper and they both laugh before the second",
+                "with": "she tears the first condom on the wrapper and laughs before the second",
+                "weight": 2,
+                "cooldown": 3,
+                "tags": [
+                    "play"
+                ]
+            },
+            {
+                "id": "t-laugh",
+                "text": "a laughing fit right in the middle, and it takes a minute to come back",
+                "with": "she gets a laughing fit right in the middle, and it takes a minute to come back",
+                "weight": 2,
+                "cooldown": 2,
+                "tags": [
+                    "play"
+                ]
+            },
+            {
+                "id": "t-cramp",
+                "text": "a cramp in her calf; they stop, she laughs it off, they start again slower",
+                "with": "she gets a cramp in her calf, laughs it off and starts again slower",
+                "weight": 1,
+                "cooldown": 3
+            },
+            {
+                "id": "t-early",
+                "text": "he finishes too early, is embarrassed, and makes it up to her with his mouth",
+                "weight": 1,
+                "cooldown": 3,
+                "when": {
+                    "mode": [
+                        "away"
+                    ]
+                }
+            },
+            {
+                "id": "t-sore",
+                "text": "she gets sore, says so, and they switch to mouths and hands",
+                "with": "she gets sore, says so plainly, and asks for something gentler",
+                "weight": 1,
+                "cooldown": 3
+            },
+            {
+                "id": "t-position-fails",
+                "text": "the first try at a position doesn't work and they give up on it, laughing",
+                "with": "the position she wanted doesn't work, and she gives up on it, laughing",
+                "weight": 1,
+                "cooldown": 3,
+                "tags": [
+                    "play"
+                ]
+            },
+            {
+                "id": "t-he-says-no",
+                "text": "he says no to something she wanted, kindly, and she has to find something else",
+                "weight": 1,
+                "cooldown": 4,
+                "when": {
+                    "mode": [
+                        "away"
+                    ]
+                }
+            },
+            {
+                "id": "t-misjudge",
+                "text": "he misjudges what she likes and she has to tell him, plainly",
+                "weight": 1,
+                "cooldown": 3,
+                "when": {
+                    "mode": [
+                        "away"
+                    ]
+                }
+            }
+        ],
+        "herNo": [
+            {
+                "id": "n-not-that",
+                "text": "he wants something she doesn't tonight, and she says no and offers something else",
+                "with": "she says no to one thing tonight, plainly, and offers something else",
+                "weight": 2,
+                "cooldown": 2
+            },
+            {
+                "id": "n-slower",
+                "text": "she tells him to slow down; it's going faster than she wants",
+                "with": "she asks for slower; it's going faster than she wants",
+                "weight": 2,
+                "cooldown": 2
+            },
+            {
+                "id": "n-else-first",
+                "text": "she wants something he didn't suggest, first, and says so",
+                "with": "she wants something you didn't suggest, first, and says so",
+                "weight": 2,
+                "cooldown": 2
+            },
+            {
+                "id": "n-mind",
+                "text": "she changes her mind about what she said earlier and says so without apologising",
+                "with": "she changes her mind about what she said earlier and says so without apologising",
+                "weight": 1,
+                "cooldown": 3
+            },
+            {
+                "id": "n-pause",
+                "text": "she stops for a moment to say what she actually wants, not what she thinks he wants",
+                "with": "she stops for a moment to say what she actually wants",
+                "weight": 1,
+                "cooldown": 3
+            }
+        ],
+        "herResponse": [
+            {
+                "id": "goes-along",
+                "text": "she likes the idea",
+                "with": "she likes the idea",
+                "weight": 70
+            },
+            {
+                "id": "r-slower",
+                "text": "yes, but slower than you'd think",
+                "with": "yes, but slower",
+                "weight": 10
+            },
+            {
+                "id": "r-else",
+                "text": "she'd rather do something else first, and says what",
+                "with": "she'd rather do something else first, and says what",
+                "weight": 10
+            },
+            {
+                "id": "r-not-hers",
+                "text": "that one isn't for her, and she says so plainly",
+                "with": "that one isn't for her, and she says so plainly",
+                "weight": 10
+            }
+        ],
+        "aftermath": [
+            {
+                "id": "am-close",
+                "text": "close and proud of the two of you; she wants you near",
+                "with": "close to her boyfriend and proud of how they do this",
+                "weight": 14,
+                "tags": [
+                    "good"
+                ]
+            },
+            {
+                "id": "am-glow",
+                "text": "glowing, and wanting to tell you everything",
+                "with": "glowing, and wanting to tell him everything",
+                "weight": 12,
+                "tags": [
+                    "good"
+                ]
+            },
+            {
+                "id": "am-fine",
+                "text": "it was only fine, and she says so honestly",
+                "with": "it was only fine, and she says so honestly",
+                "weight": 10,
+                "tags": [
+                    "mixed"
+                ]
+            },
+            {
+                "id": "am-jealous",
+                "text": "she wonders whether you're jealous and asks you straight out, then waits",
+                "with": "her boyfriend's jealousy arrives late, quietly, and she notices",
+                "weight": 8,
+                "tags": [
+                    "mixed"
+                ]
+            },
+            {
+                "id": "am-guilt",
+                "text": "a guilt she didn't expect, and she says it rather than hiding it",
+                "with": "a guilt she didn't expect, and she tells her boyfriend rather than hiding it",
+                "weight": 8,
+                "tags": [
+                    "hard"
+                ]
+            },
+            {
+                "id": "am-quiet",
+                "text": "an awkward quiet when it's done; neither of them knows what to say at first",
+                "with": "an awkward quiet when it's done, and she doesn't fill it",
+                "weight": 7,
+                "tags": [
+                    "hard"
+                ]
+            },
+            {
+                "id": "am-reassure",
+                "text": "she needs reassurance from you, and asks for it",
+                "with": "she needs reassurance from her boyfriend, and asks for it",
+                "weight": 8,
+                "tags": [
+                    "mixed"
+                ]
+            },
+            {
+                "id": "am-no-details",
+                "text": "she doesn't want to give details yet; she'll tell you, just not tonight",
+                "with": "she doesn't want to give her boyfriend details yet",
+                "weight": 7,
+                "tags": [
+                    "mixed"
+                ]
+            },
+            {
+                "id": "am-pause",
+                "text": "she wants a pause before the next time, and says why",
+                "with": "she wants a pause before the next time, and says why",
+                "weight": 6,
+                "tags": [
+                    "hard"
+                ]
+            },
+            {
+                "id": "am-rule",
+                "text": "she wants to change one thing you agreed, and asks to talk about it",
+                "with": "she wants to change one thing she and her boyfriend agreed, and asks him to talk",
+                "weight": 6,
+                "tags": [
+                    "mixed"
+                ]
+            },
+            {
+                "id": "am-more",
+                "text": "she wants more, sooner than either of you expected",
+                "with": "she wants more, sooner than she expected",
+                "weight": 8,
+                "tags": [
+                    "good"
+                ]
+            },
+            {
+                "id": "am-branch-glad",
+                "text": "a quieter night than planned; she's glad she asked",
+                "with": "a quieter night than planned; she's glad she asked",
+                "weight": 3,
+                "when": {
+                    "after": [
+                        "branch"
+                    ]
+                }
+            },
+            {
+                "id": "am-branch-flat",
+                "text": "a little flat, and she owns that it's hers, not your fault",
+                "with": "a little flat, and she owns that it's hers",
+                "weight": 2,
+                "when": {
+                    "after": [
+                        "branch"
+                    ]
+                }
+            }
+        ],
+        "body": [
+            {
+                "id": "slight",
+                "text": "slight and narrow-shouldered, barely taller than her",
+                "weight": 10,
+                "tags": [
+                    "slight",
+                    "plain"
+                ]
+            },
+            {
+                "id": "skinny",
+                "text": "skinny and wiry, all elbows",
+                "weight": 8,
+                "tags": [
+                    "slight"
+                ]
+            },
+            {
+                "id": "lanky",
+                "text": "tall and lanky",
+                "weight": 8,
+                "tags": [
+                    "tall"
+                ]
+            },
+            {
+                "id": "average",
+                "text": "an ordinary build, nothing she'd point out",
+                "weight": 14,
+                "tags": [
+                    "plain"
+                ]
+            },
+            {
+                "id": "soft",
+                "text": "soft around the middle, warm to lie on",
+                "weight": 9,
+                "tags": [
+                    "soft"
+                ]
+            },
+            {
+                "id": "stocky",
+                "text": "short and stocky",
+                "weight": 8,
+                "tags": [
+                    "solid"
+                ]
+            },
+            {
+                "id": "muscular",
+                "text": "muscular and broad",
+                "weight": 10,
+                "tags": [
+                    "big"
+                ]
+            },
+            {
+                "id": "older",
+                "text": "older than her, greying, at ease in his body",
+                "weight": 9,
+                "tags": [
+                    "older",
+                    "calm"
+                ]
+            },
+            {
+                "id": "younger",
+                "text": "a few years younger than her, eager",
+                "weight": 6,
+                "tags": [
+                    "young"
+                ]
+            },
+            {
+                "id": "plain",
+                "text": "plain-looking, nothing special at first glance",
+                "weight": 8,
+                "tags": [
+                    "plain"
+                ]
+            },
+            {
+                "id": "striking",
+                "text": "strikingly good-looking, and he knows it",
+                "weight": 6,
+                "tags": [
+                    "beautiful"
+                ]
+            }
+        ],
+        "cock": [
+            {
+                "id": "same",
+                "text": "nothing about his size is a point either way",
+                "weight": 60
+            },
+            {
+                "id": "thicker",
+                "text": "thicker than she is used to, not longer",
+                "weight": 15
+            },
+            {
+                "id": "longer",
+                "text": "longer than she is used to",
+                "weight": 10
+            },
+            {
+                "id": "smaller",
+                "text": "a bit smaller than she is used to, and it doesn't matter much",
+                "weight": 15
+            }
+        ],
+        "personality": [
+            {
+                "id": "shy-kind",
+                "text": "shy and kind",
+                "weight": 3,
+                "tags": [
+                    "gentle"
+                ]
+            },
+            {
+                "id": "dry-funny",
+                "text": "dry and funny",
+                "weight": 3,
+                "tags": [
+                    "humour"
+                ]
+            },
+            {
+                "id": "chatty",
+                "text": "chatty and warm",
+                "weight": 2,
+                "tags": [
+                    "humour"
+                ]
+            },
+            {
+                "id": "intense",
+                "text": "intense and quiet",
+                "weight": 2,
+                "tags": [
+                    "danger"
+                ]
+            },
+            {
+                "id": "sweet",
+                "text": "sweet and a little awkward",
+                "weight": 2,
+                "tags": [
+                    "gentle"
+                ]
+            },
+            {
+                "id": "cocky",
+                "text": "cocky, with a grin",
+                "weight": 2,
+                "tags": [
+                    "confidence"
+                ]
+            },
+            {
+                "id": "nerdy",
+                "text": "nerdy and enthusiastic",
+                "weight": 2,
+                "tags": [
+                    "humour"
+                ]
+            },
+            {
+                "id": "calm",
+                "text": "calm and steady",
+                "weight": 3,
+                "tags": [
+                    "calm"
+                ]
+            }
+        ],
+        "bedStyle": [
+            {
+                "id": "patient",
+                "text": "patient and unhurried",
+                "weight": 3,
+                "tags": [
+                    "calm",
+                    "patience"
+                ],
+                "boost": {
+                    "slow": 2,
+                    "oral_him": 1.5
+                }
+            },
+            {
+                "id": "eager",
+                "text": "eager, a bit too quick",
+                "weight": 2,
+                "tags": [
+                    "young"
+                ],
+                "boost": {
+                    "urgent": 2
+                }
+            },
+            {
+                "id": "clumsy",
+                "text": "clumsy but sweet, she has to show him",
+                "weight": 2,
+                "tags": [
+                    "gentle"
+                ],
+                "boost": {
+                    "lead": 2,
+                    "play": 1.5
+                }
+            },
+            {
+                "id": "careful",
+                "text": "careful, asking if it's good",
+                "weight": 2,
+                "tags": [
+                    "gentle"
+                ],
+                "boost": {
+                    "slow": 1.5
+                }
+            },
+            {
+                "id": "commanding",
+                "text": "takes charge when she asks him to",
+                "weight": 2,
+                "tags": [
+                    "led",
+                    "confidence"
+                ],
+                "boost": {
+                    "urgent": 1.5
+                }
+            },
+            {
+                "id": "playful",
+                "text": "playful, laughing in the middle of it",
+                "weight": 2,
+                "tags": [
+                    "humour"
+                ],
+                "boost": {
+                    "play": 2
+                }
+            },
+            {
+                "id": "attentive",
+                "text": "quiet and attentive, watching what she likes",
+                "weight": 3,
+                "tags": [
+                    "attention",
+                    "patience"
+                ],
+                "boost": {
+                    "oral_him": 1.5,
+                    "slow": 1.5
+                }
+            },
+            {
+                "id": "worship",
+                "text": "worshipful, in no hurry to get anywhere",
+                "weight": 1,
+                "tags": [
+                    "wanted"
+                ],
+                "boost": {
+                    "oral_him": 2,
+                    "slow": 2
+                }
+            },
+            {
+                "id": "vocal",
+                "text": "vocal, telling her how good she feels",
+                "weight": 1,
+                "tags": [
+                    "wanted"
+                ]
+            }
+        ],
+        "stamina": [
+            {
+                "id": "quick",
+                "text": "he doesn't last long",
+                "weight": 15
+            },
+            {
+                "id": "average",
+                "text": "he lasts as long as most",
+                "weight": 40
+            },
+            {
+                "id": "long",
+                "text": "he lasts a long time",
+                "weight": 30,
+                "tags": [
+                    "stamina"
+                ]
+            },
+            {
+                "id": "rounds",
+                "text": "he's ready again soon after",
+                "weight": 15,
+                "tags": [
+                    "stamina"
+                ]
+            }
+        ],
+        "skill": [
+            {
+                "id": "mouth",
+                "text": "clever with his mouth",
+                "weight": 2,
+                "tags": [
+                    "skill"
+                ],
+                "boost": {
+                    "oral_him": 2
+                }
+            },
+            {
+                "id": "hands",
+                "text": "good with his hands",
+                "weight": 2,
+                "tags": [
+                    "skill"
+                ]
+            },
+            {
+                "id": "reads-her",
+                "text": "reads her well",
+                "weight": 2,
+                "tags": [
+                    "attention"
+                ]
+            },
+            {
+                "id": "learning",
+                "text": "not much experience yet, and willing to learn",
+                "weight": 2,
+                "tags": [
+                    "young"
+                ],
+                "boost": {
+                    "lead": 2
+                }
+            }
+        ],
+        "flaw": [
+            {
+                "id": "talks",
+                "text": "talks too much at the wrong moments",
+                "weight": 2
+            },
+            {
+                "id": "too-careful",
+                "text": "too careful, asking too often",
+                "weight": 2
+            },
+            {
+                "id": "early",
+                "text": "finishes early sometimes",
+                "weight": 1
+            },
+            {
+                "id": "kisser",
+                "text": "a bad kisser at first",
+                "weight": 1
+            },
+            {
+                "id": "smoke",
+                "text": "smells of smoke",
+                "weight": 1
+            }
+        ],
+        "drawnTo": [
+            {
+                "id": "his-calm",
+                "text": "his calm",
+                "with": "how calm you are with her",
+                "weight": 3,
+                "tags": [
+                    "calm"
+                ]
+            },
+            {
+                "id": "laugh",
+                "text": "how he makes her laugh",
+                "with": "how you make her laugh",
+                "weight": 3,
+                "tags": [
+                    "humour"
+                ]
+            },
+            {
+                "id": "wanted",
+                "text": "being wanted that openly",
+                "with": "being wanted that openly",
+                "weight": 3,
+                "tags": [
+                    "wanted"
+                ]
+            },
+            {
+                "id": "led",
+                "text": "being led for once",
+                "with": "being led for once",
+                "weight": 2,
+                "tags": [
+                    "led"
+                ]
+            },
+            {
+                "id": "leading",
+                "text": "leading for once",
+                "with": "leading for once",
+                "weight": 2,
+                "tags": [
+                    "gentle",
+                    "young"
+                ]
+            },
+            {
+                "id": "attention",
+                "text": "his attention, the way he listens",
+                "with": "your attention",
+                "weight": 2,
+                "tags": [
+                    "attention"
+                ]
+            },
+            {
+                "id": "body",
+                "text": "his body, the kind she likes",
+                "with": "your body",
+                "weight": 3,
+                "tags": [
+                    "slight",
+                    "big",
+                    "older",
+                    "soft",
+                    "tall",
+                    "beautiful",
+                    "solid"
+                ],
+                "physical": true
+            },
+            {
+                "id": "hands",
+                "text": "his hands and his voice",
+                "with": "your hands and your voice",
+                "weight": 2,
+                "tags": [
+                    "skill"
+                ],
+                "physical": true
+            },
+            {
+                "id": "nothing-physical",
+                "text": "nothing physical at all: just him, the way he is",
+                "with": "nothing physical at all: just how you are",
+                "weight": 2,
+                "tags": [
+                    "gentle",
+                    "calm",
+                    "humour"
+                ]
+            }
+        ],
+        "compare": [
+            {
+                "id": "less",
+                "text": "overall she likes being with him less than with you",
+                "with": "she likes being with {partner} more than with you",
+                "weight": 28
+            },
+            {
+                "id": "same",
+                "text": "about the same as you, just different",
+                "with": "you and {partner} are about the same for her, just different",
+                "weight": 24
+            },
+            {
+                "id": "mixed",
+                "text": "he's better than you {a}, not as good {b}",
+                "with": "you're better {a} than {partner}, not as good {b}",
+                "weight": 18
+            },
+            {
+                "id": "better-one",
+                "text": "he's better {a}, and otherwise he isn't you",
+                "with": "you're better {a}; otherwise {partner} is still {partner}",
+                "weight": 14
+            },
+            {
+                "id": "worse",
+                "text": "he's plainly a bit worse {a}, and she won't pretend otherwise",
+                "with": "you're a bit worse {a} than {partner}, and she doesn't pretend otherwise",
+                "weight": 10
+            },
+            {
+                "id": "more",
+                "text": "she enjoyed him more than she expected, and it changes nothing about who she goes home to",
+                "with": "she enjoyed tonight more than she expected, and she is still {partner}'s",
+                "weight": 6
+            }
+        ],
+        "liking": [
+            {
+                "id": "no-click",
+                "text": "she didn't really click with him",
+                "with": "she didn't really click with you tonight",
+                "weight": 15
+            },
+            {
+                "id": "mild",
+                "text": "she likes him, mildly",
+                "with": "she likes you, mildly",
+                "weight": 30
+            },
+            {
+                "id": "likes",
+                "text": "she likes him",
+                "with": "she likes you",
+                "weight": 40
+            },
+            {
+                "id": "crush",
+                "text": "she has a crush on him and knows it",
+                "with": "she has a crush on you and knows it",
+                "weight": 15
+            }
+        ],
+        "pace": [
+            {
+                "id": "pace-none",
+                "n": 0,
+                "text": "no new first this time",
+                "weight": 20
+            },
+            {
+                "id": "pace-one",
+                "n": 1,
+                "text": "one new first at most",
+                "weight": 60
+            },
+            {
+                "id": "pace-two",
+                "n": 2,
+                "text": "two new firsts at most",
+                "weight": 20
+            }
+        ],
+        "whoFirst": [
+            {
+                "id": "may-i",
+                "text": "she asks whether she may",
+                "with": "she asks {partner} whether she may",
+                "weight": 30
+            },
+            {
+                "id": "bf-first",
+                "text": "she tells you she wants {what} with you first, before anyone else",
+                "with": "she tells you she wants {what} with {partner} first, and why",
+                "weight": 20
+            },
+            {
+                "id": "you-choose",
+                "text": "she asks you to choose who is first for {what}",
+                "with": "she asks {partner} to choose who is first for {what}",
+                "weight": 20
+            },
+            {
+                "id": "other-first",
+                "text": "she tells you she wants {what} with him first, and says why",
+                "with": "she tells {partner} she wants {what} with you first, and says why",
+                "weight": 15
+            },
+            {
+                "id": "stays-ours",
+                "text": "she has decided {what} stays yours and hers alone, and tells you so",
+                "with": "she has decided {what} stays hers and {partner}'s alone, and tells you so",
+                "weight": 15
+            }
+        ],
+        "askWay": [
+            {
+                "id": "w-on-way",
+                "pos": "before",
+                "text": "by text on her way there",
+                "with": "by text to {partner} in the taxi, before she gets to you",
+                "weight": 2
+            },
+            {
+                "id": "w-door",
+                "pos": "before",
+                "text": "by text at his door, before she goes in",
+                "with": "by text to {partner} at your door, before she comes in",
+                "weight": 2
+            },
+            {
+                "id": "w-home",
+                "pos": "before",
+                "text": "in person before she leaves home, looking at you",
+                "with": "by text to {partner} before she leaves home",
+                "weight": 1,
+                "when": {
+                    "mode": [
+                        "away"
+                    ]
+                }
+            },
+            {
+                "id": "w-step-away",
+                "text": "by text, stepping away from him for a minute",
+                "with": "by text to {partner}, stepping away from you for a minute",
+                "weight": 2
+            },
+            {
+                "id": "w-bathroom",
+                "text": "by text from his bathroom, at the brink",
+                "with": "by text to {partner} from your bathroom, at the brink",
+                "weight": 2
+            },
+            {
+                "id": "w-nearly",
+                "text": "after nearly not asking at all, by text",
+                "with": "after nearly not asking {partner} at all",
+                "weight": 2
+            }
+        ],
+        "nerves": [
+            {
+                "id": "calm",
+                "text": "calm and sure",
+                "weight": 3,
+                "when": {
+                    "weight": [
+                        1,
+                        2
+                    ]
+                }
+            },
+            {
+                "id": "nervous-sure",
+                "text": "nervous but sure",
+                "weight": 3
+            },
+            {
+                "id": "nearly-not",
+                "text": "so nervous she almost didn't ask",
+                "weight": 2,
+                "when": {
+                    "weight": [
+                        3,
+                        4
+                    ]
+                }
+            },
+            {
+                "id": "unsure",
+                "text": "unsure herself, and she says so",
+                "weight": 2,
+                "when": {
+                    "weight": [
+                        2,
+                        3,
+                        4
+                    ]
+                }
+            },
+            {
+                "id": "giddy",
+                "text": "giddy and scared at once",
+                "weight": 2,
+                "when": {
+                    "weight": [
+                        3,
+                        4
+                    ]
+                }
+            }
+        ],
+        "partnerAnswer": [
+            {
+                "id": "pa-glad",
+                "answer": "yes",
+                "text": "a glad yes",
+                "weight": 4
+            },
+            {
+                "id": "pa-quiet",
+                "answer": "yes",
+                "text": "a quiet yes, and she can tell it costs him something",
+                "weight": 3,
+                "when": {
+                    "weight": [
+                        "heavy"
+                    ]
+                }
+            },
+            {
+                "id": "pa-voice",
+                "answer": "yes",
+                "text": "he wants a voice note from her first, then says yes",
+                "weight": 2
+            },
+            {
+                "id": "pa-condition",
+                "answer": "only-if",
+                "text": "yes, on one condition he names",
+                "weight": 3
+            },
+            {
+                "id": "pa-not-now",
+                "answer": "notyet",
+                "text": "not this time, and she respects it",
+                "weight": 3
+            }
+        ],
+        "answerBranch": [
+            {
+                "id": "b-notyet-relief",
+                "text": "Not yet: she is partly relieved, partly disappointed, owns that it's hers and doesn't blame you; tonight stays at what was already agreed",
+                "with": "Not yet, from {partner}: she tells you plainly; tonight stays at what was already agreed, and she owns the disappointment",
+                "weight": 3,
+                "when": {
+                    "answer": [
+                        "notyet"
+                    ]
+                }
+            },
+            {
+                "id": "b-notyet-later",
+                "text": "Not yet: she stops where she is, tells him so plainly, and maybe asks you again another day",
+                "with": "Not yet, from {partner}: she stops, tells you, and keeps it for another day",
+                "weight": 2,
+                "when": {
+                    "answer": [
+                        "notyet"
+                    ]
+                }
+            },
+            {
+                "id": "b-no-take",
+                "text": "She takes the no without sulking; tonight stays at what was agreed, and she asks what would make it a yes one day, or whether it never will",
+                "with": "She takes it without sulking; tonight stays at what was agreed",
+                "weight": 3,
+                "when": {
+                    "answer": [
+                        "no"
+                    ]
+                }
+            },
+            {
+                "id": "b-no-home",
+                "text": "She takes the no, and tonight she comes home early to you instead",
+                "weight": 1,
+                "when": {
+                    "answer": [
+                        "no"
+                    ],
+                    "mode": [
+                        "away"
+                    ]
+                }
+            },
+            {
+                "id": "b-bf-first",
+                "text": "She keeps that for you first; with him tonight stays at what was already agreed",
+                "with": "She keeps that for {partner} first; with you tonight stays at what was already agreed",
+                "weight": 1,
+                "when": {
+                    "answer": [
+                        "bf-first"
+                    ]
+                }
+            },
+            {
+                "id": "b-ours",
+                "text": "It stays yours and hers; she tells him so plainly, and tonight stays at what was agreed",
+                "with": "It stays hers and {partner}'s; she tells you so plainly, and tonight stays at what was agreed",
+                "weight": 1,
+                "when": {
+                    "answer": [
+                        "stays-ours"
+                    ]
+                }
+            }
+        ]
+    }
+}
