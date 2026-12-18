@@ -1393,10 +1393,8 @@ export function fixCamera(prompt, mode, { female = false, hands = false, own = f
         // stands, no one's eyes and no one holding it
         // (one person alone can be framed closer: "torso only" stays that)
         const close = alone && tags.some(tag => /^(?:close-up|portrait|upper body|torso|head out of frame|lower body)$/i.test(tag));
-        // (a man who is only a silhouette keeps his face out: noShadowMan put faceless male back after this took it out)
-        const shadowMan = tags.some(tag => /\bsilhouett/i.test(tag));
         const kept = dropTags(tags, tag => shortPhone(tag) || POV_TAG.test(tag) || SELFIE_TAG.test(tag) || /^mirror selfie$/i.test(tag)
-            || (close ? /^(?:landscape|landscape orientation)$/i : /^(?:close-up|portrait|faceless male|faceless female|head out of frame|landscape|landscape orientation)$/i).test(tag) && !(shadowMan && /^faceless male$/i.test(tag)));
+            || (close ? /^(?:landscape|landscape orientation)$/i : /^(?:close-up|portrait|faceless male|faceless female|head out of frame|landscape|landscape orientation)$/i).test(tag));
         // (sex isn't made a wide shot: drawn wide from a phone set down, they came out small and the act lost)
         const framed = close || kept.some(tag => /^(?:wide shot|very wide shot|full body|cowboy shot)$/i.test(tag)) || sceneFacts(kept.join(', ')).intercourse;
         return { prompt: (framed ? kept : ensure(kept, ['wide shot'])).join(', '), negative: ['holding phone', 'selfie', 'pov', 'pov hands', ...(close ? [] : ['close-up'])] };
@@ -4277,7 +4275,8 @@ export function roughSexSkin(prompt) {
     if (!tags.some(tag => /^rough sex$/i.test(tag))) {
         return null;
     }
-    const negative = [...(tags.some(tag => /^dark-skinned male$/i.test(tag)) ? [] : ['dark-skinned male']),
+    // (not against a man who is only a dark silhouette)
+    const negative = [...(tags.some(tag => /^(?:dark-skinned male|silhouette)$/i.test(tag)) ? [] : ['dark-skinned male']),
         ...(tags.some(tag => /\bcondom\b/i.test(tag)) ? ['green condom', 'blue condom', 'purple condom', 'pink condom', 'colored condom'] : [])];
     return negative.length ? { prompt: String(prompt ?? ''), negative } : null;
 }
@@ -4520,7 +4519,8 @@ export function roomTellsStory(prompt, { outfitBefore = '', message = '', proppe
 /**
  * The man with her drawn the same from picture to picture: his skin and build from his looks (his base prompt, or
  * yours when it's you), even with his face out of the picture. Unnamed, he drifted: a silhouette drew him dark-skinned
- * (the user's Ayla chat). Fair or pale skin keeps a dark-skinned man out; dark or brown skin asks for it.
+ * (the user's Ayla chat). Fair or pale skin keeps a dark-skinned man out; dark or brown skin asks for it. A man who is
+ * only a dark silhouette (shadowMan) shows none of it.
  * @param {string} prompt
  * @param {string} looks His looks, as his base prompt or persona gives them
  * @returns {{ prompt: string, negative: string[] } | null}
@@ -4529,6 +4529,9 @@ export function hisLooks(prompt, looks) {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
+    if (tags.some(tag => /^silhouette$/i.test(tag))) {
+        return null;
+    }
     // Through his own eyes (pov, not hers) he is in it as his count tag says: his cock and hands carry 1boy (see
     // fixPovScene), and going down on her he's left out on purpose. Her own view's pov hands are hers, not a man
     const ownView = tags.some(tag => /^pov$/i.test(tag)) && !tags.some(tag => /^female pov$/i.test(tag));
@@ -4640,7 +4643,9 @@ export function getPeopleGuards(prompt) {
         add('1boy');
     }
     for (const [own, other] of [['male', 'female'], ['female', 'male']]) {
-        if ((has(`dark-skinned ${own}`) || has(`tanned ${own}`) || new RegExp(`(?:tanned|dark-skinned) ${own} hand`).test(text)) && !has(`dark-skinned ${other}`) && !has(`tanned ${other}`) && count(other === 'female' ? 'girl' : 'boy') > 0) {
+        // (a man who is only a dark silhouette has no skin to keep hers off)
+        if ((has(`dark-skinned ${own}`) || has(`tanned ${own}`) || new RegExp(`(?:tanned|dark-skinned) ${own} hand`).test(text)) && !has(`dark-skinned ${other}`) && !has(`tanned ${other}`) && count(other === 'female' ? 'girl' : 'boy') > 0
+            && !(other === 'male' && has('silhouette'))) {
             add(`dark-skinned ${other}`);
             if (other === 'female') {
                 add('tanlines');
@@ -5031,9 +5036,9 @@ export function croppedMan(prompt, description = '', { selfie = false } = {}) {
     let wanted;
     if (kiss) {
         tags = tags.filter(tag => !/^(?:faceless male|head out of frame|head back)$/i.test(tag) && !THIGH_GRAB.test(tag)).map(tag => (JAW_KISS.test(tag) ? 'kissing' : tag));
-        wanted = ['silhouette', 'backlighting', ...(selfie ? ['reaching towards viewer'] : []), ...(tags.some(tag => /^(?:kiss|kissing|french kiss|deep kiss)$/i.test(tag)) ? [] : ['kissing'])];
+        wanted = [...SHADOW_MAN_WORDING.tags, ...(selfie ? ['reaching towards viewer'] : []), ...(tags.some(tag => /^(?:kiss|kissing|french kiss|deep kiss)$/i.test(tag)) ? [] : ['kissing'])];
         // (no "with no visible face": the words name the face, and the model draws what it's told)
-        said2.push('The man is only a dark backlit silhouette.');
+        said2.push(SHADOW_MAN_WORDING.said);
         // (the writer's "cropped by the frame edge" would cut his head off again)
         for (let i = 0; i < sentence.length; i++) {
             sentence[i] = sentence[i].replace(/\b(?:cropped|cut off)\s+(?:out\s+)?(?:by|at)\s+(?:the\s+)?(?:(?:top|upper)\s+)?(?:edge\s+of\s+the\s+)?(?:frame|picture|shot)(?:['’]s)?(?:\s+edge)?\b/gi, 'lost in shadow');
@@ -6649,40 +6654,66 @@ export function pinnedWrists(prompt) {
 }
 
 /**
- * A man hidden as a silhouette outside a kiss: the tag drew him dark-skinned, or not at all (only his cock in the
- * picture), five of five on her phone set down (the user's Ayla chat). He's hidden the way that holds, his face out
- * of the picture (faceless male; head out of frame is hers), and the sentence's "only a dark silhouette" goes with it. In a
- * kiss the silhouette is what hides him (croppedMan), so it stays.
+ * How a man who is only a dark silhouette is written, here and nowhere else (croppedMan's kiss uses it too). Which
+ * wording the model draws dark is not yet known (17 of 21 real silhouettes were drawn lit, 2026-12-18): this is the
+ * one that hid his face in a kiss, two of two. Its sentence names the man, so sceneFacts reads him alone as the shadow.
+ */
+export const SHADOW_MAN_WORDING = { tags: ['silhouette', 'backlighting'], said: 'The man is only a dark backlit silhouette.' };
+/** The description asks him as a silhouette or a dark shape ("the man behind her only a dark silhouette", "legs wrapped
+ * round a dark silhouette", "a man whose head is a dark shape", "the rest of him a dark silhouette") */
+const SHADOW_MAN_ASKED = /\b(?:a|the|his|man['’]s)\s+(?:(?:dark|black|backlit|shadowy)\s+)*silhouette\b(?!s|\s+of\s+(?:the\s+)?(?:city|skyline|buildings?|trees?|hills?|mountains?))|\b(?:a|the)\s+(?:dark|black|shadowy)\s+shape\b|\bsilhouetted (?:man|guy|figure)\b/i;
+/** ...not the two of them as dark shapes (a silhouette scene), nor hers */
+const BOTH_SILHOUETTES = /\bsilhouettes\b|\b(?:their|her(?: own)?)\s+(?:(?:dark|black|backlit)\s+)*silhouettes?\b|\bboth (?:of them )?(?:as |are |only )?(?:dark )?silhouett|\bsilhouetted together\b/i;
+/** His skin, build, hair and face as tags: a silhouette shows none of it */
+const HIS_LOOK_TAG = /^(?:(?:light|dark|pale|olive|brown|tan)-skinned male|tanned male|(?:toned|muscular|fit|slim|skinny|chubby|fat|old|mature|tall|bara) male|male focus|male face|faceless male|beard|stubble|facial hair|mustache|goatee|sideburns)$/i;
+/** Silhouette tags of any kind, which the wording replaces */
+const SILHOUETTE_TAG = /^(?:(?:dark|black|backlit) )?silhouett(?:e|ed)(?: man| male)?$|^(?:male silhouette|silhouette of (?:a|the) man|man silhouette|backlighting|shadow)$/i;
+
+/**
+ * Whether the description asks the man in it as a dark silhouette or a dark shape (not both of them as one).
+ * @param {string} description
+ * @returns {boolean}
+ */
+export function asksShadowMan(description) {
+    const said = String(description ?? '');
+    return SHADOW_MAN_ASKED.test(said) && !BOTH_SILHOUETTES.test(said);
+}
+
+/**
+ * The man asked as a dark silhouette, written one way (SHADOW_MAN_WORDING): no skin, build, hair or face of his from
+ * any step (hisLooks and roughSexSkin leave him then), the silhouette in the tags and the sentence. Asked by the
+ * description, or by the writer's or croppedMan's words for him; the two of them as silhouettes stay a silhouette scene.
  * @param {string} prompt
+ * @param {string} [description]
+ * @param {{ tags: string[], said: string }} [wording]
  * @returns {string}
  */
-export function noShadowMan(prompt) {
+export function shadowMan(prompt, description = '', wording = SHADOW_MAN_WORDING) {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const sentence = start < 0 ? [] : all.slice(start);
-    const kiss = tags.some(tag => KISS_TAG.test(tag));
-    const man = tags.some(tag => /^(?:\d\+?boys?|1boy|multiple boys|hetero)$/i.test(tag));
-    // ("dark silhouetted man", "dark silhouette": Sofia's frame kept a separate dark man)
-    const said = sentence.some(piece => /\bsilhouett/i.test(piece));
-    // (both of them dark shapes against a lit curtain or window is a silhouette scene, not him hidden: it stays)
-    // ("both wrists pinned… a man who is only a dark silhouette" is him hidden, not the two of them: it took a plural)
-    const both = sentence.some(piece => /\bsilhouettes\b|\btheir (?:dark )?silhouettes?\b|\bboth (?:of them )?(?:as |are |only )?(?:dark )?silhouett|\bsilhouetted together\b/i.test(piece))
-        || (tags.some(tag => /^backlighting$/i.test(tag)) && tags.some(tag => /^(?:curtains|see-through curtains|window|shoji|sliding doors?|against glass)$/i.test(tag)));
-    const shadowTag = /^(?:(?:dark|black|backlit) )?silhouett(?:e|ed)(?: man)?$/i;
-    if (kiss || both || !man || !(tags.some(tag => shadowTag.test(tag)) || said)) {
+    const said = sentence.join(', ');
+    const man = tags.some(tag => /^(?:\d\+?boys?|multiple boys|hetero|faceless male)$/i.test(tag));
+    const asked = asksShadowMan(description) || (!BOTH_SILHOUETTES.test(`${said} ${description}`)
+        && (tags.some(tag => SHADOW_MAN_TAG.test(tag)) || SHADOW_MAN_SAID.test(said) || /\bsilhouetted man\b/i.test(said)));
+    // (through his own eyes he is the viewer)
+    if (!man || !asked || tags.some(tag => /^pov$/i.test(tag))) {
         return String(prompt ?? '');
     }
-    const kept = tags.filter(tag => !shadowTag.test(tag) && !/^backlighting$/i.test(tag));
-    // (faceless male only: head out of frame is hers, and beside her blue eyes and moaning it said both)
-    kept.push(...['faceless male'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
-    const plain = sentence.map(piece => piece
-        .replace(/,?\s*(?:who is |he is )?only (?:as )?a (?:(?:dark|backlit|black|shadowy)\s+)*silhouette(?: over her| above her)?/gi, '')
-        .replace(/\ba (?:(?:dark|backlit|black|shadowy)\s+)*silhouetted man\b/gi, 'a man')
-        // (a man, no more: "whose face is out of the picture" names the face, and a named face gets drawn)
-        .replace(/\ba (?:(?:dark|backlit|black|shadowy)\s+)*silhouette(?: of a man)?\b/gi, 'a man')
-        .replace(/\s{2,}/g, ' '));
-    return [...kept, ...plain].join(', ');
+    const kept = tags.filter(tag => !HIS_LOOK_TAG.test(tag) && !SILHOUETTE_TAG.test(tag));
+    // (right after him: after 1girl it was hers)
+    const him = kept.findLastIndex(tag => /^(?:\d\+?boys?|multiple boys|hetero)$/i.test(tag));
+    kept.splice((him < 0 ? kept.findLastIndex(tag => COUNT_TAG.test(tag)) : him) + 1, 0, ...wording.tags.filter(tag => !kept.some(own => own.toLowerCase() === tag)));
+    // (his hair, build and skin out of the words too, and a face named as hidden: "a dark-haired man's silhouette")
+    const words = sentence.map(piece => piece
+        .replace(/\b(?:(?:dark|black|brown|blond|blonde|fair|red|grey|gray|silver)-haired|tall|broad-shouldered|muscular|toned|lean|pale|tanned|dark-skinned|brown-skinned|bearded)\s+(?=(?:man|guy)(?:['’]s)?\b)/gi, '')
+        .replace(/,?\s*whose face is (?:out of (?:the )?(?:picture|frame)|hidden|cropped)[^,.]*/gi, ''));
+    if (!words.join(', ').includes(wording.said)) {
+        const last = String(words.pop() ?? '').trim();
+        words.push(last ? `${last}${/[.!?]$/.test(last) ? ' ' : '. '}${wording.said}` : wording.said);
+    }
+    return [...kept, ...words].join(', ');
 }
 
 /**
@@ -6865,10 +6896,11 @@ const ABOVE_HER_WAIST = /\b(?:breasts?|nipples?|areolae?|areolas|cleavage|chest|
  * than the writer's rating says the picture shows.
  * @param {string} prompt
  * @param {(PictureBase | string)[]} bases A string is a base prompt with nothing else
- * @param {{ rating?: string }} [options] rating: the writer's rating line
+ * @param {{ rating?: string, hisSilhouette?: boolean }} [options] rating: the writer's rating line; hisSilhouette: the
+ *   description asks the man as a dark silhouette (asksShadowMan)
  * @returns {string}
  */
-export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
+export function mergeBasePrompts(prompt, bases, { rating = '', hisSilhouette = false } = {}) {
     const given = bases.map(base => (typeof base === 'string' ? { looks: base } : base)).filter(base => base.framing !== 'out')
         .map(base => ({ ...base, looks: lowerTags(base.looks), ...(base.undressed ? { undressed: lowerTags(base.undressed) } : {}), ...(base.outfit ? { outfit: lowerTags(base.outfit) } : {}) }));
     // Someone is in it, a body without the face too: not "no humans", which the writer takes for "no face"
@@ -7000,12 +7032,12 @@ export function mergeBasePrompts(prompt, bases, { rating = '' } = {}) {
     // Silhouettes behind glass or a curtain: only their shapes and pose; with their looks in it, the model drew them
     // whole and detailed through the glass
     // Only the man a silhouette ("the man behind her only a dark silhouette"): she stays as she looks, he's a dark shape
-    const onlyHim = tags.some(tag => /^(?:silhouette male|male silhouette|silhouette of (?:a|the) man|silhouetted man|man silhouette)$/i.test(tag))
-        || tags.some(tag => isSentence(tag) && /\b(?:silhouette of (?:a|the) man|(?:the )?man\b[^.]{0,40}\bsilhouette|his (?:dark )?silhouette)\b/i.test(tag));
+    // (by the description first: the writer's "a dark silhouetted man" took her looks out as a silhouette scene; his
+    // wording is shadowMan's)
+    const onlyHim = hisSilhouette || tags.some(tag => SHADOW_MAN_TAG.test(tag)) || tags.some(tag => isSentence(tag) && SHADOW_MAN_SAID.test(tag));
     if (onlyHim) {
         // (emptied, not removed: the blocks stay in step with the people)
         given.forEach((base, index) => { if (guessGender(base.looks) === 'male') blocks[index] = []; });
-        facesOut.add('faceless male');
     } else if (tags.some(tag => /^(?:silhouette|silhouettes|dark silhouette)$/i.test(tag))) {
         const shapes = tags.filter(tag => !COUNT_TAG.test(tag) && !LOOKISH.test(tag) && !isSentence(tag));
         const said = tags.filter(tag => isSentence(tag));

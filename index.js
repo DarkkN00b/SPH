@@ -141,7 +141,8 @@ import {
     roomTellsStory,
     hisLooks,
     pinnedWrists,
-    noShadowMan,
+    shadowMan,
+    asksShadowMan,
     pinnedClose,
     addCondom,
     wornCondom,
@@ -2124,7 +2125,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         // (and the last outfit when the writer failed or is off, the clothes were made up; unless the description, then all
         // the prompt there is, says what she wears: "naked in bed" got her jeans)
         body = mergeBasePrompts(addPlace(body, place), bases.map(base => ({ looks: base.prompt, undressed: base.undressed, outfit: written || saysWhatsWorn(marker.description) ? wearing[base.avatar] : base.outfit, framing: framing[base.avatar] })),
-            { rating: writerRating });
+            { rating: writerRating, hisSilhouette: asksShadowMan(marker.description) });
         const sheathed = await wearsCondom(marker, message, character, bases);
         const others = bases.filter(base => base !== holder && framing[base.avatar] !== 'out').map(base => guessGender(base.prompt));
         // (your own view: your persona's description, else your base prompt's count tag; a short persona said nothing)
@@ -2279,8 +2280,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['hairShadeAsTagged', prompt => hairShadeAsTagged(prompt)],
             // Pressed to a window, in the tags the model knows
             ['glassTags', prompt => glassTags(prompt)],
-            // A man hidden as a silhouette outside a kiss: his face out of the picture instead (the tag drew him dark-skinned or not at all)
-            ['noShadowMan', prompt => noShadowMan(prompt)],
+            // A man asked as a dark silhouette, written one way: no skin, build or face of his from any step after it
+            ['shadowMan', prompt => shadowMan(prompt, marker.description)],
             // The man with her, his skin and build as his looks give them, picture to picture (before the contrast between
             // them is said: after it, the persona's dark skin came too late for it)
             ['hisLooks', prompt => hisLooks(prompt, maleLooks)],
