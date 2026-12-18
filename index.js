@@ -2374,7 +2374,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['calmShyFace', prompt => calmShyFace(prompt)],
             ['withoutComicEffects', prompt => withoutComicEffects(fixFlaccid(withoutCumRope(prompt)))],
             // His cock bigger on a Bull card or where the words make him big, with the Penis Size Slider (after the steps that
-            // take his cock out of the picture); never your own through your own eyes
+            // take his cock out of the picture); your own through your own eyes only on a Bull card, where you are the Bull
             ['penisSize', (prompt) => {
                 const size = penisSize(prompt, { description: marker.description, looks: maleLooks, bullCard, you: youAreHim, yourEyes: marker.kind === 'pov' || hisView });
                 bigCock = size.big;
