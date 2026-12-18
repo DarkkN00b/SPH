@@ -8494,6 +8494,8 @@ export function phoneSetDown(description) {
 
 /** He is at her opening, about to: the head pressed there, lined up, held there in her hand */
 const AT_THE_BRINK = /\b(?:at|against|to) (?:her|my) (?:[\w'’-]+,?\s+){0,5}?(?:opening|entrance|slit)\b|\babout to (?:push|slide|sink|enter|thrust|press|go)\b|\bnot (?:yet )?in(?:side)?(?: (?:her|me))?\b|\bjust the tip press\w*|\blin(?:ed|es|ing) (?:him|you|it|himself|his cock) up\b|\bpoised\b/i;
+/** Her hand, or his, guiding or holding him there */
+const HAND_AT_HER_OPENING = /\b(?:her|his|one|my|your)\s+(?:own\s+)?(?:(?:shaking|trembling|small|left|right|free)\s+)*(?:hand|fingers|fist)\b[^.;]{0,50}?\b(?:guid\w*|hold\w*|held|wrapped|wrapping|press\w*|lin(?:es|ed|ing)\b|rubb\w*|steer\w*|position\w*)|\bguid(?:es|ed|ing)\s+(?:him|his cock|it|the (?:tip|head))\b/i;
 /** ...unless he is in her by the same words */
 const IN_HER_SAID = /\binside (?:her|me)\b|\bburied\b|\b(?:thrust|push|sink|slid|slide|pound|drive)\w* (?:deep )?in(?:to)? (?:her|me)\b|\bfuck(?:s|ing|ed)?\b|\b(?:riding|rides)\b|\bballs[- ]deep\b|\b(?:halfway|all the way) in\b/i;
 
@@ -8502,6 +8504,10 @@ const IN_HER_SAID = /\binside (?:her|me)\b|\bburied\b|\b(?:thrust|push|sink|slid
  * picture has him inside her with white streaks round him, three of three (Ayla's "just the tip pressing, not in",
  * 2026-12-18). Tagged imminent penetration with the sex tags out and kept out, the head of his cock sat at her
  * opening, three of three, with or without the Guided Pen LoRA. Her hand holding him there wasn't drawn either way.
+ * Her hand (or his) guiding or holding him at her opening keeps guided penetration (or puts it in), which brings the
+ * Guided Pen LoRA: on Ayla's (2026-12-19, 2 seeds) the brink wording alone drew him outside 2 of 2 but the condom
+ * stretched up into her hand 2 of 2; with Guided Pen, its trigger guided penetration too, the tip at her opening,
+ * outside, the condom right 2 of 2, her hand near his shaft 1 of 2. The sentence that he is outside her stays.
  * @param {string} prompt
  * @param {string} [description]
  * @returns {{ prompt: string, negative: string[] } | null}
@@ -8512,14 +8518,16 @@ export function atTheBrink(prompt, description = '') {
     const tags = start < 0 ? all : all.slice(0, start);
     const rest = start < 0 ? [] : all.slice(start);
     const said = `${rest.join(', ')} ${String(description ?? '')}`;
-    const SEX = /^(?:sex|vaginal|missionary|penetration|penis in pussy|guided penetration|hetero sex)$/i;
+    const guided = HAND_AT_HER_OPENING.test(String(description ?? ''));
+    const SEX = guided ? /^(?:sex|vaginal|missionary|penetration|penis in pussy|hetero sex)$/i : /^(?:sex|vaginal|missionary|penetration|penis in pussy|guided penetration|hetero sex)$/i;
     if (!tags.some(tag => /^(?:sex|vaginal|penis in pussy|guided penetration)$/i.test(tag)) || !AT_THE_BRINK.test(said) || IN_HER_SAID.test(said)
         || tags.some(tag => /^(?:anal|imminent penetration|imminent vaginal|after sex|cum in pussy|creampie)$/i.test(tag))) {
         return null;
     }
     const at = tags.findIndex(tag => SEX.test(tag));
     const kept = tags.filter(tag => !SEX.test(tag));
-    kept.splice(Math.min(at, kept.length), 0, 'imminent penetration', ...(kept.some(tag => /^erection$/i.test(tag)) ? [] : ['erection']));
+    kept.splice(Math.min(at, kept.length), 0, 'imminent penetration', ...(guided && !kept.some(tag => /^guided penetration$/i.test(tag)) ? ['guided penetration'] : []),
+        ...(kept.some(tag => /^erection$/i.test(tag)) ? [] : ['erection']));
     return { prompt: [...kept, ...rest, 'His whole cock is outside her, its tip just touching her pussy.'].join(', '), negative: ['sex', 'vaginal', 'penis in pussy'] };
 }
 
