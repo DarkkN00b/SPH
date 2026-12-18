@@ -374,14 +374,21 @@
                     "mode": [
                         "away"
                     ]
-                }
+                },
+                "needs": [
+                    "his-mouth"
+                ]
             },
             {
                 "id": "t-sore",
                 "text": "she gets sore, says so, and they switch to mouths and hands",
                 "with": "she gets sore, says so plainly, and asks for something gentler",
                 "weight": 1,
-                "cooldown": 3
+                "cooldown": 3,
+                "needs": [
+                    "her-mouth",
+                    "hands"
+                ]
             },
             {
                 "id": "t-position-fails",
@@ -412,6 +419,365 @@
                 "when": {
                     "mode": [
                         "away"
+                    ]
+                }
+            },
+            {
+                "id": "t-zip",
+                "text": "her dress zip sticks halfway and it takes both of them and a lot of laughing to get it down",
+                "with": "her dress zip sticks halfway and it takes the two of you and a lot of laughing to get it down",
+                "weight": 3,
+                "cooldown": 4,
+                "tone": "funny",
+                "tags": [
+                    "play"
+                ],
+                "fits": {
+                    "stage": [
+                        "foreplay"
+                    ]
+                }
+            },
+            {
+                "id": "t-clasp",
+                "text": "her bra clasp won't give for him, so she undoes it herself, grinning",
+                "with": "her bra clasp won't give, so she undoes it herself, grinning",
+                "weight": 3,
+                "cooldown": 4,
+                "tone": "funny",
+                "tags": [
+                    "play"
+                ],
+                "fits": {
+                    "stage": [
+                        "foreplay"
+                    ]
+                }
+            },
+            {
+                "id": "t-creak",
+                "text": "the bed creaks so loudly on every move that they end up on the floor instead",
+                "with": "the bed creaks so loudly that she pulls you down onto the floor instead",
+                "weight": 2,
+                "cooldown": 5,
+                "tone": "funny",
+                "tags": [
+                    "play"
+                ],
+                "fits": {
+                    "stage": [
+                        "during"
+                    ],
+                    "place": [
+                        "bed"
+                    ]
+                }
+            },
+            {
+                "id": "t-cold",
+                "text": "the room is cold, so it happens half under the duvet, both of them laughing at their cold feet",
+                "with": "the room is cold and she drags the duvet over both of you, laughing at her cold feet",
+                "weight": 2,
+                "cooldown": 5,
+                "tone": "practical",
+                "fits": {
+                    "stage": [
+                        "foreplay",
+                        "during"
+                    ],
+                    "place": [
+                        "bed"
+                    ]
+                }
+            },
+            {
+                "id": "t-lights",
+                "text": "she wants the lights off at first, then halfway through switches them back on so she can see him",
+                "with": "she wants the lights off at first, then halfway through switches them back on so she can see you",
+                "weight": 2,
+                "cooldown": 4,
+                "tone": "nerves",
+                "fits": {
+                    "stage": [
+                        "foreplay",
+                        "during"
+                    ]
+                }
+            },
+            {
+                "id": "t-nerves-slow",
+                "text": "she is more nervous than she expected, and it takes a long, slow while before she relaxes",
+                "with": "she is more nervous than she expected, and it takes a long, slow while before she relaxes",
+                "weight": 2,
+                "cooldown": 4,
+                "tone": "nerves",
+                "tags": [
+                    "slow"
+                ],
+                "fits": {
+                    "stage": [
+                        "arriving",
+                        "foreplay"
+                    ],
+                    "first": true
+                }
+            },
+            {
+                "id": "t-not-ready",
+                "text": "she isn't wet enough yet, says so without any embarrassment, and they slow right down",
+                "with": "she isn't wet enough yet, says so without any embarrassment, and slows everything right down",
+                "weight": 2,
+                "cooldown": 4,
+                "tone": "bodily",
+                "tags": [
+                    "slow"
+                ],
+                "fits": {
+                    "stage": [
+                        "foreplay",
+                        "during"
+                    ]
+                }
+            },
+            {
+                "id": "t-hair",
+                "text": "her hair gets caught under his arm and her yelp turns into a laughing fit",
+                "with": "her hair gets caught and her yelp turns into a laughing fit",
+                "weight": 2,
+                "cooldown": 4,
+                "tone": "funny",
+                "tags": [
+                    "play"
+                ],
+                "fits": {
+                    "stage": [
+                        "during"
+                    ]
+                }
+            },
+            {
+                "id": "t-battery",
+                "text": "her phone dies at the worst moment, so you get the rest of it only later, in person",
+                "weight": 1,
+                "cooldown": 6,
+                "tone": "timing",
+                "when": {
+                    "mode": [
+                        "away"
+                    ]
+                },
+                "fits": {
+                    "stage": [
+                        "during",
+                        "after"
+                    ]
+                }
+            },
+            {
+                "id": "t-time-short",
+                "text": "time runs short, it ends sooner than she wanted, and she is already planning the next one",
+                "with": "time runs short, it ends sooner than she wanted, and she is already planning the next one",
+                "weight": 2,
+                "cooldown": 4,
+                "tone": "timing",
+                "fits": {
+                    "stage": [
+                        "during",
+                        "after"
+                    ]
+                }
+            },
+            {
+                "id": "t-drink-evening",
+                "text": "what was meant to be one quick drink turns into the whole evening, and she is glad it did",
+                "with": "what was meant to be one quick drink turns into the whole evening, and she is glad it did",
+                "weight": 2,
+                "cooldown": 5,
+                "tone": "better",
+                "fits": {
+                    "stage": [
+                        "arriving"
+                    ]
+                }
+            },
+            {
+                "id": "t-kissing-best",
+                "text": "the kissing turns out to be the best part, and she lets it go on far longer than she meant to",
+                "with": "the kissing turns out to be the best part, and she lets it go on far longer than she meant to",
+                "weight": 3,
+                "cooldown": 3,
+                "tone": "better",
+                "tags": [
+                    "slow"
+                ],
+                "fits": {
+                    "stage": [
+                        "foreplay"
+                    ]
+                }
+            },
+            {
+                "id": "t-tender",
+                "text": "in the middle of it she turns unexpectedly tender and stops just to hold on for a moment",
+                "with": "in the middle of it she turns unexpectedly tender and stops just to hold on for a moment",
+                "weight": 2,
+                "cooldown": 4,
+                "tone": "tender",
+                "tags": [
+                    "slow"
+                ],
+                "fits": {
+                    "stage": [
+                        "during"
+                    ]
+                }
+            },
+            {
+                "id": "t-thin-walls",
+                "text": "the walls are thin, so she bites back every sound, which only makes it more intense",
+                "with": "the walls are thin, so she bites back every sound, which only makes it more intense",
+                "weight": 2,
+                "cooldown": 5,
+                "tone": "sensual",
+                "fits": {
+                    "stage": [
+                        "during"
+                    ],
+                    "place": [
+                        "flat",
+                        "hotel"
+                    ]
+                }
+            },
+            {
+                "id": "t-cramped",
+                "text": "the space is too cramped for what she had in mind, so they improvise, badly, and laugh",
+                "with": "the space is too cramped for what she had in mind, so she improvises, badly, and laughs",
+                "weight": 2,
+                "cooldown": 5,
+                "tone": "place",
+                "tags": [
+                    "play"
+                ],
+                "fits": {
+                    "stage": [
+                        "during"
+                    ],
+                    "place": [
+                        "car",
+                        "small room"
+                    ]
+                }
+            },
+            {
+                "id": "t-water",
+                "text": "she gets so thirsty she stops halfway for a glass of water and comes back grinning",
+                "with": "she gets so thirsty she stops halfway for a glass of water and comes back grinning",
+                "weight": 2,
+                "cooldown": 4,
+                "tone": "bodily",
+                "fits": {
+                    "stage": [
+                        "during"
+                    ]
+                }
+            },
+            {
+                "id": "t-ticklish",
+                "text": "she turns out to be ticklish in one spot, and can't stop laughing",
+                "with": "she turns out to be ticklish in one spot, and can't stop laughing",
+                "weight": 2,
+                "cooldown": 5,
+                "tone": "funny",
+                "tags": [
+                    "play"
+                ],
+                "fits": {
+                    "stage": [
+                        "foreplay"
+                    ],
+                    "first": true
+                }
+            },
+            {
+                "id": "t-awkward-after",
+                "text": "right after, an awkward silence that neither of them knows how to fill, until she breaks it with a joke",
+                "with": "right after, an awkward silence she doesn't know how to fill, until she breaks it with a joke",
+                "weight": 2,
+                "cooldown": 4,
+                "tone": "awkward",
+                "fits": {
+                    "stage": [
+                        "after"
+                    ]
+                }
+            },
+            {
+                "id": "t-condom-slips",
+                "text": "the condom slips off, so they stop, laugh, and put on a new one",
+                "with": "the condom slips off; she stops, laughs, and hands over a new one",
+                "weight": 1,
+                "cooldown": 5,
+                "tone": "practical",
+                "fits": {
+                    "stage": [
+                        "during"
+                    ],
+                    "condom": true
+                },
+                "needs": [
+                    "condom"
+                ]
+            },
+            {
+                "id": "t-other-order",
+                "text": "everything happens in a different order than she imagined, and she likes it better that way",
+                "with": "everything happens in a different order than she imagined, and she likes it better that way",
+                "weight": 2,
+                "cooldown": 4,
+                "tone": "better",
+                "fits": {
+                    "stage": [
+                        "foreplay",
+                        "during"
+                    ]
+                }
+            },
+            {
+                "id": "t-he-nervous",
+                "text": "he is more nervous than she is, and she ends up putting him at ease",
+                "weight": 2,
+                "cooldown": 4,
+                "tone": "nerves",
+                "when": {
+                    "mode": [
+                        "away"
+                    ]
+                },
+                "tags": [
+                    "lead"
+                ],
+                "fits": {
+                    "stage": [
+                        "arriving",
+                        "foreplay"
+                    ],
+                    "first": true
+                }
+            },
+            {
+                "id": "t-rain",
+                "text": "it starts pouring on the way to his place and they arrive soaked and laughing",
+                "with": "it starts pouring on the way and she arrives soaked and laughing",
+                "weight": 1,
+                "cooldown": 6,
+                "tone": "place",
+                "tags": [
+                    "play"
+                ],
+                "fits": {
+                    "stage": [
+                        "arriving"
                     ]
                 }
             }
@@ -451,6 +817,274 @@
                 "with": "she stops for a moment to say what she actually wants",
                 "weight": 1,
                 "cooldown": 3
+            },
+            {
+                "id": "n-tired",
+                "text": "she is tired and wants to stop for tonight; she says so plainly and he takes it well",
+                "with": "she is tired and wants to stop for tonight, and says so plainly",
+                "weight": 1,
+                "cooldown": 4,
+                "tone": "plain",
+                "reason": "tired",
+                "follow": "stop",
+                "fits": {
+                    "stage": [
+                        "foreplay",
+                        "during"
+                    ]
+                }
+            },
+            {
+                "id": "n-off",
+                "text": "something feels off tonight and she says so, apologetic but firm, so they just talk instead",
+                "with": "something feels off tonight and she says so, apologetic but firm, and wants to just talk instead",
+                "weight": 1,
+                "cooldown": 5,
+                "tone": "apologetic",
+                "reason": "off",
+                "follow": "talk",
+                "fits": {
+                    "stage": [
+                        "arriving",
+                        "foreplay"
+                    ]
+                }
+            },
+            {
+                "id": "n-be-asked",
+                "text": "she wants to be asked properly first, and teases until he does",
+                "with": "she wants to be asked properly first, and says so with a teasing look",
+                "weight": 2,
+                "cooldown": 3,
+                "tone": "teasing",
+                "reason": "asked",
+                "follow": "instead",
+                "fits": {
+                    "stage": [
+                        "foreplay"
+                    ]
+                }
+            },
+            {
+                "id": "n-lead",
+                "text": "she wants to lead tonight and lifts his hands off her to show it",
+                "with": "she wants to lead tonight and lifts your hands off her to show it",
+                "weight": 2,
+                "cooldown": 3,
+                "tone": "firm",
+                "reason": "lead",
+                "follow": "instead",
+                "tags": [
+                    "lead"
+                ],
+                "fits": {
+                    "stage": [
+                        "foreplay",
+                        "during"
+                    ]
+                }
+            },
+            {
+                "id": "n-faster",
+                "text": "she's impatient tonight and laughs that he's being far too careful with her",
+                "with": "she's impatient tonight and laughs that she wants it quicker than this",
+                "weight": 2,
+                "cooldown": 3,
+                "tone": "laughing",
+                "reason": "faster",
+                "follow": "instead",
+                "tags": [
+                    "urgent"
+                ],
+                "fits": {
+                    "stage": [
+                        "during"
+                    ]
+                }
+            },
+            {
+                "id": "n-not-here",
+                "text": "not here, she says firmly, and takes him somewhere she likes better",
+                "with": "not here, she says firmly, and says where she would rather be",
+                "weight": 2,
+                "cooldown": 4,
+                "tone": "firm",
+                "reason": "place",
+                "follow": "instead",
+                "fits": {
+                    "stage": [
+                        "arriving",
+                        "foreplay"
+                    ]
+                }
+            },
+            {
+                "id": "n-not-yet-him",
+                "text": "not yet with him, not this soon, she says; another night maybe",
+                "with": "not yet with you, not this soon, she says; another night maybe",
+                "weight": 1,
+                "cooldown": 5,
+                "tone": "plain",
+                "reason": "not yet",
+                "follow": "stop",
+                "fits": {
+                    "stage": [
+                        "foreplay"
+                    ],
+                    "first": true
+                }
+            },
+            {
+                "id": "n-own-limit",
+                "text": "she holds to one of her own limits, plainly and without apologising",
+                "with": "she holds to one of her own limits, plainly and without apologising",
+                "weight": 1,
+                "cooldown": 4,
+                "tone": "firm",
+                "reason": "limit",
+                "follow": "instead",
+                "fits": {
+                    "stage": [
+                        "foreplay",
+                        "during"
+                    ]
+                }
+            },
+            {
+                "id": "n-more",
+                "text": "she asks for more of exactly what he is doing, in plain words",
+                "with": "she asks for more of exactly what she likes, in plain words",
+                "weight": 3,
+                "cooldown": 2,
+                "tone": "plain",
+                "reason": "more",
+                "follow": "more",
+                "fits": {
+                    "stage": [
+                        "foreplay",
+                        "during"
+                    ]
+                }
+            },
+            {
+                "id": "n-specific",
+                "text": "she asks for something he hasn't thought of, and tells him exactly how",
+                "with": "she asks for something you haven't offered, and says exactly how",
+                "weight": 3,
+                "cooldown": 3,
+                "tone": "teasing",
+                "reason": "specific",
+                "follow": "more",
+                "fits": {
+                    "stage": [
+                        "foreplay",
+                        "during"
+                    ]
+                }
+            },
+            {
+                "id": "n-mood-gone",
+                "text": "the mood is gone and she laughs about it; they stop and order food instead",
+                "with": "the mood is gone for her and she laughs about it; she would rather stop and get food",
+                "weight": 1,
+                "cooldown": 5,
+                "tone": "laughing",
+                "reason": "mood",
+                "follow": "stop",
+                "fits": {
+                    "stage": [
+                        "foreplay",
+                        "during"
+                    ]
+                }
+            },
+            {
+                "id": "n-talk-pause",
+                "text": "she stops to talk for a minute, about nothing much, before she wants to go on",
+                "with": "she stops to talk for a minute, about nothing much, before she wants to go on",
+                "weight": 2,
+                "cooldown": 3,
+                "tone": "plain",
+                "reason": "pause",
+                "follow": "pause",
+                "tags": [
+                    "slow"
+                ],
+                "fits": {
+                    "stage": [
+                        "foreplay",
+                        "during"
+                    ]
+                }
+            },
+            {
+                "id": "n-hold-still",
+                "text": "she wants him to hold still and let her, and says so teasingly",
+                "with": "she wants you to hold still and let her, and says so teasingly",
+                "weight": 2,
+                "cooldown": 3,
+                "tone": "teasing",
+                "reason": "lead",
+                "follow": "instead",
+                "tags": [
+                    "lead",
+                    "tease"
+                ],
+                "fits": {
+                    "stage": [
+                        "foreplay",
+                        "during"
+                    ]
+                }
+            },
+            {
+                "id": "n-position",
+                "text": "she wants another position and moves them into it without asking",
+                "with": "she wants another position and moves into it without asking",
+                "weight": 2,
+                "cooldown": 3,
+                "tone": "firm",
+                "reason": "specific",
+                "follow": "instead",
+                "tags": [
+                    "lead"
+                ],
+                "fits": {
+                    "stage": [
+                        "during"
+                    ]
+                }
+            },
+            {
+                "id": "n-enough",
+                "text": "she has had enough for tonight and says so firmly, and that is the end of it, without a fuss",
+                "with": "she has had enough for tonight and says so firmly; that is the end of it",
+                "weight": 1,
+                "cooldown": 5,
+                "tone": "firm",
+                "reason": "done",
+                "follow": "stop",
+                "fits": {
+                    "stage": [
+                        "during",
+                        "after"
+                    ]
+                }
+            },
+            {
+                "id": "n-sorry-not-tonight",
+                "text": "she is sorry, she really wanted to, but not tonight, and she would rather lie close and talk",
+                "with": "she is sorry, she really wanted to, but not tonight, and she would rather lie close and talk",
+                "weight": 1,
+                "cooldown": 5,
+                "tone": "apologetic",
+                "reason": "mood",
+                "follow": "talk",
+                "fits": {
+                    "stage": [
+                        "foreplay"
+                    ]
+                }
             }
         ],
         "herResponse": [
@@ -671,11 +1305,16 @@
             },
             {
                 "id": "younger",
-                "text": "a few years younger than her, eager",
+                "text": "a grown man a few years younger than her, eager",
                 "weight": 6,
                 "tags": [
                     "young"
-                ]
+                ],
+                "when": {
+                    "herAge": [
+                        "thirty plus"
+                    ]
+                }
             },
             {
                 "id": "plain",
@@ -1325,6 +1964,12 @@
                 "answer": "notyet",
                 "text": "not this time, and she respects it",
                 "weight": 3
+            },
+            {
+                "id": "pa-no",
+                "answer": "no",
+                "text": "no, not that, and she accepts it at once",
+                "weight": 2
             }
         ],
         "answerBranch": [

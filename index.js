@@ -214,7 +214,6 @@ import {
     takeRatingLine,
 } from './lib.js';
 import { generateKyruneImage, listKyruneLoras, listKyruneModels } from './kyrune.js';
-import * as Story from './story.js';
 import {
     CHAT_NOTES_KEY,
     FIELD_KINDS,
@@ -6032,38 +6031,57 @@ async function applySettingsSnapshot() {
 }
 
 // ======================================================================================================== Story
-// The story engine (story.js, story-deck.json): its own switch, off by default (settings.story.enabled). With it
-// off, nothing here does anything: no note, no state, no menu lines. Everything in one block for an easy merge.
+// The story engine (story.js, story-deck.json): its own switch, off by default (settings.story.enabled). With it off,
+// nothing here does anything: no note, no state, no menu lines. story.js is loaded here, guarded: if it is missing or
+// broken, the rest of the extension works as before. Everything in one block for an easy merge.
 const STORY_NOTE_KEY = 'phone_photos_story_note';
+let StoryModule = null;
 let storyDeck = null;
+/** The engine, once loaded (in tests a module can be handed in as Story) */
+function story() {
+    // eslint-disable-next-line no-undef
+    return StoryModule ?? (typeof Story === 'object' && Story ? Story : null);
+}
 function storyOn() {
     const settings = getSettings();
-    return settings.enabled && settings.story?.enabled === true && !getContext().groupId;
+    return !!story() && settings.enabled && settings.story?.enabled === true && !getContext().groupId;
 }
 async function loadStoryDeck() {
-    storyDeck ??= await (await fetch(new URL('./story-deck.json', import.meta.url))).json();
+    storyDeck ??= await (await fetch(new URL('./story-deck.json', import.meta.url), { cache: 'no-store' })).json();
     return storyDeck;
 }
 function storyCard() {
     const context = getContext();
     const character = context.groupId ? null : context.characters[context.characterId];
-    return character ? Story.readCard(character, character.avatar) : null;
+    return character ? story().readCard(character, character.avatar) : null;
 }
+/** The chat's state; new chats start from the card and the greeting they began with */
 function storyState(card) {
     const context = getContext();
     const greeting = Number(context.chat?.[0]?.swipe_id ?? -1);
-    context.chatMetadata[Story.STORY_KEY] ??= Story.newState(storyDeck, card, { rng: Story.cryptoRandom, greeting: Number.isInteger(greeting) ? greeting : -1 });
-    return context.chatMetadata[Story.STORY_KEY];
+    context.chatMetadata[story().STORY_KEY] ??= story().newState(storyDeck, card, { rng: story().cryptoRandom, greeting: Number.isInteger(greeting) ? greeting : -1 });
+    return context.chatMetadata[story().STORY_KEY];
+}
+/** Runs on the library's cards (her Rules and rolls), or on any card switched on for this chat by hand */
+function storyActiveFor(card, state) {
+    return !!card && !state.off && (story().isLibraryCard(card) || state.forced === true);
 }
 function setStoryNote(text) {
     getContext().setExtensionPrompt(STORY_NOTE_KEY, text, PROMPT_IN_CHAT, 1, false, ROLE_SYSTEM);
 }
-/** The Scene sheet's act fields at a reply, where a sheet exists */
-function storySheetActs(messageId) {
-    const value = getContext().chat[messageId]?.extra?.phone_photos_notes?.['gf-scene-and-mind']?.value?.intimate;
-    return value ? `${value.currentAct ?? ''}. ${value.doneThisScene ?? ''}` : '';
+function saveStory() {
+    const context = getContext();
+    (context.saveMetadataDebounced ?? context.saveMetadata)?.();
 }
-/** Before each reply (from onBeforeReply): the note, with her Rules during a meeting, at depth 1 as a system note */
+/** The Scene sheet's current act at a reply (never what was done earlier in the scene) */
+function storySheetActs(messageId) {
+    return String(getContext().chat[messageId]?.extra?.phone_photos_notes?.['gf-scene-and-mind']?.value?.intimate?.currentAct ?? '');
+}
+const STATE_KEYS = ['plan', 'arc', 'men', 'man', 'pins', 'home', 'reword', 'memory', 'lastNote'];
+function snapshotOf(state) {
+    return JSON.stringify(Object.fromEntries(STATE_KEYS.map(k => [k, state[k] ?? null])));
+}
+/** Before each reply (from onBeforeReply): the state as it was before this message slot, then the note */
 async function storyBeforeReply(type) {
     const context = getContext();
     if (!storyOn() || type === 'quiet' || type === 'impersonate') {
@@ -6074,130 +6092,179 @@ async function storyBeforeReply(type) {
         await loadStoryDeck();
         const card = storyCard();
         const state = card ? storyState(card) : null;
-        if (!state || state.off) {
+        if (!state || !storyActiveFor(card, state)) {
             setStoryNote('');
             return;
         }
         const chat = context.chat;
-        const last = chat.length - (type === 'swipe' ? 2 : 1);
-        const user = chat[last]?.is_user ? String(chat[last].mes ?? '') : '';
-        const replyId = chat.slice(0, last + 1).findLastIndex(m => !m.is_user && !m.is_system);
+        const slot = type === 'swipe' || type === 'continue' ? chat.length - 1 : chat.length;
+        // Regenerate, swipe, continue: back to the state before that reply was first written
+        state.snapshots ??= {};
+        if (state.snapshots[slot]) Object.assign(state, JSON.parse(state.snapshots[slot]));
+        else state.snapshots[slot] = snapshotOf(state);
+        for (const key of Object.keys(state.snapshots)) if (Number(key) < slot - 6) delete state.snapshots[key];
         let note = '';
-        if (type === 'swipe' && state.lastNote?.messageId === chat.length - 1) {
+        if (type === 'continue' && state.lastNote?.messageId === slot) {
             note = state.lastNote.note;
         } else {
-            note = Story.beforeReply({ deck: storyDeck, card, state, user, lastReply: replyId > 0 ? String(chat[replyId]?.mes ?? '') : '', sheetActs: storySheetActs(replyId),
-                rng: Story.cryptoRandom, recent: getSettings().story?.recent?.[card.name] ?? [], messageId: type === 'swipe' ? chat.length - 1 : chat.length });
-            state.lastNote = { messageId: type === 'swipe' ? chat.length - 1 : chat.length, note };
+            const last = slot - 1;
+            const user = chat[last]?.is_user ? String(chat[last].mes ?? '') : '';
+            const replyId = chat.slice(0, last + 1).findLastIndex(m => !m.is_user && !m.is_system);
+            note = story().beforeReply({ deck: storyDeck, card, state, user, lastReply: replyId > 0 ? String(chat[replyId]?.mes ?? '') : '', sheetActs: storySheetActs(replyId),
+                rng: story().cryptoRandom, recent: getSettings().story?.recent?.[card.name] ?? [], messageId: slot });
+            state.lastNote = { messageId: slot, note };
         }
-        const rules = note ? Story.rulesBlock(card, context.name1) : '';
-        setStoryNote(note ? `${note}${rules ? `\n[${card.name}'s own rules, as agreed: ${rules.replace(/^\[|\]$/g, '')}]` : ''}` : '');
-        await context.saveMetadata();
+        const meeting = state.plan && !state.plan.over;
+        const rules = note && meeting ? story().rulesBlock(card, context.name1) : '';
+        setStoryNote(note ? `${note}${rules ? `\n${rules}` : ''}` : '');
+        saveStory();
     } catch (error) {
         console.error(LOG_PREFIX, 'Story', error);
         setStoryNote('');
     }
 }
-/** After each reply: the plan moves, the ledger notes what happened, echo is checked, all of it logged */
+/** After each reply: the plan moves, her acts with him are noted while a meeting runs, echo is checked, logged */
 async function storyAfterReply(messageId) {
-    const context = getContext();
-    const message = context.chat[messageId];
-    if (!storyOn() || !storyDeck || !message || message.is_user || message.is_system) {
-        return;
+    try {
+        const context = getContext();
+        const message = context.chat[messageId];
+        if (!storyOn() || !storyDeck || !message || message.is_user || message.is_system) {
+            return;
+        }
+        const card = storyCard();
+        const state = card ? context.chatMetadata[story().STORY_KEY] : null;
+        if (!state || !storyActiveFor(card, state)) {
+            return;
+        }
+        const result = story().afterReply({ deck: storyDeck, card, state, note: state.lastNote?.note ?? '', reply: String(message.mes ?? ''), messageId, rng: story().cryptoRandom });
+        if (result.echo.length) {
+            console.info(LOG_PREFIX, 'Story: the reply repeated the note; it is reworded next time', result.echo);
+        }
+        const settings = getSettings();
+        const used = (state.plan?.beats ?? []).map(beat => beat.item?.id).filter(Boolean);
+        settings.story.recent ??= {};
+        settings.story.recent[card.name] = [...new Set([...used, ...(settings.story.recent[card.name] ?? [])])].slice(0, 30);
+        context.saveSettingsDebounced();
+        saveStory();
+    } catch (error) {
+        console.error(LOG_PREFIX, 'Story', error);
     }
-    const card = storyCard();
-    const state = card ? context.chatMetadata[Story.STORY_KEY] : null;
-    if (!state || state.off) {
-        return;
-    }
-    // A swipe of the same reply starts again from before that reply
-    if (state.lastAfter?.messageId === messageId) {
-        Object.assign(state, JSON.parse(state.lastAfter.snapshot));
-    }
-    state.lastAfter = { messageId, snapshot: JSON.stringify({ plan: state.plan, arc: state.arc, men: state.men, man: state.man }) };
-    const result = Story.afterReply({ deck: storyDeck, card, state, note: state.lastNote?.note ?? '', reply: String(message.mes ?? ''), messageId, rng: Story.cryptoRandom });
-    if (result.echo.length) {
-        console.info(LOG_PREFIX, 'Story: the reply repeated the note; it is reworded next time', result.echo);
-    }
-    const settings = getSettings();
-    const used = (state.plan?.beats ?? []).map(beat => beat.item?.id).filter(Boolean);
-    settings.story.recent ??= {};
-    settings.story.recent[card.name] = [...new Set([...used, ...(settings.story.recent[card.name] ?? [])])].slice(0, 30);
-    context.saveSettingsDebounced();
-    await context.saveMetadata();
 }
-/** What a picture step can read later (not used by any picture step in this version) */
+/** A deleted reply takes the story back to before it */
+function storyAfterDelete() {
+    try {
+        const context = getContext();
+        const state = story() ? context.chatMetadata?.[story().STORY_KEY] : null;
+        const slot = context.chat.length;
+        if (state?.snapshots?.[slot]) {
+            Object.assign(state, JSON.parse(state.snapshots[slot]));
+            saveStory();
+        }
+    } catch (error) {
+        console.error(LOG_PREFIX, 'Story', error);
+    }
+}
+/** What a picture step can read later (no picture step reads it in this version) */
 function storyPictureHint() {
-    const state = getContext().chatMetadata?.[Story.STORY_KEY];
-    return storyOn() && storyDeck && state ? Story.pictureHint(storyDeck, state) : null;
+    const state = story() ? getContext().chatMetadata?.[story().STORY_KEY] : null;
+    return storyOn() && storyDeck && state ? story().pictureHint(storyDeck, state) : null;
 }
 globalThis.phonePhotosStoryHint = storyPictureHint;
-/** /story on|off|reroll|rerollhim|skip|pin <words>|show|ledger <item> bf=yes other=no agreed=yes */
+const STORY_LEDGER_FIELDS = ['bf', 'other', 'agreed'];
+/** /ppstory on|off|force|reroll|rerollhim|skip|pin <words>|show|ledger <item> bf=yes other=no agreed=yes */
 async function storyCommand(text) {
     const context = getContext();
     const [verb, ...rest] = String(text ?? '').trim().split(/\s+/);
-    if (!getSettings().story?.enabled) {
+    if (!story() || !getSettings().story?.enabled) {
         toastr.info('Story is off (Extensions → Phone Photos → Story).', TOAST_TITLE);
         return '';
     }
-    await loadStoryDeck();
+    try {
+        await loadStoryDeck();
+    } catch (error) {
+        toastr.warning('The story deck could not be loaded.', TOAST_TITLE);
+        return '';
+    }
     const card = storyCard();
     if (!card) return '';
     const state = storyState(card);
     const words = rest.join(' ');
     if (verb === 'off' || verb === 'on') state.off = verb === 'off';
+    else if (verb === 'force') state.forced = true;
     else if (verb === 'reroll') state.plan = null;
     else if (verb === 'rerollhim' && state.man) { delete state.men[state.man.name || 'him']; state.man = null; state.plan = null; }
-    else if (verb === 'skip' && state.plan && !state.plan.over && state.plan.beats[state.plan.at]?.kind !== 'ask') state.plan.at++;
-    else if (verb === 'pin') state.pins = { ...state.pins, ...(Story.readPins(`(${words})`) ?? {}) };
-    else if (verb === 'ledger' && state.arc.ledger[rest[0]]) {
+    else if (verb === 'skip') state.pins = { ...state.pins, skip: true };
+    else if (verb === 'pin') state.pins = { ...state.pins, ...(story().readPins(`(${words})`) ?? {}) };
+    else if (verb === 'ledger') {
+        const entry = story().LEDGER.includes(rest[0]) ? state.arc.ledger[rest[0]] : null;
+        if (!entry) {
+            toastr.warning(`Unknown ledger item. Known: ${story().LEDGER.join(', ')}`, TOAST_TITLE);
+            return '';
+        }
         for (const pair of rest.slice(1)) {
             const [key, value] = pair.split('=');
-            if (['bf', 'other', 'agreed'].includes(key)) state.arc.ledger[rest[0]][key] = value === 'yes' ? true : value === 'no' ? false : null;
+            if (STORY_LEDGER_FIELDS.includes(key)) entry[key] = value === 'yes' ? true : value === 'no' ? false : (key === 'agreed' ? null : entry[key]);
         }
     } else if (verb === 'show' || !verb) {
-        const edited = await context.callGenericPopup('Story for this chat (edit and save, or close):', context.POPUP_TYPE.INPUT, JSON.stringify({ plan: state.plan, man: state.man, arc: state.arc, pins: state.pins }, null, 1), { rows: 20, wide: true });
+        const edited = await context.callGenericPopup('Story for this chat (edit and save, or close):', context.POPUP_TYPE.INPUT, JSON.stringify({ plan: state.plan, man: state.man, men: state.men, arc: state.arc, pins: state.pins, memory: state.memory, log: state.log }, null, 1), { rows: 20, wide: true });
         if (typeof edited === 'string' && edited.trim()) {
-            try { Object.assign(state, JSON.parse(edited)); } catch { toastr.warning('That isn\'t valid JSON; nothing changed.', TOAST_TITLE); }
+            let next = null;
+            try { next = JSON.parse(edited); } catch { next = null; }
+            const merged = next && { ...state, ...next };
+            if (merged && story().validState(merged)) Object.assign(state, next);
+            else toastr.warning('That doesn\'t fit the story\'s shape; nothing changed.', TOAST_TITLE);
         }
     }
-    await context.saveMetadata();
-    const line = Story.describe(storyDeck, card, state);
+    saveStory();
+    const line = story().describe(storyDeck, card, state);
     toastr.info(line, TOAST_TITLE);
     return line;
 }
-/** The 👁 menu's Story lines (none with the switch off) */
+/** The 👁 menu's Story lines (none with the switch off; never in the way of the rest of the menu) */
 function storyMenuItems() {
-    if (!storyOn()) return [];
-    const card = storyCard();
-    const state = getContext().chatMetadata?.[Story.STORY_KEY];
-    const line = card && state && storyDeck ? Story.describe(storyDeck, card, state) : 'Story starts with the next meeting';
-    return [
-        { icon: 'fa-book-open', text: 'Story', header: true },
-        { icon: 'fa-circle-info', text: line.slice(0, 140), title: `${line}\nTap to see or edit it`, action: () => storyCommand('show') },
-        { icon: 'fa-thumbtack', text: 'Pin tonight…', title: 'just a kiss, only her mouth, slow, no twist, skip, no photos', action: async () => storyCommand(`pin ${await getContext().callGenericPopup('Pin tonight (for example: just a kiss, only her mouth, slow, no twist):', getContext().POPUP_TYPE.INPUT, '') || ''}`) },
-        { icon: 'fa-dice', text: 'Reroll tonight', action: () => storyCommand('reroll') },
-        { icon: 'fa-forward', text: 'Skip this part', action: () => storyCommand('skip') },
-        { icon: 'fa-power-off', text: state?.off ? 'Story on for this chat' : 'Story off for this chat', action: () => storyCommand(state?.off ? 'on' : 'off') },
-    ];
+    try {
+        if (!storyOn()) return [];
+        const card = storyCard();
+        const state = getContext().chatMetadata?.[story().STORY_KEY];
+        const line = card && state && storyDeck ? story().describe(storyDeck, card, state) : 'Story starts with the next meeting';
+        return [
+            { icon: 'fa-book-open', text: 'Story', header: true },
+            { icon: 'fa-circle-info', text: line.slice(0, 140), title: `${line}\nTap to see or edit it`, action: () => storyCommand('show') },
+            { icon: 'fa-thumbtack', text: 'Pin tonight…', title: 'just a kiss, only her mouth, slow, no twist, skip, no photos', action: async () => storyCommand(`pin ${await getContext().callGenericPopup('Pin tonight (for example: just a kiss, only her mouth, slow, no twist):', getContext().POPUP_TYPE.INPUT, '') || ''}`) },
+            { icon: 'fa-dice', text: 'Reroll tonight', action: () => storyCommand('reroll') },
+            { icon: 'fa-forward', text: 'Skip this part', action: () => storyCommand('skip') },
+            { icon: 'fa-power-off', text: state?.off ? 'Story on for this chat' : 'Story off for this chat', action: () => storyCommand(state?.off ? 'on' : 'off') },
+        ];
+    } catch (error) {
+        console.error(LOG_PREFIX, 'Story menu', error);
+        return [];
+    }
 }
-function initStory() {
+/** Called last at start-up, inside try/catch: loads story.js guarded, the switch, the listeners, /ppstory */
+async function initStory() {
     const context = getContext();
     const settings = getSettings();
+    try {
+        StoryModule = await import('./story.js');
+    } catch (error) {
+        StoryModule = null;
+        console.warn(LOG_PREFIX, 'Story could not be loaded; everything else works as before.', error);
+    }
     $('#pp_story_mount').append(`
         <label class="checkbox_label" for="pp_story_enabled"><input type="checkbox" id="pp_story_enabled"><span>Story: plan meetings and firsts, one short note before each reply</span></label>
-        <small class="pp_help">Off by default. Reads her Rules and pools from her card; asks before every first; your own message always wins. <code>/story show|pin …|reroll|skip|off|on</code></small>`);
+        <small class="pp_help">Off by default. For the netorase library's cards (her Rules and rolls on the card). Reads her Rules and pools from her card; asks before every first; your own message always wins. <code>/ppstory show|pin …|reroll|skip|off|on|force</code></small>`);
     $('#pp_story_enabled').prop('checked', settings.story?.enabled === true).on('input', function () {
         settings.story = { ...(settings.story ?? {}), enabled: !!$(this).prop('checked') };
         if (!settings.story.enabled) setStoryNote('');
         context.saveSettingsDebounced();
     });
-    context.eventSource.on(context.eventTypes.MESSAGE_RECEIVED, (messageId) => storyAfterReply(Number(messageId)).catch(error => console.error(LOG_PREFIX, 'Story', error)));
+    context.eventSource.on(context.eventTypes.MESSAGE_RECEIVED, (messageId) => { storyAfterReply(Number(messageId)); });
+    if (context.eventTypes.MESSAGE_DELETED) context.eventSource.on(context.eventTypes.MESSAGE_DELETED, () => storyAfterDelete());
     const { SlashCommandParser, SlashCommand, SlashCommandArgument, ARGUMENT_TYPE } = context;
     SlashCommandParser?.addCommandObject?.(SlashCommand.fromProps({
-        name: 'story',
+        name: 'ppstory',
         callback: async (_args, value) => storyCommand(String(value ?? '')),
-        unnamedArgumentList: [SlashCommandArgument.fromProps({ description: 'show, pin <words>, reroll, rerollhim, skip, off, on, ledger <item> bf= other= agreed=', typeList: [ARGUMENT_TYPE.STRING], isRequired: false })],
+        unnamedArgumentList: [SlashCommandArgument.fromProps({ description: 'show, pin <words>, reroll, rerollhim, skip, off, on, force, ledger <item> bf= other= agreed=', typeList: [ARGUMENT_TYPE.STRING], isRequired: false })],
         helpString: 'Phone Photos Story: shows or changes tonight\'s plan and the couple\'s ledger for this chat.',
     }));
 }
@@ -6215,7 +6282,6 @@ jQuery(async () => {
     await applySettingsSnapshot();
     renderSettings();
     registerCommand();
-    initStory();
 
     context.messageFormatter.addHook(formatMessage, { stage: context.messageFormatter.stage.AFTER_MARKDOWN });
     context.eventSource.on(context.eventTypes.MESSAGE_RECEIVED, onMessageReceived);
@@ -6282,4 +6348,10 @@ jQuery(async () => {
 
     // Messages already on screen were rendered before the hook existed
     refreshAllMessages();
+    // Story last, after every core listener, and guarded: nothing of it can stop the rest
+    try {
+        await initStory();
+    } catch (error) {
+        console.error(LOG_PREFIX, 'Story', error);
+    }
 });
