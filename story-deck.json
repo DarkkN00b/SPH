@@ -1,6 +1,6 @@
 {
-    "version": 1,
-    "about": "Phone Photos, Story: the shared deck. text: a normal card (she is with another man, you are at home). with: a -Bull card (you are the man with her; only her side). weight, when (conditions), cooldown (meetings), tags/boost (what an item makes likelier), act (the act it is). Everyone an adult, everything consensual; nothing on her neck or throat; no interruptions.",
+    "version": 2,
+    "about": "Phone Photos, Story: the shared deck (version 2). text: a normal card (she is with another man, you are at home). with: a -Bull card (you are the man with her; only her side, never what you do). weight, when (conditions), cooldown (meetings), tags/boost (what an item makes likelier), act (the act it is), needs (acts that must be agreed or done), where (what the place must have), fits (read and enforced: stage arriving, foreplay, during or after; place bed, flat, hotel, car, small room, public or home; first: only a first meeting with him; condom: only with a condom on), follow (a redirect: stop or talk ends the night there; instead, more or pause go on), kissNight (fits a night of kissing only), home (a branch in which she comes home: nothing after it). Everyone an adult, everything consensual; nothing on her neck or throat; no interruptions.",
     "twistChance": 0.3,
     "herNoChance": 0.18,
     "aspects": [
@@ -80,12 +80,25 @@
                 "cooldown": 1,
                 "tags": [
                     "slow"
-                ]
+                ],
+                "kissNight": true
+            },
+            {
+                "id": "f-kiss-talk",
+                "text": "kissing between sentences, talking and laughing, his hand on her cheek",
+                "with": "kissing you between sentences, talking and laughing",
+                "weight": 2,
+                "act": "kiss",
+                "cooldown": 1,
+                "tags": [
+                    "slow"
+                ],
+                "kissNight": true
             },
             {
                 "id": "f-undress-him",
-                "text": "she undresses him first, one piece at a time, and stops his hands when he reaches for her: her turn first",
-                "with": "she undresses you first, one piece at a time, and stops your hands when you reach for her: her turn first",
+                "text": "she undresses him first, one piece at a time, and stops his hands when he reaches for her, her turn first",
+                "with": "she wants to undress you first, one piece at a time, and asks you to keep your hands to yourself, her turn first",
                 "weight": 3,
                 "cooldown": 2,
                 "tags": [
@@ -113,7 +126,7 @@
             {
                 "id": "f-over-clothes",
                 "text": "hands over clothes for a long time, nothing coming off yet",
-                "with": "she keeps her clothes on for a long time and guides your hand over them",
+                "with": "she keeps her clothes on for a long time and wants your hand over them",
                 "weight": 2,
                 "cooldown": 1,
                 "tags": [
@@ -126,7 +139,7 @@
             {
                 "id": "f-shower",
                 "text": "a shower together first, washing each other, no hurry",
-                "with": "she pulls you into the shower first and washes you, no hurry",
+                "with": "she wants a shower together first and offers to wash you, no hurry",
                 "weight": 1,
                 "cooldown": 3
             },
@@ -158,8 +171,8 @@
             },
             {
                 "id": "f-wait",
-                "text": "she makes him wait: she undresses slowly across the room and won't let him touch yet",
-                "with": "she makes you wait: she undresses slowly across the room and won't let you touch yet",
+                "text": "she makes him wait, undressing slowly across the room, and won't let him touch yet",
+                "with": "she makes you wait, undressing slowly across the room, and asks you not to touch yet",
                 "weight": 2,
                 "cooldown": 2,
                 "tags": [
@@ -210,7 +223,7 @@
             {
                 "id": "f-down-her",
                 "text": "he kisses his way down her body, slowly, and she lets him take his time",
-                "with": "she guides your mouth down her body, slowly, and tells you not to hurry",
+                "with": "she wants your mouth down her body, slowly, and tells you not to hurry",
                 "weight": 2,
                 "cooldown": 2,
                 "tags": [
@@ -305,7 +318,7 @@
             {
                 "id": "p-missionary",
                 "text": "on her back, legs around him, slow and close",
-                "with": "she lies back and pulls you down onto her, legs around you",
+                "with": "she lies back and wants you over her, legs around you",
                 "weight": 2,
                 "cooldown": 1,
                 "tags": [
@@ -315,7 +328,7 @@
             {
                 "id": "p-wall",
                 "text": "standing against the wall, one of her legs lifted",
-                "with": "she backs against the wall and lifts one leg for you",
+                "with": "she backs against the wall and lifts one leg, wanting it there",
                 "weight": 1,
                 "cooldown": 2,
                 "tags": [
@@ -325,14 +338,14 @@
             {
                 "id": "p-edge",
                 "text": "at the edge of the bed, him standing",
-                "with": "she lies at the edge of the bed and pulls you to her",
+                "with": "she lies at the edge of the bed and wants you standing there",
                 "weight": 2,
                 "cooldown": 2
             },
             {
                 "id": "p-spoon",
                 "text": "on their sides, slow, his arm around her",
-                "with": "she rolls onto her side and pulls your arm around her, slow",
+                "with": "she rolls onto her side and wants your arm around her, slow",
                 "weight": 2,
                 "cooldown": 2,
                 "tags": [
@@ -476,7 +489,7 @@
             {
                 "id": "t-zip",
                 "text": "her dress zip sticks halfway and it takes both of them and a lot of laughing to get it down",
-                "with": "her dress zip sticks halfway and it takes the two of you and a lot of laughing to get it down",
+                "with": "her dress zip sticks halfway, and she laughs and asks for help getting it down",
                 "weight": 3,
                 "cooldown": 4,
                 "tone": "funny",
@@ -514,7 +527,7 @@
             {
                 "id": "t-creak",
                 "text": "the bed creaks so loudly on every move that they end up on the floor instead",
-                "with": "the bed creaks so loudly that she pulls you down onto the floor instead",
+                "with": "the bed creaks so loudly on every move that she laughs and wants the floor instead",
                 "weight": 2,
                 "cooldown": 5,
                 "tone": "funny",
@@ -536,7 +549,7 @@
             {
                 "id": "t-cold",
                 "text": "the room is cold, so it happens half under the duvet, both of them laughing at their cold feet",
-                "with": "the room is cold and she drags the duvet over both of you, laughing at her cold feet",
+                "with": "the room is cold, so she burrows under the duvet, laughing at her cold feet",
                 "weight": 2,
                 "cooldown": 5,
                 "tone": "practical",
@@ -805,7 +818,7 @@
             {
                 "id": "t-condom-slips",
                 "text": "the condom slips off, so they stop, laugh, and put on a new one",
-                "with": "the condom slips off; she stops, laughs, and hands over a new one",
+                "with": "the condom slips off; she stops, laughs, and wants a new one on before going on",
                 "weight": 1,
                 "cooldown": 5,
                 "tone": "practical",
@@ -967,7 +980,7 @@
             {
                 "id": "n-lead",
                 "text": "she wants to lead tonight and lifts his hands off her to show it",
-                "with": "she wants to lead tonight and lifts your hands off her to show it",
+                "with": "she wants to lead tonight and says so, asking you to keep your hands still for her",
                 "weight": 2,
                 "cooldown": 3,
                 "tone": "firm",
@@ -1017,6 +1030,9 @@
                     "stage": [
                         "arriving",
                         "foreplay"
+                    ],
+                    "place": [
+                        "public"
                     ]
                 }
             },
@@ -1150,8 +1166,8 @@
             },
             {
                 "id": "n-position",
-                "text": "she wants another position and moves them into it without asking",
-                "with": "she wants another position and moves into it without asking",
+                "text": "she wants another position and says which",
+                "with": "she wants another position, says which, and asks you for it",
                 "weight": 2,
                 "cooldown": 3,
                 "tone": "firm",
@@ -1199,32 +1215,6 @@
                         "foreplay"
                     ]
                 }
-            }
-        ],
-        "herResponse": [
-            {
-                "id": "goes-along",
-                "text": "she likes the idea",
-                "with": "she likes the idea",
-                "weight": 70
-            },
-            {
-                "id": "r-slower",
-                "text": "yes, but slower than you'd think",
-                "with": "yes, but slower",
-                "weight": 10
-            },
-            {
-                "id": "r-else",
-                "text": "she'd rather do something else first, and says what",
-                "with": "she'd rather do something else first, and says what",
-                "weight": 10
-            },
-            {
-                "id": "r-not-hers",
-                "text": "that one isn't for her, and she says so plainly",
-                "with": "that one isn't for her, and she says so plainly",
-                "weight": 10
             }
         ],
         "aftermath": [
@@ -1896,8 +1886,8 @@
             },
             {
                 "id": "nothing-physical",
-                "text": "nothing physical at all: just him, the way he is",
-                "with": "nothing physical at all: just how you are",
+                "text": "nothing physical at all, just him, the way he is",
+                "with": "nothing physical at all, just how you are",
                 "weight": 2,
                 "tags": [
                     "gentle",
@@ -2047,6 +2037,11 @@
                     "mode": [
                         "away"
                     ]
+                },
+                "fits": {
+                    "place": [
+                        "home"
+                    ]
                 }
             },
             {
@@ -2166,8 +2161,8 @@
         "answerBranch": [
             {
                 "id": "b-notyet-relief",
-                "text": "Not yet: she is partly relieved, partly disappointed, owns that it's hers and doesn't blame you; tonight stays at what was already agreed",
-                "with": "Not yet, from {partner}: she tells you plainly; tonight stays at what was already agreed, and she owns the disappointment",
+                "text": "Not yet, so she is partly relieved, partly disappointed, owns that it's hers and doesn't blame you; tonight stays at what was already agreed",
+                "with": "Not yet, from {partner}, and she tells you plainly; tonight stays at what was already agreed, and she owns the disappointment",
                 "weight": 3,
                 "when": {
                     "answer": [
@@ -2177,8 +2172,8 @@
             },
             {
                 "id": "b-notyet-later",
-                "text": "Not yet: she stops where she is, tells him so plainly, and maybe asks you again another day",
-                "with": "Not yet, from {partner}: she stops, tells you, and keeps it for another day",
+                "text": "Not yet, so she stops where she is, tells him so plainly, and maybe asks you again another day",
+                "with": "Not yet, from {partner}, so she stops, tells you, and keeps it for another day",
                 "weight": 2,
                 "when": {
                     "answer": [
@@ -2208,7 +2203,8 @@
                     "mode": [
                         "away"
                     ]
-                }
+                },
+                "home": true
             },
             {
                 "id": "b-bf-first",

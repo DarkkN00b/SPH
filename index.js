@@ -4133,8 +4133,10 @@ async function writeSheet(job) {
             transcript.push({ id: i, name: String(entry.name ?? ''), text: clip(entry.mes, LIMITS.sheetMessage) });
         }
     }
+    // Story: its part of the Scene sheet while a meeting runs (null when switched off)
+    const storyAsk = storySheetAsk(sheet, messageId);
     const request = {
-        sheet,
+        sheet: storyAsk?.sheet ?? sheet,
         messageId,
         characterName: character?.name ?? message.name ?? context.name2,
         userName: context.name1,
@@ -4173,6 +4175,7 @@ async function writeSheet(job) {
             if (parsed.filled.length) {
                 console.info(LOG_PREFIX, `${sheet.name}: carried over ${parsed.filled.join(', ')} from the last record`);
             }
+            storyTakeSheet(storyAsk, message, swipeId, parsed.value);
             await saveSheetValue(sheet, messageId, swipeId, parsed.value);
             return { ok: true };
         }
@@ -4246,7 +4249,6 @@ async function checkSheets(messageId, chatId, { onStage = () => {} } = {}) {
  * @param {string} type
  */
 async function onBeforeReply(_chat, _contextSize, _abort, type) {
-    await storyBeforeReply(type);
     try {
         if (!getSettings().enabled || !isSheetTrackerOn()) {
             getContext().setExtensionPrompt(SHEET_PROMPT_KEY, '', PROMPT_IN_CHAT, 0);
@@ -4267,6 +4269,9 @@ async function onBeforeReply(_chat, _contextSize, _abort, type) {
         updateSheetPrompt(type);
     } catch (error) {
         console.error(LOG_PREFIX, 'Sheets for the reply', error);
+    } finally {
+        // Story after the sheets it reads are written (it returns at once when switched off)
+        await storyBeforeReply(type);
     }
 }
 globalThis.phonePhotosBeforeReply = onBeforeReply;
@@ -6031,12 +6036,20 @@ async function applySettingsSnapshot() {
 }
 
 // ======================================================================================================== Story
-// The story engine (story.js, story-deck.json): its own switch, off by default (settings.story.enabled). With it off,
-// nothing here does anything: no note, no state, no menu lines. story.js is loaded here, guarded: if it is missing or
-// broken, the rest of the extension works as before. Everything in one block for an easy merge.
+// The story engine (story.js, story-deck.json, and the per-card facts in story-cards.local.json, kept on this PC): its
+// own switch, off by default (settings.story.enabled). With it off, nothing here does anything: no note, no state, no
+// menu lines, no part in any sheet; every listener returns at once. story.js is loaded here, guarded: if it, the deck or
+// the cards file is missing or broken, you are told once and the rest of the extension works as before. Everything in
+// one block for an easy merge, plus one-line hooks in onBeforeReply, writeSheet, the 👁 menu and the settings panel.
 const STORY_NOTE_KEY = 'phone_photos_story_note';
+/** On a message (and its swipe): the Story part of the Scene sheet written for it */
+const STORY_SHEET_KEY = 'phone_photos_story_sheet';
 let StoryModule = null;
 let storyDeck = null;
+let storyCards = null;
+/** Why Story can't run ('' when it can), and the last reason you were told, so you are told once */
+let storyProblem = '';
+let storyToldProblem = '';
 /** The engine, once loaded (in tests a module can be handed in as Story) */
 function story() {
     // eslint-disable-next-line no-undef
@@ -6046,14 +6059,84 @@ function storyOn() {
     const settings = getSettings();
     return !!story() && settings.enabled && settings.story?.enabled === true && !getContext().groupId;
 }
+function storyFileUrl(name) {
+    return new URL(`./${name}`, import.meta.url);
+}
+/** The deck, checked: an older or broken one (cached or fetched) is refused */
 async function loadStoryDeck() {
-    storyDeck ??= await (await fetch(new URL('./story-deck.json', import.meta.url), { cache: 'no-store' })).json();
-    return storyDeck;
+    if (storyDeck && !story().checkDeck(storyDeck)) {
+        return storyDeck;
+    }
+    storyDeck = null;
+    const deck = await (await fetch(storyFileUrl('story-deck.json'), { cache: 'no-store' })).json();
+    const why = story().checkDeck(deck);
+    if (why) {
+        throw new Error(why);
+    }
+    storyDeck = deck;
+    return deck;
+}
+/** The per-card facts (who is who, bare, her Rules as prose), from the file kept beside the extension */
+async function loadStoryCards() {
+    if (storyCards) {
+        return storyCards;
+    }
+    const response = await fetch(storyFileUrl('story-cards.local.json'), { cache: 'no-store' });
+    if (response?.ok === false) {
+        throw new Error(`not found (${response.status})`);
+    }
+    const cards = await response.json();
+    if (!cards || typeof cards !== 'object' || Array.isArray(cards)) {
+        throw new Error('it is not a list of cards');
+    }
+    storyCards = cards;
+    return cards;
+}
+/** story.js, the deck and the cards file; when one is missing or unreadable you are told once. true when all are there */
+async function storyLoad() {
+    let problem = '';
+    try {
+        if (!story()) {
+            problem = 'story.js could not be loaded';
+        } else {
+            try {
+                await loadStoryDeck();
+            } catch (error) {
+                problem = `the story deck could not be loaded (${String(error?.message ?? error)})`;
+            }
+            if (!problem) {
+                try {
+                    await loadStoryCards();
+                } catch (error) {
+                    problem = `story-cards.local.json could not be loaded (${String(error?.message ?? error)})`;
+                }
+            }
+        }
+    } catch (error) {
+        problem = `story.js is broken (${String(error?.message ?? error)})`;
+    }
+    storyProblem = problem;
+    if (problem && storyToldProblem !== problem) {
+        storyToldProblem = problem;
+        toastr.warning(`Story is switched on but can't run: ${problem}. Everything else works as before.`, TOAST_TITLE, { timeOut: 15000 });
+    }
+    storyShowStatus();
+    return !problem;
+}
+/** The checkbox shows whether Story can run, and why not */
+function storyShowStatus() {
+    try {
+        const on = getSettings().story?.enabled === true;
+        $('#pp_story_enabled').prop('checked', on && !storyProblem);
+        $('#pp_story_status').text(on && storyProblem ? `Story can't run: ${storyProblem}.` : '');
+    } catch (error) {
+        console.error(LOG_PREFIX, 'Story', error);
+    }
 }
 function storyCard() {
     const context = getContext();
     const character = context.groupId ? null : context.characters[context.characterId];
-    return character ? story().readCard(character, character.avatar) : null;
+    return character ? story().readCard(character, character.avatar, story().factsFor(storyCards, character.avatar)) : null;
 }
 /** The chat's state; new chats start from the card and the greeting they began with */
 function storyState(card) {
@@ -6062,9 +6145,9 @@ function storyState(card) {
     context.chatMetadata[story().STORY_KEY] ??= story().newState(storyDeck, card, { rng: story().cryptoRandom, greeting: Number.isInteger(greeting) ? greeting : -1 });
     return context.chatMetadata[story().STORY_KEY];
 }
-/** Runs on the library's cards (her Rules and rolls), or on any card switched on for this chat by hand */
+/** Runs on the library's cards (in the cards file, with their rolls), or on a card in the file switched on by hand */
 function storyActiveFor(card, state) {
-    return !!card && !state.off && (story().isLibraryCard(card) || state.forced === true);
+    return !!card?.facts && !!state && !state.off && (story().isLibraryCard(card) || state.forced === true);
 }
 function setStoryNote(text) {
     getContext().setExtensionPrompt(STORY_NOTE_KEY, text, PROMPT_IN_CHAT, 1, false, ROLE_SYSTEM);
@@ -6073,15 +6156,100 @@ function saveStory() {
     const context = getContext();
     (context.saveMetadataDebounced ?? context.saveMetadata)?.();
 }
-/** The Scene sheet's current act at a reply (never what was done earlier in the scene) */
-function storySheetActs(messageId) {
-    return String(getContext().chat[messageId]?.extra?.phone_photos_notes?.['gf-scene-and-mind']?.value?.intimate?.currentAct ?? '');
+/** A short fingerprint of a message's text: a sheet written for other words (an edit) no longer counts */
+function storyHash(text) {
+    let h = 0x811c9dc5;
+    for (const char of String(text ?? '')) {
+        h = Math.imul(h ^ char.codePointAt(0), 0x01000193) >>> 0;
+    }
+    return h.toString(16);
 }
-const STATE_KEYS = ['plan', 'arc', 'men', 'man', 'pins', 'home', 'reword', 'memory', 'lastNote', 'log'];
+/** The sheet the Story part rides on: the GF Scene and Mind sheet, else the first one written after every reply */
+function storySheetTarget() {
+    const sheets = getSheets().filter(sheet => sheet.runs === 'reply' && sheet.keep === 'message');
+    return sheets.find(sheet => sheet.id === 'gf-scene-and-mind') ?? sheets[0] ?? null;
+}
+/** The Scene sheet's request with the Story part added: only with Story on, on a card it runs on, while a meeting runs */
+function storySheetAsk(sheet, messageId) {
+    try {
+        if (!storyOn() || !storyDeck || !storyCards || !sheet || sheet.id !== storySheetTarget()?.id) {
+            return null;
+        }
+        const context = getContext();
+        const card = storyCard();
+        const state = card?.facts ? context.chatMetadata?.[story().STORY_KEY] : null;
+        if (!storyActiveFor(card, state) || !state.plan || state.plan.over || context.chat[messageId]?.is_user) {
+            return null;
+        }
+        const part = story().sheetPart(card, state, { userName: context.name1 });
+        const schema = sheet.schema && typeof sheet.schema === 'object' ? sheet.schema : { type: 'object', properties: {} };
+        return { sheet: { ...sheet, instructions: `${sheet.instructions}\n\n${part.instructions}`, schema: { ...schema, properties: { ...(schema.properties ?? {}), story: part.schema } } } };
+    } catch (error) {
+        console.error(LOG_PREFIX, 'Story', error);
+        return null;
+    }
+}
+/** The Story part is taken out of the written sheet and kept on the message, for its swipe and its words */
+function storyTakeSheet(ask, message, swipeId, value) {
+    if (!ask || !message || !value || typeof value !== 'object') {
+        return;
+    }
+    try {
+        const part = value.story;
+        delete value.story;
+        const entry = { swipe: swipeId, mes: storyHash(message.mes), value: part && typeof part === 'object' && !Array.isArray(part) ? part : null, created: Date.now() };
+        const targets = [];
+        if ((Number(message.swipe_id) || 0) === swipeId) {
+            message.extra ??= {};
+            targets.push(message.extra);
+        }
+        const swipeInfo = message.swipe_info?.[swipeId];
+        if (swipeInfo && typeof swipeInfo === 'object') {
+            swipeInfo.extra ??= {};
+            if (!targets.includes(swipeInfo.extra)) {
+                targets.push(swipeInfo.extra);
+            }
+        }
+        for (const extra of targets) {
+            extra[STORY_SHEET_KEY] = structuredClone(entry);
+        }
+    } catch (error) {
+        console.error(LOG_PREFIX, 'Story', error);
+    }
+}
+/** A reply's Story part, when it was written for the swipe shown and for the words it has now; else null */
+function storyPartOf(message) {
+    const record = message?.extra?.[STORY_SHEET_KEY];
+    if (!record || (Number(record.swipe) || 0) !== (Number(message.swipe_id) || 0) || record.mes !== storyHash(message.mes)) {
+        return null;
+    }
+    return record.value ?? null;
+}
+/** The replies since the state last took one in, each with the user message before it and its sheet's Story part */
+function storyPending(chat, applied, last) {
+    const pending = [];
+    const from = Math.max(1, (Number.isInteger(applied) ? applied : -1) + 1, last - 20);
+    for (let i = from; i <= last; i++) {
+        const message = chat[i];
+        if (!message || message.is_user || message.is_system) {
+            continue;
+        }
+        let user = '';
+        for (let j = i - 1; j >= 0 && chat[j] && !(!chat[j].is_user && !chat[j].is_system); j--) {
+            if (chat[j].is_user) {
+                user = String(chat[j].mes ?? '');
+                break;
+            }
+        }
+        pending.push({ id: i, user, part: storyPartOf(message) });
+    }
+    return pending;
+}
+const STATE_KEYS = ['plan', 'arc', 'men', 'man', 'pins', 'home', 'reword', 'memory', 'lastNote', 'log', 'appliedReply', 'place'];
 function snapshotOf(state) {
     return JSON.stringify(Object.fromEntries(STATE_KEYS.map(k => [k, state[k] ?? null])));
 }
-/** Before each reply (from onBeforeReply): the state as it was before this message slot, then the note */
+/** Before each reply (from onBeforeReply, after the sheets it reads are written): the state as it was before this message slot, then the note */
 async function storyBeforeReply(type) {
     const context = getContext();
     if (!storyOn() || type === 'quiet' || type === 'impersonate') {
@@ -6089,9 +6257,8 @@ async function storyBeforeReply(type) {
         return;
     }
     try {
-        await loadStoryDeck();
-        const card = storyCard();
-        const state = card ? storyState(card) : null;
+        const card = (await storyLoad()) ? storyCard() : null;
+        const state = card?.facts ? storyState(card) : null;
         if (!state || !storyActiveFor(card, state)) {
             setStoryNote('');
             return;
@@ -6115,13 +6282,13 @@ async function storyBeforeReply(type) {
             const sheetPlace = String(chat[replyId]?.extra?.phone_photos_notes?.['gf-scene-and-mind']?.value?.scene?.place ?? '');
             let picturePlace = '';
             try { picturePlace = findLatestPlace(chat, slot); } catch { picturePlace = ''; }
-            note = story().beforeReply({ deck: storyDeck, card, state, user, lastReply: replyId > 0 ? String(chat[replyId]?.mes ?? '') : '', sheetActs: storySheetActs(replyId),
+            note = story().beforeReply({ deck: storyDeck, card, state, user, lastReply: replyId > 0 ? String(chat[replyId]?.mes ?? '') : '',
                 rng: story().cryptoRandom, recent: getSettings().story?.recent?.[card.name] ?? [], messageId: slot,
-                sheetPlace, picturePlace, replies, greeting: String(chat[0]?.mes ?? '') });
+                sheetPlace, picturePlace, replies, greeting: String(chat[0]?.mes ?? ''), pending: storyPending(chat, state.appliedReply, last) });
             state.lastNote = { messageId: slot, note };
         }
         const meeting = state.plan && !state.plan.over;
-        const rules = note && meeting ? story().rulesBlock(card, context.name1) : '';
+        const rules = note && meeting ? story().rulesBlock(card) : '';
         setStoryNote(note ? `${note}${rules ? `\n${rules}` : ''}` : '');
         saveStory();
     } catch (error) {
@@ -6129,17 +6296,20 @@ async function storyBeforeReply(type) {
         setStoryNote('');
     }
 }
-/** After each reply: the plan moves, her acts with him are noted while a meeting runs, echo is checked, logged */
+/** After each reply: the echo is checked and logged (what happened is read from its sheet before the next reply) */
 async function storyAfterReply(messageId) {
+    if (!storyOn()) {
+        return;
+    }
     try {
         const context = getContext();
         const message = context.chat[messageId];
-        if (!storyOn() || !storyDeck || !message || message.is_user || message.is_system) {
+        if (!storyDeck || !storyCards || !message || message.is_user || message.is_system) {
             return;
         }
         const card = storyCard();
-        const state = card ? context.chatMetadata[story().STORY_KEY] : null;
-        if (!state || !storyActiveFor(card, state)) {
+        const state = card?.facts ? context.chatMetadata[story().STORY_KEY] : null;
+        if (!storyActiveFor(card, state)) {
             return;
         }
         const result = story().afterReply({ deck: storyDeck, card, state, note: state.lastNote?.note ?? '', reply: String(message.mes ?? ''), messageId, rng: story().cryptoRandom });
@@ -6158,9 +6328,12 @@ async function storyAfterReply(messageId) {
 }
 /** A deleted reply takes the story back to before it */
 function storyAfterDelete() {
+    if (!storyOn()) {
+        return;
+    }
     try {
         const context = getContext();
-        const state = story() ? context.chatMetadata?.[story().STORY_KEY] : null;
+        const state = context.chatMetadata?.[story().STORY_KEY];
         const slot = context.chat.length;
         if (state?.snapshots?.[slot]) {
             Object.assign(state, JSON.parse(state.snapshots[slot]));
@@ -6172,8 +6345,9 @@ function storyAfterDelete() {
 }
 /** What a picture step can read later (no picture step reads it in this version) */
 function storyPictureHint() {
-    const state = story() ? getContext().chatMetadata?.[story().STORY_KEY] : null;
-    return storyOn() && storyDeck && state ? story().pictureHint(storyDeck, state) : null;
+    if (!storyOn() || !storyDeck) return null;
+    const state = getContext().chatMetadata?.[story().STORY_KEY];
+    return state ? story().pictureHint(storyDeck, state) : null;
 }
 globalThis.phonePhotosStoryHint = storyPictureHint;
 const STORY_LEDGER_FIELDS = ['bf', 'other', 'agreed'];
@@ -6185,14 +6359,17 @@ async function storyCommand(text) {
         toastr.info('Story is off (Extensions → Phone Photos → Story).', TOAST_TITLE);
         return '';
     }
-    try {
-        await loadStoryDeck();
-    } catch (error) {
-        toastr.warning('The story deck could not be loaded.', TOAST_TITLE);
+    if (!(await storyLoad())) {
+        toastr.warning(`Story can't run: ${storyProblem}.`, TOAST_TITLE);
         return '';
     }
     const card = storyCard();
     if (!card) return '';
+    if (!card.facts) {
+        const why = story().whyNot(card);
+        toastr.warning(why, TOAST_TITLE);
+        return why;
+    }
     const state = storyState(card);
     const words = rest.join(' ');
     if (verb === 'off' || verb === 'on') state.off = verb === 'off';
@@ -6213,11 +6390,12 @@ async function storyCommand(text) {
             if (STORY_LEDGER_FIELDS.includes(key)) entry[key] = value === 'yes' ? true : value === 'no' ? false : (key === 'agreed' ? null : entry[key]);
         }
     } else if (verb === 'show' || !verb) {
-        const edited = await context.callGenericPopup('Story for this chat (edit and save, or close):', context.POPUP_TYPE.INPUT, JSON.stringify({ plan: state.plan, man: state.man, men: state.men, arc: state.arc, pins: state.pins, memory: state.memory, log: state.log }, null, 1), { rows: 20, wide: true });
+        const why = story().whyNot(card);
+        const edited = await context.callGenericPopup(`${why ? `${why} ` : ''}Story for this chat (edit and save, or close):`, context.POPUP_TYPE.INPUT, JSON.stringify({ plan: state.plan, man: state.man, men: state.men, arc: state.arc, pins: state.pins, memory: state.memory, log: state.log }, null, 1), { rows: 20, wide: true });
         if (typeof edited === 'string' && edited.trim()) {
             let next = null;
             try { next = JSON.parse(edited); } catch { next = null; }
-            const merged = next && { ...state, ...next };
+            const merged = next && typeof next === 'object' && !Array.isArray(next) && { ...state, ...next };
             if (merged && story().validState(merged)) Object.assign(state, next);
             else toastr.warning('That doesn\'t fit the story\'s shape; nothing changed.', TOAST_TITLE);
         }
@@ -6231,9 +6409,10 @@ async function storyCommand(text) {
 function storyMenuItems() {
     try {
         if (!storyOn()) return [];
-        const card = storyCard();
-        const state = getContext().chatMetadata?.[story().STORY_KEY];
-        const line = card && state && storyDeck ? story().describe(storyDeck, card, state) : 'Story starts with the next meeting';
+        if (storyProblem) return [{ icon: 'fa-book-open', text: `Story can't run: ${storyProblem}`.slice(0, 140), header: true }];
+        const card = storyDeck && storyCards ? storyCard() : null;
+        const state = card?.facts ? getContext().chatMetadata?.[story().STORY_KEY] : null;
+        const line = !card ? 'Story starts with the next meeting' : story().whyNot(card) || (state ? story().describe(storyDeck, card, state) : 'Story starts with the next meeting');
         return [
             { icon: 'fa-book-open', text: 'Story', header: true },
             { icon: 'fa-circle-info', text: line.slice(0, 140), title: `${line}\nTap to see or edit it`, action: () => storyCommand('show') },
@@ -6259,11 +6438,14 @@ async function initStory() {
     }
     $('#pp_story_mount').append(`
         <label class="checkbox_label" for="pp_story_enabled"><input type="checkbox" id="pp_story_enabled"><span>Story: plan meetings and firsts, one short note before each reply</span></label>
-        <small class="pp_help">Off by default. For the netorase library's cards (her Rules and rolls on the card). Reads her Rules and pools from her card; asks before every first; your own message always wins. <code>/ppstory show|start|pin …|reroll|skip|off|on|force</code></small>`);
-    $('#pp_story_enabled').prop('checked', settings.story?.enabled === true).on('input', function () {
+        <small class="pp_help" id="pp_story_status"></small>
+        <small class="pp_help">Off by default. For the netorase library's cards: who is who comes from <code>story-cards.local.json</code> beside the extension (kept on this PC); a card not in it doesn't run. Asks before every first; your answer is read by the chat model and recorded by the Scene sheet; your own message always wins. <code>/ppstory show|start|pin …|reroll|skip|off|on|force</code></small>`);
+    $('#pp_story_enabled').prop('checked', settings.story?.enabled === true).on('input', async function () {
         settings.story = { ...(settings.story ?? {}), enabled: !!$(this).prop('checked') };
         if (!settings.story.enabled) setStoryNote('');
         context.saveSettingsDebounced();
+        if (settings.story.enabled) await storyLoad();
+        storyShowStatus();
     });
     context.eventSource.on(context.eventTypes.MESSAGE_RECEIVED, (messageId) => { storyAfterReply(Number(messageId)); });
     if (context.eventTypes.MESSAGE_DELETED) context.eventSource.on(context.eventTypes.MESSAGE_DELETED, () => storyAfterDelete());
@@ -6274,6 +6456,8 @@ async function initStory() {
         unnamedArgumentList: [SlashCommandArgument.fromProps({ description: 'show, start, pin <words>, reroll, rerollhim, skip, off, on, force, ledger <item> bf= other= agreed=', typeList: [ARGUMENT_TYPE.STRING], isRequired: false })],
         helpString: 'Phone Photos Story: shows or changes tonight\'s plan and the couple\'s ledger for this chat.',
     }));
+    // Switched on: story.js, the deck and the cards file are checked now, so a missing one is told at start-up, once
+    if (settings.enabled && settings.story?.enabled === true) await storyLoad();
 }
 // ====================================================================================================== Story end
 

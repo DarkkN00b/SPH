@@ -1,2 +1,4 @@
 # Your own zTracker modules and lorebooks: kept on this PC, never published
 ztracker/
+# Story: the per-card facts of your card library (card content): kept on this PC, never published
+story-cards.local.json
