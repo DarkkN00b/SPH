@@ -8465,6 +8465,73 @@ export function phoneSetDown(description) {
     return ['phone set down', ...(PHONE_LYING.test(phone) ? ['phone on floor'] : PHONE_NEAR.test(phone) ? ['phone near'] : [])];
 }
 
+/** He is at her opening, about to: the head pressed there, lined up, held there in her hand */
+const AT_THE_BRINK = /\b(?:at|against|to) (?:her|my) (?:[\w'’-]+,?\s+){0,5}?(?:opening|entrance|slit)\b|\babout to (?:push|slide|sink|enter|thrust|press|go)\b|\bnot (?:yet )?in(?:side)?(?: (?:her|me))?\b|\bjust the tip press\w*|\blin(?:ed|es|ing) (?:him|you|it|himself|his cock) up\b|\bpoised\b/i;
+/** ...unless he is in her by the same words */
+const IN_HER_SAID = /\binside (?:her|me)\b|\bburied\b|\b(?:thrust|push|sink|slid|slide|pound|drive)\w* (?:deep )?in(?:to)? (?:her|me)\b|\bfuck(?:s|ing|ed)?\b|\b(?:riding|rides)\b|\bballs[- ]deep\b|\b(?:halfway|all the way) in\b/i;
+
+/**
+ * The moment before he pushes in: the writer tags it as sex (sex, vaginal, missionary, guided penetration), and the
+ * picture has him inside her with white streaks round him, three of three (Ayla's "just the tip pressing, not in",
+ * 2026-12-18). Tagged imminent penetration with the sex tags out and kept out, the head of his cock sat at her
+ * opening, three of three, with or without the Guided Pen LoRA. Her hand holding him there wasn't drawn either way.
+ * @param {string} prompt
+ * @param {string} [description]
+ * @returns {{ prompt: string, negative: string[] } | null}
+ */
+export function atTheBrink(prompt, description = '') {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const rest = start < 0 ? [] : all.slice(start);
+    const said = `${rest.join(', ')} ${String(description ?? '')}`;
+    const SEX = /^(?:sex|vaginal|missionary|penetration|penis in pussy|guided penetration|hetero sex)$/i;
+    if (!tags.some(tag => /^(?:sex|vaginal|penis in pussy|guided penetration)$/i.test(tag)) || !AT_THE_BRINK.test(said) || IN_HER_SAID.test(said)
+        || tags.some(tag => /^(?:anal|imminent penetration|imminent vaginal|after sex|cum in pussy|creampie)$/i.test(tag))) {
+        return null;
+    }
+    const at = tags.findIndex(tag => SEX.test(tag));
+    const kept = tags.filter(tag => !SEX.test(tag));
+    kept.splice(Math.min(at, kept.length), 0, 'imminent penetration', ...(kept.some(tag => /^erection$/i.test(tag)) ? [] : ['erection']));
+    return { prompt: [...kept, ...rest, 'His whole cock is outside her, its tip just touching her pussy.'].join(', '), negative: ['sex', 'vaginal', 'penis in pussy'] };
+}
+
+/** She is on the bed by the words: on it, onto it, in the middle of it or of its duvet */
+const ON_THE_BED_SAID = /\b(?:on|onto|across|in the middle of) (?:the|his|her|your|my|a|\p{Lu}[\p{L}-]*['’]s) (?:[\w-]+ ){0,2}(?:bed|duvet|mattress|bedspread|sheets)\b/u;
+/** ...and not on the floor herself (her bag can be) */
+const SHE_ON_FLOOR = /\b(?:she|on her knees|kneel\w*|squat\w*|crouch\w*)\b[^.;,]{0,30}\bon (?:the|a) (?:[\w-]+ )?(?:floor|rug|carpet|floorboards)\b/i;
+
+/**
+ * On the bed as the description has her: a frame of Ayla "on hands and knees in the middle of the rumpled duvet" came
+ * with "john's bed", "open clutch bag on floor" and "wooden floor" among its tags and no "on bed", and she was drawn on
+ * the floor or bent over the bed's edge with her feet on the floorboards, three of three. With on bed tagged, the
+ * things on the floor out of the tags and the bed a plain bed, she was on it, six of six (2026-12-18).
+ * @param {string} prompt
+ * @param {string} [description]
+ * @returns {string}
+ */
+export function onTheBedAsSaid(prompt, description = '') {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const rest = start < 0 ? [] : all.slice(start);
+    const said = `${rest.join(', ')} ${String(description ?? '')}`;
+    const lying = tags.some(tag => /^(?:all fours|on all fours|top-down bottom-up|lying|lying on back|on back|on stomach|lying on stomach|on side|lying on side|missionary|doggystyle|prone bone|cowgirl position|reverse cowgirl position|kneeling|straddling|spread legs)$/i.test(tag));
+    if (!lying || !ON_THE_BED_SAID.test(said) || SHE_ON_FLOOR.test(said) || tags.some(tag => /^(?:on floor|bent over|standing sex|against wall)$/i.test(tag))) {
+        return String(prompt ?? '');
+    }
+    const kept = tags.filter(tag => !/\bon (?:the )?floor$|^(?:(?:wooden|hardwood|tile|tiled|carpeted) )?floor$|^floorboards$/i.test(tag))
+        .map(tag => (/^\p{L}[\p{L}-]*['’]s bed$/u.test(tag) ? 'bed' : tag));
+    const beds = kept.map((tag, i) => (/^bed$/i.test(tag) ? i : -1)).filter(i => i >= 0);
+    const unique = kept.filter((tag, i) => !/^bed$/i.test(tag) || i === beds[0]);
+    if (!unique.some(tag => /^on bed$/i.test(tag))) {
+        const spot = unique.findIndex(tag => /^(?:bed|bedroom|indoors|night|day)$/i.test(tag));
+        unique.splice(spot < 0 ? unique.length : spot, 0, 'on bed');
+    }
+    const next = [...unique, ...rest].join(', ');
+    return next === [...tags, ...rest].join(', ') ? String(prompt ?? '') : next;
+}
+
 /** What her second hand does on him: in her own arm's-length shot that hand holds the phone */
 const HER_SPARE_HAND = /^(?:hands? on another's (?:thighs?|hips?|knees?|legs?|stomach|waist)|(?:thigh|hip) grab|grabbing another's (?:thigh|hip)s?)$/i;
 /** ...and the words for it in the sentences */

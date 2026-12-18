@@ -155,6 +155,8 @@ import {
     phoneSetDown,
     sceneForLoras,
     selfieWithHim,
+    atTheBrink,
+    onTheBedAsSaid,
     buildSendPhotoRequest,
     withoutViewerClause,
     withoutViewerName,
@@ -2211,6 +2213,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // A blowjob or her hands on him isn't sex (the writer's "sex" brought her juices in and her thong down a leg),
             // before any step reads the act (the side shot for her own view of sex took a blowjob for it)
             ['oralIsNotSex', prompt => oralIsNotSex(prompt)],
+            // The moment before he pushes in isn't sex yet: the head of his cock at her opening
+            ['atTheBrink', prompt => atTheBrink(prompt, marker.description)],
             // Her thighs in the description (his hand up her hem high on her thigh) are in the picture: cowboy shot, not
             // upper body or a close-up of her face (not through anyone's eyes, nor a phone set down)
             ['frameToThighs', prompt => (['selfie', 'mirror', 'other'].includes(cameraMode) && marker.kind !== 'pov' ? frameToThighs(prompt, marker.description, { selfie: cameraMode === 'selfie' }) : null)],
@@ -2386,6 +2390,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // Lit like a film shot by the light the place already has (its lamp, neon, window, candles), from one side
             // Only the place this shot's angle shows: no rug or lamp on the bed seen from above, no bed things once the bed is out
             // (before the light: its sentence names a lamp only while the lamp is still in the tags)
+            // On the bed when the description has her on it: no "on floor" tags to pull her down to the floorboards
+            ['onTheBedAsSaid', prompt => onTheBedAsSaid(prompt, marker.description)],
             ['placeFitsShot', prompt => placeFitsShot(prompt, { negative: avoid.join(', '), description: marker.description, propped: cameraMode === 'propped' })],
             ['addLighting', prompt => addLighting(prompt, { hour: photoHour, message: moment.before })],
             // Her nipples as her looks give them: the scene's light darkened brown ones
