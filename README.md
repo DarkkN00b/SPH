@@ -188,8 +188,6 @@ Handprints, bites, hickeys and bruises are also taken out of the prompt when nei
 
 **Wet once it's been in play.** Once anything has happened (he's been in her or in her mouth, he's coming, or the story just before the photo says so), his cock is drawn wet: `lube`, the tag for what it's wet with (`saliva on penis`, `pussy juice on penis`) and, said early, a visible layer of it (a clear wet film over the shaft with white streaks, strings and drops). Before anything has happened it stays dry. Shine alone ("glistens wet") came out matte. A bottle goes in the negative unless the scene has one.
 
-**Eyes shut are shut.** When the description says her eyes are shut, the gaze tags and her eye colour leave the prompt (they can't be seen) and `one eye closed, wink` go into the negative: a finish winked on three test pictures of four.
-
 **What the frame doesn't reach isn't drawn.** In a close or upper-body picture, spanking or grip marks (handprint, bruises, scratches) that this photo's description doesn't name are left out, since a handprint landed on her chest; so are shoes, which floated beside her.
 
 **Light in tags the model knows.** The light step's sentence comes with `sidelighting` for a light from one side and, at night, `dim lighting` and `chiaroscuro`. "Cinematic", "rim" and "dramatic lighting" aren't Danbooru tags, and they did little alone.

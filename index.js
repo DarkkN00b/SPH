@@ -130,7 +130,6 @@ import {
     hairShadeAsTagged,
     marksOutOfView,
     wetCock,
-    eyesShut,
     shoesOutOfView,
     knownTags,
     asideAsSaid,
@@ -2329,8 +2328,6 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // His finish caught as it happens: his cock and the ejaculation in it, the condom off for it
             // (only the result described, the result: what he does in his own view says whether he's coming now)
             ['addCumshot', prompt => addCumshot(prompt, marker.description, marker.kind === 'pov' ? String(marker.doing ?? '') : '')],
-            // Both her eyes shut when the description says so (a finish winked, an eye colour opened them)
-            ['eyesShut', prompt => eyesShut(prompt, marker.description)],
             // A used condom on her tongue as the model knows it: in her mouth, not her tongue made a condom
             ['condomInMouth', prompt => condomInMouth(prompt)],
             // Her tongue on his ass, not his cock

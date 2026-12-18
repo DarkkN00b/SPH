@@ -5819,34 +5819,6 @@ export function wetCock(prompt, description = '', story = '') {
 }
 
 /**
- * Both her eyes shut when the description says so: an eye colour tag, "looking up" or "squinting" kept one open, and a
- * finish winked (Paula, three seeds of four). Her eye colour isn't seen with them shut, so it goes too.
- * @param {string} prompt
- * @param {string} [description]
- * @returns {{prompt: string, negative: string[]}}
- */
-export function eyesShut(prompt, description = '') {
-    const told = String(description ?? '');
-    // (her eyes closing, not something else closed after them: "with wide eyes at the closed door" shut them)
-    const said = told.match(/(\b\w+\s+)?\beyes?\b((?:\s+(?!(?:at|on|to|into|toward|towards|through|across|over|past|the|a|an|his)\b)[\w-]+){0,3})\s+(?:shut|closed)\b(?!\s+(?:door|doors|window|windows|curtains?|blinds|book|laptop|lid|gate|fridge)\b)/i);
-    const plain = said && !/^his\s/i.test(said[1] ?? '') && !/half|barely|nearly/i.test(`${said[1] ?? ''}${said[2] ?? ''}`);
-    const verb = /\b(?:shuts?|closes?|closing|squeez\w*) (?:her|both) eyes\b/i.test(told);
-    if (/\bone eye\b|\bwink/i.test(told) || !plain && !verb) {
-        return { prompt: String(prompt ?? ''), negative: [] };
-    }
-    const all = splitTags(prompt);
-    const start = sentenceStart(all);
-    const tags = start < 0 ? all : all.slice(0, start);
-    const EYE_COLOUR = /^(?:(?:light|dark|pale|bright|deep|ice) )?(?:blue|grey|gray|green|brown|red|purple|violet|golden|gold|yellow|amber|hazel|aqua|pink|orange|black|silver|teal|cyan)(?:[- ](?:blue|grey|gray|green|brown))? eyes$|^heterochromia$/i;
-    const GAZE = /^(?:looking at viewer|looking up|looking down|looking at another|looking to the side|looking away|eye contact|squinting|half-closed eyes|one eye closed|wink|open eyes|eyes open)$/i;
-    const kept = tags.filter(tag => !EYE_COLOUR.test(tag) && !GAZE.test(tag));
-    if (!kept.some(tag => /^(?:closed eyes|eyes closed)$/i.test(tag))) {
-        kept.push('closed eyes');
-    }
-    return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start))].join(', '), negative: ['one eye closed', 'wink', 'looking at viewer'] };
-}
-
-/**
  * His cum inside her, the real look: from behind, oozing out of her and running down her inner thighs (barely any
  * before); while he's still in her, overflowing around the base of his shaft. Pulling out keeps the cum trail LoRA's own
  * look, and lying back after it is left as it was (the plain words drew a white plug there; still being tried).
