@@ -3601,10 +3601,11 @@ export function dropFramingLeaks(prompt, names = []) {
     // plain tags caught between them and the first real sentence go back to the tags.
     const rest = start < 0 ? [] : all.slice(start);
     const known = names.map(name => String(name ?? '').trim().split(/\s+/)[0]).filter(name => name.length > 1);
-    // (tag-like after the name: "with clenched teeth", "open mouth"; "Elena in the mirror" is a sentence's start)
+    // (tag-like after the name: "with clenched teeth", "open mouth"; "Elena in the mirror" is a sentence's start, and so
+    // are "Elena is above him" and "Elena above him": they took the sentence's subject, and "Seen through his eyes" before it)
     const named = (/** @type {string} */ piece) => known.some(name => {
         const match = piece.match(new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+(?:with\\s+)?(\\p{Ll}[\\p{L}' -]*)$`, 'u'));
-        return !!match && match[1].split(/\s+/).length <= 3 && !/\b(?:a|an|the|her|his|their|my|your|in|on|at|of|to|into|onto|from|by|behind|beside|under|over|and)\b/i.test(match[1]);
+        return !!match && match[1].split(/\s+/).length <= 3 && !/\b(?:a|an|the|her|his|him|me|their|my|your|is|are|was|were|in|on|at|of|to|into|onto|from|by|behind|beside|under|over|above|below|and)\b/i.test(match[1]);
     });
     const real = rest.findIndex(piece => /\.\s*$/.test(piece) || piece.split(/\s+/).length >= 7);
     const lead = real > 0 ? rest.slice(0, real) : [];
@@ -3612,8 +3613,12 @@ export function dropFramingLeaks(prompt, names = []) {
         return String(prompt ?? '');
     }
     const back = lead.some(named) ? lead.filter(piece => !named(piece) && /^[\p{Ll}@]/u.test(piece)) : [];
+    // (a capitalised piece that no name leads is the sentences' own opening and stays: "On a white hotel bed" went with
+    // the tags "John kneeling behind Mia" and "John's thighs braced")
+    const led = (/** @type {string} */ piece) => known.some(name => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:['’]s)?\\s`, 'u').test(piece));
+    const opening = lead.some(named) ? lead.filter(piece => !named(piece) && !/^[\p{Ll}@]/u.test(piece) && !led(piece)) : [];
     const after = lead.some(named) ? rest.slice(real) : rest;
-    return [...tags.filter(tag => !leak.test(tag)), ...back, ...after].join(', ');
+    return [...tags.filter(tag => !leak.test(tag)), ...back, ...opening, ...after].join(', ');
 }
 
 /**
