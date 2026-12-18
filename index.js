@@ -4152,7 +4152,8 @@ async function writeSheet(job) {
     let error = '';
     for (const retry of [false, true]) {
         job.stage = retry ? `${sheet.name}: asking again for the record…` : `Writing ${sheet.name}…`;
-        const { systemPrompt, prompt } = buildSheetRequest({ ...request, retry });
+        // Story: a reply that wasn't usable JSON is asked again without the Story part, so the sheet itself never fails for it
+        const { systemPrompt, prompt } = buildSheetRequest({ ...request, ...(retry && storyAsk ? { sheet } : {}), retry });
         const reply = await askPromptModel(systemPrompt, prompt, sheet.maxTokens, {
             profileId: trackerProfileId() || promptProfileId(),
             signal: controller.signal,
@@ -6184,12 +6185,10 @@ function storySheetAsk(sheet, messageId) {
         if (!storyActiveFor(card, state) || context.chat[messageId]?.is_user) {
             return null;
         }
-        // the state through this reply (a meeting that began with it counts)
+        // the state through this reply (a meeting that began with it counts); no meeting: only the small part that can start one
         story().sync(storyDeck, card, state, storyView(context.chat), messageId + 1, storyTurnOptions(card));
-        if (!state.plan || state.plan.over) {
-            return null;
-        }
-        const part = story().sheetPart(card, state, { userName: context.name1 });
+        const meeting = !!(state.plan && !state.plan.over && !state.home);
+        const part = story().sheetPart(card, state, { userName: context.name1, meeting });
         const schema = sheet.schema && typeof sheet.schema === 'object' ? sheet.schema : { type: 'object', properties: {} };
         return { sheet: { ...sheet, instructions: `${sheet.instructions}\n\n${part.instructions}`, schema: { ...schema, properties: { ...(schema.properties ?? {}), story: part.schema } } } };
     } catch (error) {
@@ -6203,8 +6202,15 @@ function storyTakeSheet(ask, message, swipeId, value) {
         return;
     }
     try {
-        const part = value.story;
+        let part = value.story;
         delete value.story;
+        // a Story part the model put inside another section is taken out too
+        for (const section of Object.values(value)) {
+            if (section && typeof section === 'object' && !Array.isArray(section) && 'story' in section) {
+                part ??= section.story;
+                delete section.story;
+            }
+        }
         const entry = { swipe: swipeId, mes: storyHash(message.mes), value: part && typeof part === 'object' && !Array.isArray(part) ? part : null, created: Date.now() };
         const targets = [];
         if ((Number(message.swipe_id) || 0) === swipeId) {
@@ -6262,7 +6268,20 @@ function storySync(upto = null) {
         const state = card?.facts ? context.chatMetadata?.[story().STORY_KEY] : null;
         if (!storyActiveFor(card, state)) return;
         const result = story().sync(storyDeck, card, state, storyView(context.chat), upto ?? context.chat.length, storyTurnOptions(card));
-        if (result.couldNot) console.warn(LOG_PREFIX, 'Story: could not rewind that far back; the story keeps its state');
+        if (result.couldNot) {
+            console.warn(LOG_PREFIX, 'Story: that change is further back than the snapshots; replaying the chat from the start, outside the reply');
+            const chatId = context.getCurrentChatId?.();
+            setTimeout(() => {
+                try {
+                    const now = getContext();
+                    if (!storyOn() || now.getCurrentChatId?.() !== chatId || now.chatMetadata?.[story().STORY_KEY] !== state) return;
+                    story().sync(storyDeck, card, state, storyView(now.chat), now.chat.length, { ...storyTurnOptions(card), unbounded: true, force: true });
+                    saveStory();
+                } catch (error) {
+                    console.error(LOG_PREFIX, 'Story', error);
+                }
+            }, 0);
+        }
         if (result.error) console.error(LOG_PREFIX, 'Story', result.error);
         saveStory();
     } catch (error) {
@@ -6334,7 +6353,7 @@ function storyPictureHint() {
 }
 globalThis.phonePhotosStoryHint = storyPictureHint;
 const STORY_LEDGER_FIELDS = ['bf', 'other', 'agreed'];
-/** /ppstory on|off|force|start|reroll|rerollhim|skip|pin <words>|show|ledger <item> bf=yes other=no agreed=yes */
+/** /ppstory on|off|force|start|end|reroll|rerollhim|skip|pin <words>|show|ledger <item> bf=yes other=no agreed=yes met=<name> */
 async function storyCommand(text) {
     const context = getContext();
     const [verb, ...rest] = String(text ?? '').trim().split(/\s+/);
@@ -6355,7 +6374,7 @@ async function storyCommand(text) {
     }
     const state = storyState(card);
     const words = rest.join(' ');
-    // a command for the next reply is kept with the chat's rolls, by its slot, so a replay applies it at the same point
+    // a command is kept with the chat's rolls, by the slot it was given at; it applies once, at the first turn at or after it
     const slot = context.chat.length;
     const command = (change) => {
         state.rolls.commands ??= {};
@@ -6366,6 +6385,7 @@ async function storyCommand(text) {
     if (verb === 'off' || verb === 'on') state.off = verb === 'off';
     else if (verb === 'force') state.forced = true;
     else if (verb === 'start') command(cmd => ({ ...cmd, pins: { ...(cmd.pins ?? {}), start: true } }));
+    else if (verb === 'end') command(cmd => ({ ...cmd, end: true }));
     else if (verb === 'reroll') command(cmd => ({ ...cmd, reroll: true }));
     else if (verb === 'rerollhim' && state.man) {
         const key = state.man.name || 'him';
@@ -6386,6 +6406,8 @@ async function storyCommand(text) {
         for (const pair of rest.slice(1)) {
             const [key, value] = pair.split('=');
             if (STORY_LEDGER_FIELDS.includes(key)) own[key] = value === 'yes' ? true : value === 'no' ? false : (key === 'agreed' ? null : entry[key]);
+            // sex-bare met=<his name>: he met her own condition for going without (you on a Bull card: met=you)
+            if (key === 'met' && rest[0] === 'sex-bare' && value) own.met = [...new Set([...(own.met ?? entry.met ?? []), value])];
         }
         state.overrides.ledger = { ...state.overrides.ledger, [rest[0]]: own };
         Object.assign(entry, own);
@@ -6442,7 +6464,7 @@ async function initStory() {
     $('#pp_story_mount').append(`
         <label class="checkbox_label" for="pp_story_enabled"><input type="checkbox" id="pp_story_enabled"><span>Story: plan meetings and firsts, one short note before each reply</span></label>
         <small class="pp_help" id="pp_story_status"></small>
-        <small class="pp_help">Off by default. For the netorase library's cards: who is who comes from <code>story-cards.local.json</code> beside the extension (kept on this PC); a card not in it doesn't run. Asks before every first; your answer is read by the chat model and recorded by the Scene sheet; your own message always wins. <code>/ppstory show|start|pin …|reroll|skip|off|on|force</code></small>`);
+        <small class="pp_help">Off by default. For the netorase library's cards: who is who comes from <code>story-cards.local.json</code> beside the extension (kept on this PC); a card not in it doesn't run. Asks before every first; your answer is read by the chat model and recorded by the Scene sheet; your own message always wins. <code>/ppstory show|start|end|pin …|reroll|skip|off|on|force</code></small>`);
     $('#pp_story_enabled').prop('checked', settings.story?.enabled === true).on('input', async function () {
         settings.story = { ...(settings.story ?? {}), enabled: !!$(this).prop('checked') };
         if (!settings.story.enabled) setStoryNote('');
@@ -6459,7 +6481,7 @@ async function initStory() {
     SlashCommandParser?.addCommandObject?.(SlashCommand.fromProps({
         name: 'ppstory',
         callback: async (_args, value) => storyCommand(String(value ?? '')),
-        unnamedArgumentList: [SlashCommandArgument.fromProps({ description: 'show, start, pin <words>, reroll, rerollhim, skip, off, on, force, ledger <item> bf= other= agreed=', typeList: [ARGUMENT_TYPE.STRING], isRequired: false })],
+        unnamedArgumentList: [SlashCommandArgument.fromProps({ description: 'show, start, end, pin <words>, reroll, rerollhim, skip, off, on, force, ledger <item> bf= other= agreed= met=', typeList: [ARGUMENT_TYPE.STRING], isRequired: false })],
         helpString: 'Phone Photos Story: shows or changes tonight\'s plan and the couple\'s ledger for this chat.',
     }));
     // Switched on: story.js, the deck and the cards file are checked now, so a missing one is told at start-up, once

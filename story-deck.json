@@ -2235,28 +2235,40 @@
                 "text": "she wants him again before she goes, if she does, and says so plainly",
                 "with": "she wants you again before she goes, if she does, and says so plainly",
                 "weight": 1,
-                "act": "penetration"
+                "act": "penetration",
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "l-sleep",
                 "text": "she falls asleep beside him, after texting you goodnight",
                 "with": "she falls asleep beside you, after texting {partner} goodnight",
                 "weight": 1,
-                "overnight": true
+                "overnight": true,
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "l-wake",
                 "text": "she wakes beside him and lies still a while before she reaches for her phone",
                 "with": "she wakes beside you and lies still a while before she reaches for her phone",
                 "weight": 1,
-                "overnight": true
+                "overnight": true,
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "l-breakfast",
                 "text": "the morning at his place, coffee, his shirt on her, easier or more awkward than she expected",
                 "with": "the morning at yours, coffee, your shirt on her, easier or more awkward than she expected",
                 "weight": 1,
-                "overnight": true
+                "overnight": true,
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "l-not-staying",
