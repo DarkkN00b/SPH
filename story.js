@@ -12,7 +12,8 @@
  * What a picture can read (README, "Story"): the other man's rolled body, the photo due now, condom or bare, a first.
  * @typedef {{ man: { name: string, body: string, cock: string, fromCard: boolean, persona: boolean } | null,
  *   photoDue: { kind: 'selfie' | 'photo' | 'frame', when: string, what: string } | null,
- *   condom: 'condom' | 'bare' | null, first: string | null }} StoryPictureHint
+ *   condom: 'condom' | 'bare' | null, first: string | null,
+ *   place: { words: string, known: boolean, facts: Record<string, any> } | null }} StoryPictureHint
  */
 
 export const STORY_KEY = 'phone_photos_story';
@@ -200,6 +201,87 @@ export function bareFromRules(rules) {
     return { agreed, condition };
 }
 
+
+// ---------------------------------------------------------------------------------------------------- where they are
+const F = (o) => ({ private: false, public: false, moving: false, bed: false, sofa: false, floor: false, wall: false, carSeat: false, shower: false, door: false, undress: false, loud: false, ...o });
+/** Places in the story's words and what they allow; the last one named in a text is where they are */
+const PLACES = [
+    [/\b(?:taxi|cab|uber|tram|train|bus|metro|subway|tube)\b/i, F({ public: true, moving: true })],
+    [/\b(?:car|back ?seat|passenger seat|front seat|parked)\b/i, F({ private: true, carSeat: true, door: true, undress: true })],
+    [/\b(?:bar|club|karaoke|restaurant|pub|caf[eé]|party|street|park|beach|cinema|concert|gig|gallery|museum|shop|tesco|market|stairwell|lift|elevator|corridor|lobby|platform|station|dance ?floor|booth)\b/i, F({ public: true, wall: true })],
+    [/\b(?:dinner service|the pass|service|work|clinic|office|studio|salon|backstage|dressing room|her kitchen at work|the bakery|the shop floor)\b/i, F({ public: true, wall: true, floor: true })],
+    [/\b(?:hotel room|hotel|suite|motel|airbnb)\b/i, F({ private: true, bed: true, floor: true, wall: true, shower: true, door: true, undress: true, loud: true })],
+    [/\b(?:shower|bathroom|bath\b|tub)\b/i, F({ private: true, shower: true, wall: true, floor: true, door: true, undress: true, loud: true })],
+    [/\b(?:bedroom|bed|duvet|sheets|pillow|mattress|(?:my|his|her|your) room)\b/i, F({ private: true, bed: true, floor: true, wall: true, door: true, undress: true, loud: true })],
+    [/\b(?:sofa|couch|living room|lounge)\b/i, F({ private: true, sofa: true, floor: true, wall: true, door: true, undress: true, loud: true })],
+    [/\b(?:kitchen|counter|hallway|landing|front door|flat|apartment|his place|her place|my place|your place|at mine|back at mine|at his|at hers|home|house)\b/i, F({ private: true, floor: true, wall: true, door: true, undress: true, loud: true })],
+];
+const MOVE = /\b(?:go(?:es|ing)? (?:up|back|home|in)|come (?:up|in|over|back)|take (?:her|you|him) (?:home|back|up)|walk(?:ed|s)? (?:her|you|in|back)|arrive[ds]?|back at|up to|into (?:my|his|her|the)|we (?:go|went|got|get) (?:to|into|in|home|back)|let'?s go|head(?:ed|s)? (?:to|home|back|up))\b/i;
+/** The place a text names last, in its own words, with its facts; null when it names none */
+export function placeIn(text) {
+    const t = String(text ?? '').replace(/\[(?:📷|🎬)[^\]]*\]/g, ' ');
+    let best = null;
+    const all = [];
+    for (const [rx, facts] of PLACES) {
+        const g = new RegExp(rx.source, 'gi');
+        for (let m = g.exec(t); m; m = g.exec(t)) { all.push(facts); if (!best || m.index > best.at) best = { at: m.index, words: m[0].toLowerCase(), facts }; }
+    }
+    if (!best) return null;
+    // a private place named with its furniture ("in our bed at home") keeps the furniture
+    if (best.facts.private && all.every(f => f.private && !f.moving)) {
+        const merged = { ...best.facts };
+        for (const f of all) for (const k of ['bed', 'sofa', 'floor', 'wall', 'shower', 'door', 'carSeat']) merged[k] ||= f[k];
+        best = { ...best, facts: merged };
+    }
+    const near = t.slice(Math.max(0, best.at - 25), best.at + best.words.length + 5).toLowerCase();
+    const owner = best.facts.public ? 'public' : /\bhotel|suite|motel|airbnb/.test(best.words) ? 'hotel' : /\b(?:his|him)\b/.test(near) ? 'his' : /\b(?:her|hers)\b/.test(near) ? 'hers' : /\b(?:my|mine|our|your)\b/.test(near) ? 'yours' : 'unknown';
+    return { words: best.words, facts: { ...best.facts, owner } };
+}
+/**
+ * Where they are now, from what exists, freshest first: your own message when it moves them; the Scene sheet of the
+ * latest reply; the latest picture's place (the extension's own findLatestPlace, passed in); her latest replies; the
+ * greeting. Unknown when nothing says: the engine then offers nothing that needs furniture.
+ */
+export function readPlace({ user = '', sheetPlace = '', picturePlace = '', replies = [], greeting = '', bull = false } = {}) {
+    const sources = [];
+    // your message counts when it moves them; on a Bull card (you are there) also when it says where you are
+    if (MOVE.test(user) || bull) sources.push(['your message', user]);
+    sources.push(['the Scene sheet', sheetPlace], ['the latest picture', picturePlace]);
+    for (const r of replies) sources.push(['her reply', r]);
+    sources.push(['the greeting', greeting]);
+    for (const [from, text] of sources) {
+        const p = placeIn(text);
+        if (p) return { ...p, from, known: true };
+    }
+    return { words: '', from: 'nothing', known: false, facts: F({ owner: 'unknown' }) };
+}
+/** Her own limits about places, from her Rules: no sex in your shared bed or home */
+export function placeLimits(rules) {
+    const r = String(rules ?? '');
+    return {
+        noSharedBed: /\b(?:not|never|no)\b[^.\n]{0,40}\b(?:our|their|your|\{\{user\}\}'s) bed\b|\bour bed (?:is|stays) ours\b|\bnot in (?:our|their) bed/i.test(r),
+        noHome: /\b(?:not|never|no)\b[^.\n]{0,30}\b(?:at home|in our (?:flat|home|apartment|place)|in their (?:flat|home|apartment))/i.test(r),
+    };
+}
+/** What a deck item or a card option needs of the place, from its own words and its where field */
+export function placeNeeds(it) {
+    const text = typeof it === 'string' ? it : `${it?.text ?? ''} ${it?.with ?? ''}`;
+    const needs = new Set(typeof it === 'object' ? (it?.where ?? []) : []);
+    for (const [k, rx] of [['bed', /\bbed\b|\bduvet\b|\bsheets\b|\bpillow\b|\bmattress\b/i], ['sofa', /\bsofa\b|\bcouch\b/i], ['shower', /\bshower\b|\bbathroom\b|\bbath\b/i], ['carSeat', /\bcar\b|\bback ?seat\b/i], ['door', /\bdoor\b/i], ['wall', /\bwall\b/i], ['floor', /\bfloor\b|\brug\b/i]]) if (rx.test(text)) needs.add(k);
+    if (/\b(?:undress\w*|naked|nude|bra|zip|strip\w*|clothes off|topless|condom|inside her|on top|from behind|her back|her stomach|her breasts|swallow\w*|her mouth on|his mouth on|her face|edge of)\b/i.test(text)) { needs.add('undress'); needs.add('private'); }
+    if (/\b(?:loud|yell\w*|scream\w*|HARDER)\b/.test(text)) needs.add('loud');
+    return [...needs];
+}
+/** Does an item fit where they are? Unknown: anything but furniture. Her place limits win. */
+export function fitsPlace(it, place, limits = {}) {
+    const needs = placeNeeds(it);
+    if (!needs.length) return true;
+    const f = place?.facts ?? F({});
+    if (place?.known && (limits.noSharedBed && f.owner === 'yours' && f.bed)) return false;
+    if (place?.known && limits.noHome && f.owner === 'yours') return false;
+    return needs.every(n => (place?.known ? f[n] === true : !['bed', 'sofa', 'shower', 'carSeat', 'door', 'wall', 'floor'].includes(n)) && !(n === 'private' && f.moving));
+}
+
 // ---------------------------------------------------------------------------------------------------- drawing
 /**
  * A weighted draw from a deck table. Left out: items that don't fit the moment (when), were used too recently
@@ -216,6 +298,7 @@ export function draw(items, { rng, ctx = {}, memory = {}, boost = {} }) {
         if (ctx.mode === 'with' && item.text && item.with === undefined && !w.mode) return false;
         for (const key of Object.keys(w)) if (!w[key].includes(ctx[key])) return false;
         if (item.needs?.some(n => !(ctx.allowed ?? []).includes(n))) return false;
+        if (ctx.place && !fitsPlace(item, ctx.place, ctx.limits)) return false;
         return true;
     };
     const cool = (item) => used[item.id] === undefined || meeting - used[item.id] >= (item.cooldown ?? 0);
@@ -725,7 +808,12 @@ export function composeNote(deck, card, state, { alt = false, proposal = null } 
     const k = alt ? 1 : 0;
     const parts = [];
     const it = (x) => clean(fill((mode === 'with' ? (x?.with ?? x?.text) : x?.text) ?? '', v), { normal: !card.bull });
-    if (beat.kind === 'ask') parts.push(...askLines(deck, card, state, beat, v));
+    const place = state.place ?? readPlace();
+    const limits = placeLimits(card.rules);
+    const hold = !fitBeat(deck, beat, place, limits, mode);
+    if (beat.kind === 'ask' && beat.way && !fitsPlace(beat.way, place, limits)) beat.way = deck.tables.askWay.find(w => w.pos !== 'before' && fitsPlace(w, place, limits)) ?? null;
+    if (hold) parts.push(holdLine(place, v, mode));
+    else if (beat.kind === 'ask') parts.push(...askLines(deck, card, state, beat, v));
     else if (beat.kind === 'arrive') {
         const begun = plan.midScene;
         parts.push(mode === 'away' ? (begun ? `${v.she} is still with ${v.him}.` : `${v.she} is with ${v.him}; nothing has happened yet.`) : (begun ? `${v.she} is still with you.` : `${v.she} is with you; nothing has happened yet.`));
@@ -765,10 +853,41 @@ export function composeNote(deck, card, state, { alt = false, proposal = null } 
     }
     return `[For this reply only: ${note}]`;
 }
+const TABLE_OF = { foreplay: 'foreplay', act: 'position', position: 'position', twist: 'twist', redirect: 'herNo', 'her-mouth': 'act', 'his-mouth': 'act', arrive: 'mood', after: 'aftermath' };
+const NEEDS_PRIVATE = ['act', 'position', 'her-mouth', 'his-mouth', 'finish'];
+/**
+ * Does the current beat fit where they are? If not, its item is swapped for one of its kind that does (in a private
+ * place); a finish that names furniture the place lacks becomes her plain wish. Returns false when it must wait for a
+ * move (a public place, on the way, or her own limit about the place).
+ */
+export function fitBeat(deck, beat, place, limits, mode) {
+    if (!beat || beat.kind === 'ask') return true;
+    const f = place?.facts ?? {};
+    const privateOk = place?.known && f.private && !f.moving && fitsPlace({ where: ['private', 'undress'] }, place, limits);
+    if (NEEDS_PRIVATE.includes(beat.kind) && !privateOk) return false;
+    if (beat.kind === 'finish') {
+        if (beat.item?.text && !fitsPlace(beat.item.text, place, limits)) beat.item = { id: 'card-finish', text: '' };
+        return true;
+    }
+    if (!beat.item || fitsPlace(beat.item, place, limits)) return true;
+    const table = deck.tables[TABLE_OF[beat.kind]] ?? [];
+    const alt = table.filter(i => fitsPlace(i, place, limits) && (mode !== 'with' || i.with) && !(i.when?.mode && !i.when.mode.includes(mode)) && !UNSAFE.test(i.text ?? ''))
+        .filter(i => !(beat.kind === 'after' && !(i.when?.after ?? ['meeting']).includes(beat.branch ? 'branch' : 'meeting')))
+        .sort((a, b) => (b.weight ?? 1) - (a.weight ?? 1))[0];
+    if (alt) { beat.item = alt; beat.tag = alt.act ?? beat.tag; return true; }
+    return !NEEDS_PRIVATE.includes(beat.kind) && beat.kind !== 'foreplay' ? true : false;
+}
+/** Where they are doesn't allow it: she keeps to what fits there and wants to go somewhere they can be alone */
+function holdLine(place, v, mode) {
+    const where = place?.known ? (place.facts.moving ? `on the way, in the ${place.words}` : `still at the ${place.words}`) : 'where they are now';
+    return mode === 'with'
+        ? `${v.she} is ${where}: she keeps to what fits there, talk, looks, a hand, a kiss, and she wants somewhere the two of you can be alone; she hints at it or asks you, and whether you go is yours.`
+        : `${v.she} is ${where} with ${v.him}: she keeps to what fits there, talk, looks, a hand, a kiss, and what she wants next is somewhere they can be alone; she says so to him.`;
+}
 function askLines(deck, card, state, beat, v) {
     const what0 = FIRST_WORDS[beat.first] ?? beat.first;
     const what = card.bull ? what0.replace(/\bhis\b/g, 'your').replace(/\bhim\b/g, 'you') : what0;
-    const way = clean(fill(card.bull ? (beat.way?.with ?? beat.way?.text) : beat.way?.text, v));
+    const way = beat.way ? clean(fill(card.bull ? (beat.way?.with ?? beat.way?.text) : beat.way?.text, v)) : 'by text';
     const nerves = clean(beat.nerves?.text);
     const who = clean(fill(item(deck, 'whoFirst', beat.who)?.[card.bull ? 'with' : 'text'], { ...v, what }));
     if (card.bull) {
@@ -787,7 +906,7 @@ function askLines(deck, card, state, beat, v) {
 }
 function manLine(deck, man, v) {
     if (man.fromCard) return `${v.him} looks as he always does; ${clean(item(deck, 'personality', man.personality)?.text)}.`;
-    return `${man.name ? `${v.him} is` : 'He is'} ${clean(item(deck, 'body', man.body)?.text)}; ${clean(item(deck, 'personality', man.personality)?.text)}; in bed ${clean(item(deck, 'bedStyle', man.bedStyle)?.text)}.`;
+    return `${man.name ? `${v.him} is` : 'He is'} ${clean(item(deck, 'body', man.body)?.text)}; ${clean(item(deck, 'personality', man.personality)?.text)}; as a lover ${clean(item(deck, 'bedStyle', man.bedStyle)?.text)}.`;
 }
 function compareLine(deck, man, v, bull) {
     const like = clean(fill(item(deck, 'liking', man.liking)?.[bull ? 'with' : 'text'], v));
@@ -893,9 +1012,11 @@ function applyPins(deck, card, state, rng) {
  * Before a reply: the ledger and the plan catch up with your message, a meeting starts, moves or ends, and the note
  * comes back ('' when nothing is on). state is the chat's own; recent: item ids from the card's last chats.
  */
-export function beforeReply({ deck, card, state, user = '', lastReply = '', sheetActs = '', rng, recent = [], messageId = null }) {
+export function beforeReply({ deck, card, state, user = '', lastReply = '', sheetActs = '', rng, recent = [], messageId = null, sheetPlace = '', picturePlace = '', replies = null, greeting = '' }) {
     if (!isLibraryCard(card) && state.forced !== true) return '';
     repairState(deck, card, state, rng);
+    const seen = readPlace({ user, sheetPlace, picturePlace, replies: replies ?? [lastReply], greeting, bull: card.bull });
+    if (seen.known || !state.place) state.place = seen;
     state.memory.recent = recent;
     if (generalApproval(user)) state.arc.general = true;
     const L = state.arc.ledger;
@@ -967,6 +1088,7 @@ export function pictureHint(deck, state) {
             cock: man.persona ? '' : (man.cock ?? ''), fromCard: !!man.fromCard, persona: !!man.persona } : null,
         photoDue: kind ? { kind, when: beat.kind, what: clean(beat.item?.text ?? '') } : null,
         condom: sex ? (plan.bare ? 'bare' : 'condom') : null,
+        place: state?.place ? { words: state.place.words, known: !!state.place.known, facts: state.place.facts } : null,
         first: beat && state?.arc?.ledger ? (beat.first ?? firstOf(beat, state.arc.ledger, plan.bare)) : null,
     };
 }

@@ -4,7 +4,7 @@
     "twistChance": 0.3,
     "herNoChance": 0.18,
     "aspects": [
-        "in bed",
+        "as a lover",
         "as company",
         "at kissing",
         "at listening",
@@ -90,6 +90,9 @@
                 "cooldown": 2,
                 "tags": [
                     "lead"
+                ],
+                "where": [
+                    "private"
                 ]
             },
             {
@@ -102,6 +105,9 @@
                 "tags": [
                     "oral_him",
                     "slow"
+                ],
+                "where": [
+                    "private"
                 ]
             },
             {
@@ -112,6 +118,9 @@
                 "cooldown": 1,
                 "tags": [
                     "slow"
+                ],
+                "where": [
+                    "private"
                 ]
             },
             {
@@ -129,6 +138,9 @@
                 "cooldown": 3,
                 "tags": [
                     "slow"
+                ],
+                "where": [
+                    "private"
                 ]
             },
             {
@@ -139,6 +151,9 @@
                 "cooldown": 2,
                 "tags": [
                     "tease"
+                ],
+                "where": [
+                    "private"
                 ]
             },
             {
@@ -150,6 +165,9 @@
                 "tags": [
                     "tease",
                     "lead"
+                ],
+                "where": [
+                    "private"
                 ]
             },
             {
@@ -160,6 +178,9 @@
                 "cooldown": 3,
                 "tags": [
                     "play"
+                ],
+                "where": [
+                    "private"
                 ]
             },
             {
@@ -168,7 +189,10 @@
                 "with": "she brought a toy and shows you how she likes it",
                 "weight": 1,
                 "act": "toy",
-                "cooldown": 3
+                "cooldown": 3,
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "f-lap",
@@ -178,6 +202,9 @@
                 "cooldown": 2,
                 "tags": [
                     "lead"
+                ],
+                "where": [
+                    "private"
                 ]
             },
             {
@@ -189,6 +216,9 @@
                 "tags": [
                     "slow",
                     "oral_him"
+                ],
+                "where": [
+                    "private"
                 ]
             }
         ],
@@ -346,6 +376,9 @@
                 "cooldown": 3,
                 "tags": [
                     "play"
+                ],
+                "where": [
+                    "private"
                 ]
             },
             {
@@ -356,6 +389,9 @@
                 "cooldown": 2,
                 "tags": [
                     "play"
+                ],
+                "where": [
+                    "private"
                 ]
             },
             {
@@ -363,7 +399,10 @@
                 "text": "a cramp in her calf; they stop, she laughs it off, they start again slower",
                 "with": "she gets a cramp in her calf, laughs it off and starts again slower",
                 "weight": 1,
-                "cooldown": 3
+                "cooldown": 3,
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "t-early",
@@ -377,6 +416,9 @@
                 },
                 "needs": [
                     "his-mouth"
+                ],
+                "where": [
+                    "private"
                 ]
             },
             {
@@ -388,6 +430,9 @@
                 "needs": [
                     "her-mouth",
                     "hands"
+                ],
+                "where": [
+                    "private"
                 ]
             },
             {
@@ -398,6 +443,9 @@
                 "cooldown": 3,
                 "tags": [
                     "play"
+                ],
+                "where": [
+                    "private"
                 ]
             },
             {
@@ -420,7 +468,10 @@
                     "mode": [
                         "away"
                     ]
-                }
+                },
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "t-zip",
@@ -436,7 +487,10 @@
                     "stage": [
                         "foreplay"
                     ]
-                }
+                },
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "t-clasp",
@@ -452,7 +506,10 @@
                     "stage": [
                         "foreplay"
                     ]
-                }
+                },
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "t-creak",
@@ -471,7 +528,10 @@
                     "place": [
                         "bed"
                     ]
-                }
+                },
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "t-cold",
@@ -488,7 +548,10 @@
                     "place": [
                         "bed"
                     ]
-                }
+                },
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "t-lights",
@@ -502,7 +565,10 @@
                         "foreplay",
                         "during"
                     ]
-                }
+                },
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "t-nerves-slow",
@@ -520,7 +586,10 @@
                         "foreplay"
                     ],
                     "first": true
-                }
+                },
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "t-not-ready",
@@ -537,7 +606,10 @@
                         "foreplay",
                         "during"
                     ]
-                }
+                },
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "t-hair",
@@ -553,7 +625,10 @@
                     "stage": [
                         "during"
                     ]
-                }
+                },
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "t-battery",
@@ -630,7 +705,10 @@
                     "stage": [
                         "during"
                     ]
-                }
+                },
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "t-thin-walls",
@@ -647,7 +725,10 @@
                         "flat",
                         "hotel"
                     ]
-                }
+                },
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "t-cramped",
@@ -667,7 +748,10 @@
                         "car",
                         "small room"
                     ]
-                }
+                },
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "t-water",
@@ -680,7 +764,10 @@
                     "stage": [
                         "during"
                     ]
-                }
+                },
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "t-ticklish",
@@ -697,7 +784,10 @@
                         "foreplay"
                     ],
                     "first": true
-                }
+                },
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "t-awkward-after",
@@ -727,6 +817,9 @@
                 },
                 "needs": [
                     "condom"
+                ],
+                "where": [
+                    "private"
                 ]
             },
             {
@@ -741,7 +834,10 @@
                         "foreplay",
                         "during"
                     ]
-                }
+                },
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "t-he-nervous",
@@ -809,7 +905,10 @@
                 "text": "she changes her mind about what she said earlier and says so without apologising",
                 "with": "she changes her mind about what she said earlier and says so without apologising",
                 "weight": 1,
-                "cooldown": 3
+                "cooldown": 3,
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "n-pause",
@@ -900,7 +999,10 @@
                     "stage": [
                         "during"
                     ]
-                }
+                },
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "n-not-here",
@@ -964,7 +1066,10 @@
                         "foreplay",
                         "during"
                     ]
-                }
+                },
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "n-specific",
@@ -980,7 +1085,10 @@
                         "foreplay",
                         "during"
                     ]
-                }
+                },
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "n-mood-gone",
@@ -1035,7 +1143,10 @@
                         "foreplay",
                         "during"
                     ]
-                }
+                },
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "n-position",
@@ -1053,7 +1164,10 @@
                     "stage": [
                         "during"
                     ]
-                }
+                },
+                "where": [
+                    "private"
+                ]
             },
             {
                 "id": "n-enough",

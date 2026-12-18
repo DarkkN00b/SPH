@@ -6110,8 +6110,14 @@ async function storyBeforeReply(type) {
             const last = slot - 1;
             const user = chat[last]?.is_user ? String(chat[last].mes ?? '') : '';
             const replyId = chat.slice(0, last + 1).findLastIndex(m => !m.is_user && !m.is_system);
+            // where they are: the Scene sheet's place at the latest reply, the latest picture's place, her latest replies
+            const replies = chat.slice(1, last + 1).filter(m => !m.is_user && !m.is_system).slice(-3).reverse().map(m => String(m.mes ?? ''));
+            const sheetPlace = String(chat[replyId]?.extra?.phone_photos_notes?.['gf-scene-and-mind']?.value?.scene?.place ?? '');
+            let picturePlace = '';
+            try { picturePlace = findLatestPlace(chat, slot); } catch { picturePlace = ''; }
             note = story().beforeReply({ deck: storyDeck, card, state, user, lastReply: replyId > 0 ? String(chat[replyId]?.mes ?? '') : '', sheetActs: storySheetActs(replyId),
-                rng: story().cryptoRandom, recent: getSettings().story?.recent?.[card.name] ?? [], messageId: slot });
+                rng: story().cryptoRandom, recent: getSettings().story?.recent?.[card.name] ?? [], messageId: slot,
+                sheetPlace, picturePlace, replies, greeting: String(chat[0]?.mes ?? '') });
             state.lastNote = { messageId: slot, note };
         }
         const meeting = state.plan && !state.plan.over;
