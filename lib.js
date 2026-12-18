@@ -8601,7 +8601,8 @@ const IN_HER_CHEEK = /\bcheek\b[^.]{0,40}\b(?:bulg\w*|push\w* out|pok\w*|stretch
  * tag, and none has a tag the model knows): "handjob at his side" (through his eyes, her hand on him, and she is at
  * his side by the words), "frenulum lick" (her tongue on the underside below the head), "mouth full of cum" (cum in
  * her mouth and her cheeks full of it), "cock in cheek" (he is in her mouth and pushes a cheek out), "tongue kiss" (a
- * kiss the words make a deep one).
+ * kiss the words make a deep one), "all the way down" (a blowjob as deep as allTheWayIn reads it: said so, or seen from
+ * above or through his eyes with no hand of hers on him in the words and no "only the tip").
  * @param {string} prompt
  * @param {string} [description]
  * @returns {string[]}
@@ -8626,6 +8627,9 @@ export function sceneForLoras(prompt, description = '') {
     }
     if (has(/^(?:kiss|kissing|french kiss)$/) && DEEP_KISS.test(said)) {
         facts.push('tongue kiss');
+    }
+    if (allTheWayIn(tags, (start < 0 ? [] : all.slice(start)).join(' '), description)) {
+        facts.push('all the way down');
     }
     return facts;
 }
@@ -8785,6 +8789,17 @@ export const LORA_PRESETS = [
     { label: 'Over the Edge', match: /over[\s_-]*(?:the[\s_-]*)?edge/i, architecture: 'anima',
         when: `pov = 0; ${['upside-down', 'upside down'].flatMap(down => ['fellatio', 'irrumatio', 'deepthroat'].map(act => `${down} + ${act}`)).join(', ')}`,
         add: 'upside-down head, head off edge of bed', strength: 0.7 },
+    // Deepthroat slider (civitai.com/models/2535814, version 3059807, DP-Slider2; the user's upload "DP Slider"): her lips
+    // further down him. Ayla from above through his eyes (2026-12-18, MiaoMiao Harem 1.6, 3 seeds): her lips at the head
+    // 3 of 3 without it, about half 2 of 3 and nearly all 1 of 3 with it; Kyrune caps it at 1.2, and 1.0 looked the same.
+    // It bends her low, on all fours, 3 of 3; her age, body and the style stayed. Only where allTheWayIn reads it all the
+    // way down (sceneForLoras' "all the way down"): not over the bed's edge (Over the Edge keeps her head off the bed,
+    // and the slider's low all-fours pose would undo it), nor beside a cheek his cock pushes out, a mouthful or the
+    // frenulum lick, nor in her own view (untested). Its trigger is fellatio, added only where the prompt lacks it.
+    // Tested beside Squishy at full strength, so no role in LORA_ROLES
+    { label: 'Deepthroat Slider', match: /^dp[\s_-]*slider|deep[\s_-]*throat[\s_-]*slider/i, architecture: 'anima',
+        when: 'female pov, upside-down, upside down, upside-down head, head off edge of bed, cock in cheek, mouth full of cum, frenulum lick = 0; all the way down',
+        add: 'fellatio', strength: 1 },
     // Her tongue on his balls (civitai.com/models/2440417): from the side 2 of 2; through his eyes she licked the tip 6 of 6,
     // with or without it
     { label: 'Ball Lick', match: /ball[\s_-]*lick/i, architecture: 'anima', when: 'pov = 0; licking testicles, testicle sucking', add: 'balllicking, penis on face', strength: 1 },

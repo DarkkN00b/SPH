@@ -272,6 +272,7 @@ Some LoRAs have their use built in, found by their name on Kyrune. Once you've u
 | [Ball Licking](https://civitai.com/models/2440417) (Ball Lick) | `licking testicles`, never in his own view | `balllicking, penis on face` | 1 |
 | [Guided penetration](https://civitai.com/models/619646) (Guided Pen) | `guided penetration`: her hand guiding his cock into her | `guided penetration, penis` | 0.8 |
 | [Over The Edge Blowjob](https://civitai.com/models/461245) | her head upside down over the edge for his cock (`upside-down` with `fellatio` or `irrumatio`), never in his own view | `upside-down head, head off edge of bed` | 0.7 |
+| [Deepthroat slider](https://civitai.com/models/2535814) (a name "DP Slider" or "Deepthroat slider") | a blowjob all the way down: said so, or seen from above or through his eyes with no hand of hers on him in the description and no "only the tip"; never over the bed's edge, with a cheek bulge or a mouthful, a lick, or in her own view. Her lips at the head 3 of 3 without it, about half or nearly all 3 of 3 with it; it bends her low, on all fours | `fellatio` (only when the prompt lacks it) | 1 |
 | [Foreshortening](https://civitai.com/models/2837463) | something held out or reaching towards the camera (`reaching towards viewer`, `outstretched arm`…), or a dramatic angle (`low angle`, `fisheye`, `dynamic angle`…); never in her own view or with someone lying down | `foreshortening` | 0.8 |
 | [Mouth Full of Cum / Cheek Bulge](https://civitai.com/models/3039541) (named "Mouth exp", or with "cheek bulge") | cum in her mouth with her cheeks full of it, or his cock pushing one cheek out (read from the description) | `both cheek bulge` or `one side cheek bulge` | 0.9 |
 | [Mutual masturbation](https://civitai.com/models/2355779) (a name starting "Mutual mas") | `mutual masturbation`, or `handjob` + `fingering`; not through anyone's eyes | `mutual masturbation` | 1 |
@@ -323,6 +324,7 @@ How they did, each taken out of the full set in turn on 8 scenes, 2 seeds each (
 | Facesit MPov Anima | [Facesitting POV, v4.0 (Anima)](https://civitai.com/models/1392895?modelVersionId=3133351) | |
 | Guided Grab Anima | [guided breast grab, v1.0 anima](https://civitai.com/models/853272) | |
 | OverEdgeBJ Anima | [Over The Edge Blowjob, anima](https://civitai.com/models/461245) | `OverTheEdgeBlowjobAnima.safetensors` |
+| DP Slider | [Deepthroat slider, version 3059807](https://civitai.com/models/2535814?modelVersionId=3059807) | `DP-Slider2.safetensors` |
 | Foreshortening-Anima | [Concept > Foreshortening, v0.0.1](https://civitai.com/models/2837463?modelVersionId=3238070) | `foreshortening_v0.0.1_0500_cosine_0200.safetensors` |
 - **Image Generation:** uses its current source, settings and model list. With **Use the model type's quality tags** on, those replace Image Generation's common prompt prefix and negative prompt for these pictures only.
 
