@@ -6766,11 +6766,13 @@ export function pinnedWrists(prompt) {
 }
 
 /**
- * How a man who is only a dark silhouette is written, here and nowhere else (croppedMan's kiss uses it too). Which
- * wording the model draws dark is not yet known (17 of 21 real silhouettes were drawn lit, 2026-12-18): this is the
- * one that hid his face in a kiss, two of two. Its sentence names the man, so sceneFacts reads him alone as the shadow.
+ * How a man who is only a dark silhouette is written, here and nowhere else (croppedMan's kiss uses it too). Of three
+ * wordings drawn on four of the user's real scenes (2026-12-19), this one drew him a black shape in 6 of 8, dim in 2
+ * (close from above under a lamp), and 4 of 4 with the Silhouette Sex LoRA, which silhouette and sex bring; "silhouette,
+ * backlighting" drew him dark in 3 of 8, lit in 4. She stayed lit with her own looks in all of them. Its sentence names
+ * the man, so sceneFacts reads him alone as the shadow, not the two of them.
  */
-export const SHADOW_MAN_WORDING = { tags: ['silhouette', 'backlighting'], said: 'The man is only a dark backlit silhouette.' };
+export const SHADOW_MAN_WORDING = { tags: ['silhouette', 'faceless male', 'shadow'], said: 'The man is a featureless black silhouette.' };
 /** The description asks him as a silhouette or a dark shape ("the man behind her only a dark silhouette", "legs wrapped
  * round a dark silhouette", "a man whose head is a dark shape", "the rest of him a dark silhouette") */
 const SHADOW_MAN_ASKED = /\b(?:a|the|his|man['’]s)\s+(?:(?:dark|black|backlit|shadowy)\s+)*silhouette\b(?!s|\s+of\s+(?:the\s+)?(?:city|skyline|buildings?|trees?|hills?|mountains?))|\b(?:a|the)\s+(?:dark|black|shadowy)\s+shape\b|\bsilhouetted (?:man|guy|figure)\b/i;
