@@ -7697,7 +7697,7 @@ const SEND_KINDS = {
 
 /**
  * The request for a picture a character sends now, from the 👁 menu or /sendphoto: a photo or selfie as the model
- * judges (kind ''), or the kind asked for; a frame is a wide still from a phone set down (free upscale, Fixed View).
+ * judges (kind ''), or the kind asked for; a frame is a wide still from a phone set down (free upscale).
  * @param {{ kind?: string, characterName: string, tracker?: string, recent?: string }} options
  * @returns {{ systemPrompt: string, prompt: string }}
  */
@@ -8460,9 +8460,9 @@ const SQUISHY_PARTS = [
     ['grabbing another\'s thigh, grabbing own thigh, hand on another\'s thigh, hands on another\'s thighs, thigh grab', 'thigh grab, fingers_sinking_in_thigh, thigh_grab_skindentation'],
 ];
 
-/** A phone lying flat (on the floor, the bed), not standing up: Fixed View takes it from low down */
+/** A phone lying flat (on the floor, the bed), not standing up (Fixed View took it from low down; retired 2026-12-19) */
 const PHONE_LYING = /\b(?:lying|laid|lies|flat|face up)\b[^.]{0,40}\b(?:floor|ground|bed|mattress|carpet|rug)\b/i;
-/** A phone set down right by them: Fixed View takes them close, not the room */
+/** A phone set down right by them (Fixed View took them close, not the room; retired 2026-12-19) */
 const PHONE_NEAR = /\b(?:night ?stand|bedside(?: table)?|foot of the bed|end of the bed|on the bed|coffee table|armrest|(?:beside|next to) (?:us|them|the bed|the couch|the sofa))\b/i;
 
 /**
@@ -8480,7 +8480,7 @@ function phoneWords(description) {
 const WIDE_SAID = /\b(?:whole|entire) (?:room|bedroom|bed|scene)\b|\bwide(?:[- ]angle)? (?:shot|view|frame)\b|\bfull[- ](?:length|body)\b|\bhead to toe\b|\b(?:from )?across the (?:room|bedroom)\b/i;
 
 /**
- * What the extension knows of a phone set down, for the LoRAs that read it (Fixed View; the Camera Distance Slider):
+ * What the extension knows of a phone set down, for the LoRAs that read it (the Camera Distance Slider; a LoRA's own tags):
  * set down, and lying flat (from low down) or right by them (close); and "wide room shot" when the words ask for the
  * whole scene.
  * @param {string} description
@@ -8742,7 +8742,10 @@ export const LORA_PRESETS = [
     // phone lying flat on the floor its low angle. Its strength is the distance: 0.3 close to them (the nightstand, the
     // foot of the bed, the coffee table), 0.5 the room, 0.8 far; framing tags hardly moved it. "phone set down", "phone
     // near" and "phone on floor" aren't prompt tags: they're what the extension knows of the camera
-    { label: 'Fixed View', match: /fixed[\s_-]*(?:perspective|view)|\bfpv\b/i, architecture: 'anima',
+    // No longer added by itself (2026-12-19): with it bodies broke in 2 of 6 pairs (2026-12-18, both beside Thrust Ripple);
+    // on Ingrid under him the man vanished 2 of 2 with it alone and 1 of 2 beside the Camera Distance Slider (there 2 of 2
+    // without it), and Ayla's wide frame came out wide 0 of 2. The Camera Distance Slider widens the frame instead
+    { label: 'Fixed View', match: /fixed[\s_-]*(?:perspective|view)|\bfpv\b/i, architecture: 'anima', retired: true,
         when: 'phone on floor = 0.8; phone near = 0.3; phone set down', add: 'fixed perspective view; from side = side perspective view', strength: 0.5 },
     // POV slider (civitai.com/models/2696899, anima-V0.1; the user's upload "POV Slid"), a camera-distance slider with no
     // trigger: farther at 1.2 (Kyrune's cap). From a phone set down (2026-12-19, 2 seeds each): Ayla on the bed with John at
@@ -8983,8 +8986,8 @@ const HERS_ONLY = new Set(['Breast Gravity', 'Sagging Breasts', 'Hanging Breasts
 
 /**
  * What each built-in LoRA does: sets the scene (an act, a moment), or shapes a body detail; with a scene LoRA in it,
- * the body ones run at half strength (see chooseLoras). Fixed View (the camera) and Pussy Grip (tuned at 0.8 beside
- * the act LoRAs) are neither, so neither halves nor is halved.
+ * the body ones run at half strength (see chooseLoras). The camera ones and Pussy Grip (tuned at 0.8 beside the act
+ * LoRAs) are neither, so neither halves nor is halved.
  */
 const LORA_ROLES = {
     'Cum Trail': 'scene', 'Used Condom': 'scene', 'Footjob POV': 'scene', 'Hand Under': 'scene', 'Facesit POV': 'scene', 'Guided Grab': 'scene',
