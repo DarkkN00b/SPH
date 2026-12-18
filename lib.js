@@ -3393,6 +3393,20 @@ export function herRimming(prompt, description = '') {
     if (!hers && (his || presenting)) {
         return { prompt: String(prompt ?? ''), side: false };
     }
+    // Him on his hands and knees with her behind him, reaching under for his cock, is a picture of its own (the Milking
+    // Handjob LoRA's): he stays on all fours and her hand stays on him. Told he lay on his back as well, the model drew
+    // neither pose (the reach-around test, 2026-12-17); with the writer's own sentence left alone it drew it, 1 of 1
+    if (/\bon (?:all fours|(?:his )?hands and knees)\b/i.test(said) && /\b(?:behind him|kneel(?:s|ing)? behind|reach(?:es|ing)?[- ](?:under|around|beneath)|reach-around)\b/i.test(said)) {
+        const own = tags.filter(tag => !/^(?:pov|pov hands|female pov|from above|from below|foreshortening|upper body|close-up|looking at viewer|male torso|head out of frame|licking penis|fellatio|tongue on penis|penis on tongue|piledriver variant|on back|lying on back|upside-down|faceless male|all fours|on all fours|hanging breasts)$/i.test(tag));
+        // ("all fours" is his pose here, said in the sentence: as a tag it brought her Hanging Breasts LoRA in, and with it
+        // a second man with a breast under his chest, 1 of 2; without the tag 0 of 2)
+        const spot = own.findIndex(tag => /^(?:night|day|indoors|outdoors|bedroom|living room|bed|couch|sofa)$/i.test(tag));
+        own.splice(spot < 0 ? own.length : spot, 0, ...['sucking anus', 'rimming', 'tongue', 'from side', 'reach-around', 'handjob'].filter(tag => !own.some(mine => mine.toLowerCase() === tag)));
+        const written = (start < 0 ? [] : all.slice(start)).filter(piece => !/\b(?:seen through|through his eyes|his view|toward the camera|towards the camera|up at the camera)\b/i.test(piece));
+        const line = written.some(piece => /\b(?:all fours|hands and knees)\b/i.test(piece)) ? []
+            : ['From the side, the man is on his hands and knees, and she kneels behind him with her face pressed between his buttocks, licking his ass, one arm reaching under him to stroke his cock.'];
+        return { prompt: [...own, ...line, ...written].join(', '), side: true };
+    }
     // His view's framing, her chest (pressed down, out of sight: her breasts' tags made her bottom loom behind her head),
     // and the writer's sentence of his view all go
     const kept = tags.filter(tag => !/^(?:pov|pov hands|female pov|from above|from below|foreshortening|upper body|close-up|looking at viewer|male torso|stomach|arm|between legs|legs up|spread legs|precum|licking penis|fellatio|tongue on penis|penis on tongue|tongue out|hanging breasts|sagging breasts|breasts|nipples|(?:small|medium|large|huge) breasts|head out of frame|kneeling|handjob|penis grab|holding penis|hand on penis)$/i.test(tag));
@@ -8293,7 +8307,8 @@ export function cardLoras(card, known = []) {
  *   '' when it isn't known, and then none is left out for it (Kyrune skips those that don't fit); available: the
  *   ids the key has, when its list is loaded: one it doesn't have (another account's upload) is left out; context: what
  *   the extension knows of the picture beyond its tags (phone set down), which a LoRA's "Use when" can name
- * @returns {{ prompt: string, loras: { id: string, strength: number }[] }}
+ * @returns {{ prompt: string, loras: { id: string, strength: number }[], negative?: string[] }} negative: words for the
+ *   negative that a chosen built-in LoRA needs (its `avoid`), when there are any
  */
 export function chooseLoras(prompt, loras, { architecture = '', max = KYRUNE_MAX_LORAS, available = null, context = [] } = {}) {
     // (the context counts as tags for choosing them, but isn't put in the prompt)
@@ -8336,7 +8351,18 @@ export function chooseLoras(prompt, loras, { architecture = '', max = KYRUNE_MAX
     }
     const sentence = sentenceStart(kept);
     kept.splice(sentence < 0 ? kept.length : sentence, 0, ...extra);
-    return { prompt: extra.length ? kept.join(', ') : String(prompt ?? ''), loras: chosen.map(lora => ({ id: lora.id, strength: lora.strength })) };
+    // What a built-in LoRA needs kept out when it's used (Frenulum Lick lights a night scene up)
+    const avoid = [];
+    for (const lora of chosen) {
+        const label = findLoraPreset(lora?.name, lora?.architecture)?.label;
+        const preset = label ? LORA_PRESETS.find(item => item.label === label) : null;
+        for (const tag of loraTriggers(preset?.avoid, tags)) {
+            if (!avoid.includes(tag)) {
+                avoid.push(tag);
+            }
+        }
+    }
+    return { prompt: extra.length ? kept.join(', ') : String(prompt ?? ''), loras: chosen.map(lora => ({ id: lora.id, strength: lora.strength })), ...(avoid.length ? { negative: avoid } : {}) };
 }
 
 /**
@@ -8439,13 +8465,59 @@ export function phoneSetDown(description) {
     return ['phone set down', ...(PHONE_LYING.test(phone) ? ['phone on floor'] : PHONE_NEAR.test(phone) ? ['phone near'] : [])];
 }
 
+/** She is at his side, not in front of him: against his side, beside him, leaning on him, her head on his shoulder */
+const AT_HIS_SIDE = /\b(?:against|at|by|to|into) (?:his|your|my) side\b|\bagainst the side of\b|\b(?:beside|next to) (?:him|you|me)\b|\b(?:lean(?:s|ed|ing)?|cuddl(?:es|ed|ing)|curl(?:s|ed|ing)|press(?:es|ed|ing)|snuggl(?:es|ed|ing)|tuck(?:s|ed|ing)|nestl(?:es|ed|ing)) (?:up )?(?:on|against|into) (?:him|you|me|his|your|my)\b|\bhead (?:on|against) (?:his|your|my) shoulder\b|\bside by side\b/i;
+/** Her tongue on the underside of his cock, just below the head */
+const FRENULUM = /\bfrenulum\b|\bunderside\b[^.]{0,40}\b(?:cock|shaft|penis|dick|head|tip|it)\b|\b(?:underside of|under(?:neath)?|below|beneath) (?:the |his )?(?:head|tip|crown|glans)\b/i;
+/** Her cheeks full: puffed, bulging, a mouthful she holds */
+const CHEEKS_FULL = /\bcheeks? (?:are |is )?(?:puffed|full|bulging|rounded|stuffed|swollen)\b|\b(?:puffed|puffy|bulging|full) cheeks\b|\bmouth(?:ful)?\b[^.]{0,20}\b(?:full|filled)\b|\bmouthful\b/i;
+/** A kiss with tongues: a french kiss, a deep or open-mouthed one, making out */
+const DEEP_KISS = /\bfrench[- ]kiss\w*|\btongues?\b[^.]{0,30}\bkiss\w*|\bkiss\w*\b[^.]{0,30}\btongues?\b|\bdeep(?:ly)? kiss\w*|\bkiss\w*(?: (?:her|him|each other|them|you|me))? (?:deeply|hard|hungrily|open-mouthed)\b|\bopen-mouthed kiss\w*|\bmak(?:e|es|ing) out\b/i;
+/** His cock pushing one of her cheeks out from inside */
+const IN_HER_CHEEK = /\bcheek\b[^.]{0,40}\b(?:bulg\w*|push\w* out|pok\w*|stretch\w*|tent\w*)\b|\b(?:bulg\w*|pushing out|poking|stretching|tenting)\b[^.]{0,40}\bcheek\b|\b(?:in(?:to)?|against|inside) (?:her|the) cheek\b/i;
+
+/**
+ * What the extension knows of a scene beyond its tags, for the LoRAs made for one moment (none of these is a prompt
+ * tag, and none has a tag the model knows): "handjob at his side" (through his eyes, her hand on him, and she is at
+ * his side by the words), "frenulum lick" (her tongue on the underside below the head), "mouth full of cum" (cum in
+ * her mouth and her cheeks full of it), "cock in cheek" (he is in her mouth and pushes a cheek out), "tongue kiss" (a
+ * kiss the words make a deep one).
+ * @param {string} prompt
+ * @param {string} [description]
+ * @returns {string[]}
+ */
+export function sceneForLoras(prompt, description = '') {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = (start < 0 ? all : all.slice(0, start)).map(tag => tag.toLowerCase());
+    const has = (/** @type {RegExp} */ wanted) => tags.some(tag => wanted.test(tag));
+    const said = `${(start < 0 ? [] : all.slice(start)).join(', ')} ${String(description ?? '')}`;
+    const facts = [];
+    if (has(/^pov$/) && !has(/^female pov$/) && has(/^(?:handjob|holding penis|penis grab|hand on penis|grabbing penis)$/) && AT_HIS_SIDE.test(said)) {
+        facts.push('handjob at his side');
+    }
+    if (has(/^(?:licking penis|fellatio|tongue out)$/) && has(/^(?:penis|licking penis|fellatio)$/) && FRENULUM.test(said)) {
+        facts.push('frenulum lick');
+    }
+    if (has(/^cum in mouth$/) && (has(/^(?:cheeks puffed|puffed cheeks|puffy cheeks|cheek bulge)$/) || CHEEKS_FULL.test(said))) {
+        facts.push('mouth full of cum');
+    } else if (has(/^(?:fellatio|penis in mouth|irrumatio)$/) && (has(/^cheek bulge$/) || IN_HER_CHEEK.test(said))) {
+        facts.push('cock in cheek');
+    }
+    if (has(/^(?:kiss|kissing|french kiss)$/) && DEEP_KISS.test(said)) {
+        facts.push('tongue kiss');
+    }
+    return facts;
+}
+
 /**
  * LoRAs known by their name on Kyrune (an upload's id is made from its file) and how they're used: when the key
  * has one, it's put in the LoRA list with these, ready to use. In the order they keep their place when a picture
  * calls for more than Kyrune takes: each was taken out of the full set in turn on 8 scenes with 2 seeds
  * (MiaoMiao Harem 1.6, 2026-12-10), and the ones that changed the most come first. Kyrune caps a strength at ±2.
- * Those `retired` aren't put in the list any more.
- * @type {{ label: string, match: RegExp, architecture: string, when: string, add: string, strength: number, was?: number[], wasWhen?: string[], retired?: boolean }[]}
+ * Those `retired` aren't put in the list any more. `avoid` is what goes in the negative when the LoRA is used, written
+ * like `add` ("tags = words" only when the prompt has one of those tags).
+ * @type {{ label: string, match: RegExp, architecture: string, when: string, add: string, strength: number, avoid?: string, was?: number[], wasWhen?: string[], wasAdd?: string[], retired?: boolean }[]}
  */
 export const LORA_PRESETS = [
     // Her own view down her body (civitai.com/models/427349, its Anima version): its trigger is the whole phrase,
@@ -8565,8 +8637,10 @@ export const LORA_PRESETS = [
     // two women and two seeds each; at 1.3 no better). Not a scene of its own, so the body ones keep their strength;
     // not as he pulls out, where Cum Trail leads and a gooier look broke the scene
     { label: 'Cum Bubbles', match: /^c(?:um)?[\s_-]*bubbles?(?![a-z])/i, architecture: 'anima',
-        when: 'pulling out, pulling out penis = 0; cum in mouth, cum on tongue, facial, cum on face, cum in pussy, creampie, cumdrip, cum overflow',
-        add: 'cum bubbles', strength: 1 },
+        // (nor with her cheeks full of it, which is Cheek Bulge's: the two together drew one big bubble at her lips)
+        when: 'pulling out, pulling out penis, mouth full of cum, cheeks puffed, puffed cheeks = 0; cum in mouth, cum on tongue, facial, cum on face, cum in pussy, creampie, cumdrip, cum overflow',
+        add: 'cum bubbles', strength: 1,
+        wasWhen: ['pulling out, pulling out penis = 0; cum in mouth, cum on tongue, facial, cum on face, cum in pussy, creampie, cumdrip, cum overflow'] },
     // Footjob in his view (civitai.com/models/1607171): without it his cock rose from between her thighs, her legs impossible
     { label: 'Footjob POV', match: /footjob/i, architecture: 'anima', when: 'female pov = 0; pov + footjob', add: 'footjob, male pov', strength: 1 },
     // His hand up under her top on her breast (civitai.com/models/1452533): without it his hand stayed on the sweater
@@ -8597,6 +8671,67 @@ export const LORA_PRESETS = [
         when: 'female pov, on back, lying on back, missionary, lying = 0; reaching towards viewer, outstretched arm, outstretched hand, reaching out, hand towards viewer, '
             + 'incoming hug, foreshortening, fisheye, perspective, low angle, high angle, dynamic angle, extreme angle, worm\'s-eye view, dutch angle',
         add: 'foreshortening', strength: 0.8 },
+    // Made for one moment each, and tested with and without on the same seed (2026-12-18, MiaoMiao Harem 1.6; sheets in
+    // phone-photos-sheets/2026-12-18-scene-loras and -outside). They were tested beside the body LoRAs at full strength,
+    // so they have no role in LORA_ROLES and halve nothing. "frenulum lick", "mouth full of cum", "cock in cheek" and
+    // "handjob at his side" aren't prompt tags: they're what sceneForLoras reads from the description
+    // Her cheeks full (civitai.com/models/3039541, v0.1; the user's upload "Mouth exp"): a mouthful of cum puffs both
+    // cheeks, his cock in her mouth pushes one out. Without it her cheeks stayed flat (through his eyes and from the
+    // side, 2 of 2). Its author: 0.8 to 1. Cum Bubbles stands aside for it: together they drew one big bubble
+    { label: 'Cheek Bulge', match: /^mouth[\s_-]*exp|cheek[\s_-]*bulge|mouth[\s_-]*full[\s_-]*of[\s_-]*cum/i, architecture: 'anima',
+        when: 'mouth full of cum, cock in cheek, both cheek bulge, one side cheek bulge',
+        add: 'mouth full of cum, both cheek bulge = both cheek bulge; cock in cheek, one side cheek bulge = one side cheek bulge', strength: 0.9 },
+    // Each with a hand on the other (civitai.com/models/2355779, v1.0 anima; the user's upload "Mutual mas"): without it
+    // each of them touched themselves. Seen from outside only, so not through anyone's eyes. Its author: around 1
+    { label: 'Mutual Masturbation', match: /^mutual[\s_-]*mas/i, architecture: 'anima',
+        when: 'pov, female pov = 0; mutual masturbation, handjob + fingering', add: 'mutual masturbation', strength: 1 },
+    // Two women and a man (civitai.com/models/3050680, v1.0; the user's upload "FFM"): one kisses him while the other
+    // has him in her mouth; without it the second woman only knelt beside him (seed 1), with it both seeds read clean.
+    // No trigger: these are its author's words for the scene. It did nothing for a double titjob, and "one rides him,
+    // the other kisses him" failed with and without it, so it's only for this
+    { label: 'FFM Threesome', match: /^ffm$|harem[\s_-]*threesome/i, architecture: 'anima',
+        when: ['kiss', 'kissing', 'french kiss'].map(kiss => `2girls + 1boy + fellatio + ${kiss}`).join(', '),
+        add: 'threesome, a girl kiss with boy, another sucking penis', strength: 0.9 },
+    // Her tongue on the underside of his cock, below the head (civitai.com/models/3084233, v1.0; the user's upload
+    // "Frenulum Lick"): from the side it put her tongue there where the plain model had her take the tip; through his eyes
+    // she licked the tip either way, so not there. It lights the room up (the picture's mean brightness 56 without it,
+    // 82 at 0.3, more at 0.5): at 0.3, with these tags and the words in `avoid`, a night scene kept its light (60 to 62
+    // on two seeds) and her tongue stayed where it belongs
+    { label: 'Frenulum Lick', match: /frenulum/i, architecture: 'anima',
+        when: 'pov, female pov = 0; frenulum lick, licking the frenulum',
+        add: 'licking the frenulum; night, dim lighting, dark = dark room, dark, low light; warm lighting, lamplight = orange lighting',
+        avoid: 'night, dim lighting, dark = bright, overexposed, daylight, day, flat lighting, white wall, pale skin, washed out', strength: 0.3 },
+    // Him on his hands and knees, her behind him with an arm reaching under for his cock (civitai.com/models/3073166,
+    // v1.0; the user's upload "Milk HJ"): herRimming leaves that pose as it is and tags it reach-around. Cleaner bodies
+    // with it; its author's words for the pose are the triggers
+    { label: 'Milking Handjob', match: /^milk[\s_-]*hj|milking[\s_-]*handjob|cock[\s_-]*tail/i, architecture: 'anima',
+        when: 'milking handjob, reach-around + handjob, reach-around + anilingus',
+        add: 'all fours male, male ass, sagging penis, testicles, reach-around, grabbing penis, kneeling female, from behind, milking handjob, giving handjob', strength: 0.8 },
+    // A kiss with both tongues showing (civitai.com/models/1785391, v1.0_anima; the user's upload "Kiss french tongue
+    // out"): the plain model kisses with their mouths together. Its author: 0.8 to 1. Not with a mouth on anything else,
+    // and not a kiss with the one whose eyes the picture is (untested)
+    { label: 'Tongue Kiss', match: /kiss[\s_-]*french|tongue[\s_-]*kiss/i, architecture: 'anima',
+        when: 'pov, female pov, fellatio, licking penis, kissing penis, cunnilingus, anilingus = 0; french kiss, tongue kiss, '
+            + ['kiss', 'kissing'].flatMap(kiss => ['tongue out', 'tongue', 'saliva trail'].map(tongue => `${kiss} + ${tongue}`)).join(', '),
+        add: 'french kiss, tongue out, open mouth', strength: 0.9 },
+    // One man and three women or more (civitai.com/models/1912095, v1.0 anima; the user's upload "Harem"): all three
+    // were drawn without it too; with it each kept her own place (the right hand on him, him on the bed as written)
+    { label: 'Harem', match: /^harem$/i, architecture: 'anima',
+        when: ['3girls', '4girls', '5girls', '6+girls'].map(girls => `${girls} + 1boy`).join(', '), add: 'harem, multiple girls', strength: 1 },
+    // Her hand on him from his side, through his eyes (civitai.com/models/1503941, Anima v1; the user's upload "HJ From
+    // side"): she stands or sits against his side, his own chest at the picture's edge; without it she stood in front of
+    // him. Seen from outside the plain model draws it, so only in his view
+    { label: 'Handjob From Side', match: /^hj[\s_-]*from[\s_-]*side|handjob[\s_-]*from[\s_-]*side/i, architecture: 'anima',
+        when: 'female pov = 0; handjob at his side, handjob_from_side_pov',
+        add: 'handjob_from_side, handjob_from_side_pov, cuddling handjob, leaning on person, leaning on another', strength: 0.8 },
+    // The look of every picture, the pair the user chose out of eight style LoRAs and their stacks (2026-12-18; three
+    // seeds, 14 scenes each: 39 of 42 without a new fault, against 24 of 28 for Screencap alone and 25 of 28 for the
+    // runner-up): Better Anime Screencap (civitai.com/models/2724509, v5) at 0.5 and Anime in Real
+    // (civitai.com/models/1979448, v1.5 Anima; @Ani3rel its trigger) at 0.3. Screencap cleans up poses and anatomy; Real
+    // on top keeps her selfie arm, mirror frames and a clear condom, and at 0.5 or more it adds people in the distance.
+    // They come last: a picture that already has six LoRAs gets Screencap alone, one with seven neither
+    { label: 'Anime Screencap', match: /better[\s_-]*anime[\s_-]*screencap/i, architecture: 'anima', when: '', add: '', strength: 0.5 },
+    { label: 'Anime in Real', match: /anim[ae][\s_-]*in[\s_-]*real/i, architecture: 'anima', when: '', add: '@Ani3rel', strength: 0.3 },
     // No longer added by themselves (2026-12-11, taken out one at a time of real chat scenes, then all six at once): the
     // pictures were as good or better without them. With Ripple and Ass Grab her bottom came out huge and her face out
     // of frame; the others changed next to nothing. Added by hand, they still come with their fields

@@ -153,6 +153,7 @@ import {
     condomGuards,
     penisBesideFace,
     phoneSetDown,
+    sceneForLoras,
     buildSendPhotoRequest,
     withoutViewerClause,
     withoutViewerName,
@@ -2780,13 +2781,18 @@ async function requestPicture(marker, message, options = {}) {
         if (keepLoras) {
             loras = keepLoras;
         } else if (settings.loras.length || own.length) {
-            ({ prompt: sent, loras } = chooseLoras(prompt, [...settings.loras.filter(lora => !own.some(item => item.id === lora.id)), ...own], {
+            let avoid;
+            ({ prompt: sent, loras, negative: avoid } = chooseLoras(prompt, [...settings.loras.filter(lora => !own.some(item => item.id === lora.id)), ...own], {
                 architecture: getModelArchitecture(model), max: kyruneMaxLoras || KYRUNE_MAX_LORAS,
                 // One the key doesn't have (another account's) is left out, not sent
                 available: kyruneLoras && kyruneLorasKey === settings.kyruneKey.trim() ? kyruneLoras.map(lora => lora.id) : null,
-                // A phone set down takes the room in (Fixed View); lying flat on the floor or the bed, from low down
-                context: propped ? phoneSetDown(marker.description) : [],
+                // A phone set down takes the room in (Fixed View); lying flat on the floor or the bed, from low down.
+                // And the moments the scene LoRAs are for, read from the description
+                context: [...(propped ? phoneSetDown(marker.description) : []), ...sceneForLoras(prompt, marker.description)],
             }));
+            // What a chosen LoRA needs kept out of the picture
+            const have = new Set(negative.split(',').map(tag => tag.trim().toLowerCase()));
+            negative = [negative, ...(avoid ?? []).filter(tag => !have.has(tag.toLowerCase()))].filter(Boolean).join(', ');
             if (loras.length) {
                 console.debug(LOG_PREFIX, 'LoRAs', loras);
             }
