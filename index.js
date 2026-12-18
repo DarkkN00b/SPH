@@ -127,7 +127,6 @@ import {
     eyesToLens,
     dropFramingLeaks,
     oralDepth,
-    closerSex,
     noGhostReflection,
     glassTags,
     hairShadeAsTagged,
@@ -1993,8 +1992,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     });
     let cameraMode = held.mode;
     // "Taken from the pillow behind her" as she rides him: his own view lying down, whoever's phone it is. Decided here,
-    // so the camera's steps follow it: a set-down phone's ban on pov undid it, and its "seen at waist height" sat beside
-    // his view from the pillow
+    // so the camera's steps follow it: a set-down phone's ban on pov undid it
     const pillow = !!body && tagModel && fromHisPillow(body, marker.description);
     if (pillow) {
         cameraMode = 'pov';
@@ -2289,14 +2287,6 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['hairShadeAsTagged', prompt => hairShadeAsTagged(prompt)],
             // Pressed to a window, in the tags the model knows
             ['glassTags', prompt => glassTags(prompt)],
-            // Sex from a phone set down: from the thighs up, not small in a wide room shot
-            ['closerSex', (prompt) => {
-                if (cameraMode !== 'propped') {
-                    return null;
-                }
-                const close = closerSex(prompt);
-                return close.changed ? close.prompt : null;
-            }],
             // A man hidden as a silhouette outside a kiss: his face out of the picture instead (the tag drew him dark-skinned or not at all)
             ['noShadowMan', prompt => noShadowMan(prompt)],
             // The man with her, his skin and build as his looks give them, picture to picture (before the contrast between

@@ -1397,7 +1397,7 @@ export function fixCamera(prompt, mode, { female = false, hands = false, own = f
         const shadowMan = tags.some(tag => /\bsilhouett/i.test(tag));
         const kept = dropTags(tags, tag => shortPhone(tag) || POV_TAG.test(tag) || SELFIE_TAG.test(tag) || /^mirror selfie$/i.test(tag)
             || (close ? /^(?:landscape|landscape orientation)$/i : /^(?:close-up|portrait|faceless male|faceless female|head out of frame|landscape|landscape orientation)$/i).test(tag) && !(shadowMan && /^faceless male$/i.test(tag)));
-        // (sex is framed closer by closerSex, which reads it unframed: a wide shot here was only taken out there)
+        // (sex isn't made a wide shot: drawn wide from a phone set down, they came out small and the act lost)
         const framed = close || kept.some(tag => /^(?:wide shot|very wide shot|full body|cowboy shot)$/i.test(tag)) || sceneFacts(kept.join(', ')).intercourse;
         return { prompt: (framed ? kept : ensure(kept, ['wide shot'])).join(', '), negative: ['holding phone', 'selfie', 'pov', 'pov hands', ...(close ? [] : ['close-up'])] };
     }
@@ -3705,41 +3705,6 @@ export function dropFramingLeaks(prompt, names = []) {
     const back = lead.some(named) ? lead.filter(piece => !named(piece) && /^[\p{Ll}@]/u.test(piece)) : [];
     const after = lead.some(named) ? rest.slice(real) : rest;
     return [...tags.filter(tag => !leak.test(tag)), ...back, ...after].join(', ');
-}
-
-/**
- * Sex seen from a phone set down: a wide shot of the room drew them small and the act lost (Ingrid at the window, "could
- * have better angle", 2026-12-17). Closer, from the thighs up with the room behind them; from the side when the writer
- * gave both side and behind. At a window her front stays flat on the glass: leaning forward drew her breasts hanging
- * free of it.
- * @param {string} prompt
- * @returns {{prompt: string, changed: boolean}}
- */
-export function closerSex(prompt) {
-    const all = splitTags(prompt);
-    const start = sentenceStart(all);
-    const tags = start < 0 ? all : all.slice(0, start);
-    const rest = start < 0 ? [] : all.slice(start);
-    const sex = sceneFacts(prompt).intercourse;
-    // (wide by its tags, or framed no closer at all: fixCamera leaves sex unframed for this)
-    const wide = tags.some(tag => /^(?:wide shot|very wide shot|full body)$/i.test(tag)) || !tags.some(tag => /^(?:cowboy shot|upper body|close-up|portrait|lower body|head out of frame)$/i.test(tag));
-    if (!sex || !wide) {
-        return { prompt: String(prompt ?? ''), changed: false };
-    }
-    const glass = tags.some(tag => /^(?:against glass|breasts on glass|hand on glass)$/i.test(tag));
-    const behind = tags.some(tag => /^(?:standing sex|sex from behind|grabbing from behind|doggystyle)$/i.test(tag));
-    let kept = tags.filter(tag => !/^(?:wide shot|very wide shot|full body)$/i.test(tag));
-    if (kept.some(tag => /^from side$/i.test(tag))) {
-        kept = kept.filter(tag => !/^from behind$/i.test(tag));
-    }
-    if (glass) {
-        kept = kept.filter(tag => !/^(?:leaning forward|bent over)$/i.test(tag));
-    }
-    kept.push('cowboy shot');
-    const lead = glass
-        ? `Seen at waist height: she stands upright with her whole front pressed flat against the cold glass, her breasts squashed against it and her palms spread on it beside her face${behind ? ', the man pressed close behind her' : ''}.`
-        : 'Seen at waist height, close enough that their bodies fill the picture, the room behind them.';
-    return { prompt: [...kept, lead, ...rest].join(', '), changed: true };
 }
 
 /**
