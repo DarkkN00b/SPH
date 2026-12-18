@@ -1456,12 +1456,13 @@ const LOW_VIEW = /^(?:from below|low angle|from slightly below)$/i;
  * @returns {string}
  */
 export function standsAt(prompt, description = '', line = '') {
-    // (the parts about the camera, not a phone in the picture: "a phone with a glowing pink slider lying on the pillow";
-    // and where it's seen from: "from a moving box at the foot of the mattress")
+    // (the parts about the camera, not a phone in the picture: "a phone with a glowing pink slider lying on the pillow", "her
+    // clutch sits on the floor and her phone lies on the pillow" took the camera down to the floor; and where it's seen
+    // from: "from a moving box at the foot of the mattress")
     const parts = String(description ?? '').split(/[,;.]|\s[—–-]\s/);
     const setDown = `${description} ${line}`;
-    const camera = [String(line ?? ''), ...parts.filter(part => (/\b(?:phone|camera|tripod)\b/i.test(part) && /\b(?:seen|still|recording|filming|from|propped|wedged|set|stands|standing|stood|sits|rests|leaning|perched|tripod|up)\b/i.test(part) && !/\b(?:with a|glowing|screen|face down)\b/i.test(part))
-        || /^\s*(?:seen |taken |shot )?from (?:on top of )?(?:a|an|the)\s/i.test(part))].join('. ');
+    const camera = [String(line ?? ''), ...parts.filter(part => (/\b(?:seen|still|shot|filmed|taken|recorded) from\b|\bfrom (?:the |her |his |my |a |\p{Lu}\p{Ll}+['’]s )?(?:phone|camera)\b|\b(?:phone|camera)\b(?:\s+[\w'’-]+){0,3}?\s+(?:propped|wedged|set|stands|standing|stood|sits|sitting|rests|resting|leaning|perched|recording|filming)\b|\btripod\b/iu.test(part)
+        && !/\b(?:with a|glowing|screen|face down)\b/i.test(part)) || /^\s*(?:seen |taken |shot )?from (?:on top of )?(?:a|an|the)\s/i.test(part))].join('. ');
     // (by its whole name, "dumbbell rack", that the description may show elsewhere; its last word in the tags: "wooden dresser")
     const supports = [...[...camera.matchAll(SUPPORT)].map(match => match[1].trim().toLowerCase()), ...(/\btripod\b/i.test(camera) ? ['tripod'] : [])];
     // (the description's own "taken from above" too)
@@ -6827,7 +6828,8 @@ export function pinnedClose(prompt) {
         return { prompt: String(prompt ?? ''), changed: false };
     }
     // (her legs locked round him can't show from above: leg lock and crossed ankles crossed her legs in front of her)
-    const kept = tags.filter(tag => !ROOM_SHOT.test(tag) && !/^(?:silhouette|hug|leg lock|crossed ankles)$/i.test(tag) && !LEGS_AROUND.test(tag));
+    // (and the set-down phone's level view: from above takes its place)
+    const kept = tags.filter(tag => !ROOM_SHOT.test(tag) && !/^(?:silhouette|hug|leg lock|crossed ankles|straight-on)$/i.test(tag) && !LEGS_AROUND.test(tag));
     // (faceless male for him: head out of frame is hers, beside her face it took her head off)
     kept.push(...['from above', 'upper body', 'faceless male'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
     // (and his hands on her wrists said first: with the tags alone they held one wrist or her hips, and the writer's
