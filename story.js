@@ -196,7 +196,9 @@ const PLACES = [
     [/\b(?:sofa|couch|living room|lounge)\b/i, F({ private: true, sofa: true, floor: true, wall: true, door: true, undress: true, loud: true })],
     [/\b(?:kitchen|counter|hallway|landing|front door|flat|apartment|his place|her place|my place|your place|at mine|back at mine|at his|at hers|home|house)\b/i, F({ private: true, floor: true, wall: true, door: true, undress: true, loud: true })],
 ];
-const MOVE = /\b(?:go(?:es|ing)? (?:up|back|home|in)|come (?:up|in|over|back)|take (?:her|you|him) (?:home|back|up)|walk(?:ed|s)? (?:her|you|in|back)|arrive[ds]?|back at|up to|into (?:my|his|her|the)|we (?:go|went|got|get) (?:to|into|in|home|back)|let'?s go|head(?:ed|s)? (?:to|home|back|up))\b/i;
+const MOVE = /\b(?:go(?:es|ing)? (?:up|back|home|in)|come (?:up|in|over|back)|(?:take|took|takes|get|got|gets|carr(?:y|ied|ies)|lead|led|pull(?:ed|s)?) (?:her|you|him|me|us) (?:home|back|up|out|in|inside|outside)|walk(?:ed|s)? (?:her|you|in|out|back)|arrive[ds]?|back at|up to|into (?:my|his|her|the)|out of the|we (?:go|went|got|get) (?:to|into|in|out|home|back)|let'?s go|head(?:ed|s)? (?:to|home|back|up|out))\b/i;
+/** A place named only as where they are going ("on the way to his flat") or leaving ("out of the bar") is not where they are */
+const BOUND_FOR = /\b(?:heading|headed|bound|on (?:the|our|their|her|his|my) way|towards?|out of|leaving|left)\s+(?:to\s+|for\s+)?(?:(?:his|her|my|your|the|their|our|a|\p{L}+['’]s)\s+)?(?:\p{L}+\s+)?$/iu;
 /** The place a text names last, in its own words, with its facts; null when it names none */
 export function placeIn(text) {
     const t = String(text ?? '').replace(/\[(?:📷|🎬)[^\]]*\]/g, ' ');
@@ -204,7 +206,11 @@ export function placeIn(text) {
     const all = [];
     for (const [rx, facts] of PLACES) {
         const g = new RegExp(rx.source, 'gi');
-        for (let m = g.exec(t); m; m = g.exec(t)) { all.push(facts); if (!best || m.index > best.at) best = { at: m.index, words: m[0].toLowerCase(), facts }; }
+        for (let m = g.exec(t); m; m = g.exec(t)) {
+            if (BOUND_FOR.test(t.slice(Math.max(0, m.index - 40), m.index))) continue;
+            all.push(facts);
+            if (!best || m.index > best.at) best = { at: m.index, words: m[0].toLowerCase(), facts };
+        }
     }
     if (!best) return null;
     // a private place named with its furniture ("in our bed at home") keeps the furniture
@@ -526,7 +532,7 @@ function makeAsk(deck, L, f, { rng, bull, memory = {}, place = null, early = fal
     const way = draw(ways, { rng, ctx: { mode: bull ? 'with' : 'away', place } }) ?? draw(deck.tables.askWay.filter(x => x.pos !== 'before'), { rng, ctx: { mode: bull ? 'with' : 'away' } });
     const who = L[f].bf || f === 'sex-bare' || f === 'finish-inside' ? 'may-i' : draw(deck.tables.whoFirst, { rng, memory, ctx: { mode: bull ? 'with' : 'away' } })?.id ?? 'may-i';
     const partner = bull ? (draw(deck.tables.partnerAnswer, { rng, ctx: { weight: w >= 3 ? 'heavy' : 'light' } }) ?? { id: 'pa-none', answer: 'notyet', text: 'not this time' }) : null;
-    return { kind: 'ask', first: f, weight: w, who, min: 1, done: null, answer: null, turns: 0, asked: false, way,
+    return { kind: 'ask', first: f, weight: w, who, min: 1, done: null, answer: null, turns: 0, asked: null, way,
         nerves: draw(deck.tables.nerves, { rng, ctx: { weight: w } }), partner, condition: f === 'sex-bare' ? (card?.bareCondition ?? '') : '' };
 }
 /**
@@ -934,7 +940,7 @@ export function composeNote(deck, card, state, { alt = false, user = '' } = {}) 
     if (hold) parts.push(holdLine(place, v, mode));
     else if (beat.kind === 'ask') parts.push(...askLines(deck, card, state, beat, v));
     else if (beat.kind === 'arrive') {
-        parts.push(`${v.she} is with ${v.him}.`);
+        parts.push(card.bull ? `Tonight ${v.she} is with you.` : `Tonight ${v.she} sees ${v.him}.`);
         if (beat.item) parts.push({ drop: `The mood is ${it(beat.item)}.` });
         if (!card.bull && man) parts.push({ drop: manLine(deck, man, v) });
         if (man?.drawnTo) parts.push({ drop: `What draws her to ${card.bull ? 'you' : 'him'} is ${it(item(deck, 'drawnTo', man.drawnTo))}.` });
