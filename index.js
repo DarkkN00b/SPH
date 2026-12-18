@@ -214,6 +214,7 @@ import {
     takeRatingLine,
 } from './lib.js';
 import { generateKyruneImage, listKyruneLoras, listKyruneModels } from './kyrune.js';
+import * as Story from './story.js';
 import {
     CHAT_NOTES_KEY,
     FIELD_KINDS,
@@ -4250,6 +4251,7 @@ async function checkSheets(messageId, chatId, { onStage = () => {} } = {}) {
  * @param {string} type
  */
 async function onBeforeReply(_chat, _contextSize, _abort, type) {
+    await storyBeforeReply(type);
     try {
         if (!getSettings().enabled || !isSheetTrackerOn()) {
             getContext().setExtensionPrompt(SHEET_PROMPT_KEY, '', PROMPT_IN_CHAT, 0);
@@ -4909,6 +4911,7 @@ function toggleEyeMenu(eye) {
     } else {
         items.push({ icon: 'fa-power-off', text: 'Phone Photos is off (Extensions → Phone Photos)', header: true });
     }
+    items.push(...storyMenuItems());
     const menu = document.createElement('div');
     menu.className = 'pp-menu';
     for (const item of items) {
@@ -5529,6 +5532,7 @@ ${tagFields}
                 </div>
             </div>
         </div>
+                <div id="pp_story_mount"></div>
                 <small class="pp_help"><code>/phonephotos</code> makes the missing pictures in the last message; <code>/sendphoto kind=photo|selfie|frame</code> has the character send one; <code>/pov</code> shows what you see.</small>
             </div>
         </div>
@@ -6031,6 +6035,178 @@ async function applySettingsSnapshot() {
     }
 }
 
+// ======================================================================================================== Story
+// The story engine (story.js, story-deck.json): its own switch, off by default (settings.story.enabled). With it
+// off, nothing here does anything: no note, no state, no menu lines. Everything in one block for an easy merge.
+const STORY_NOTE_KEY = 'phone_photos_story_note';
+let storyDeck = null;
+function storyOn() {
+    const settings = getSettings();
+    return settings.enabled && settings.story?.enabled === true && !getContext().groupId;
+}
+async function loadStoryDeck() {
+    storyDeck ??= await (await fetch(new URL('./story-deck.json', import.meta.url))).json();
+    return storyDeck;
+}
+function storyCard() {
+    const context = getContext();
+    const character = context.groupId ? null : context.characters[context.characterId];
+    return character ? Story.readCard(character, character.avatar) : null;
+}
+function storyState(card) {
+    const context = getContext();
+    const greeting = Number(context.chat?.[0]?.swipe_id ?? -1);
+    context.chatMetadata[Story.STORY_KEY] ??= Story.newState(storyDeck, card, { rng: Story.cryptoRandom, greeting: Number.isInteger(greeting) ? greeting : -1 });
+    return context.chatMetadata[Story.STORY_KEY];
+}
+function setStoryNote(text) {
+    getContext().setExtensionPrompt(STORY_NOTE_KEY, text, PROMPT_IN_CHAT, 1, false, ROLE_SYSTEM);
+}
+/** The Scene sheet's act fields at a reply, where a sheet exists */
+function storySheetActs(messageId) {
+    const value = getContext().chat[messageId]?.extra?.phone_photos_notes?.['gf-scene-and-mind']?.value?.intimate;
+    return value ? `${value.currentAct ?? ''}. ${value.doneThisScene ?? ''}` : '';
+}
+/** Before each reply (from onBeforeReply): the note, with her Rules during a meeting, at depth 1 as a system note */
+async function storyBeforeReply(type) {
+    const context = getContext();
+    if (!storyOn() || type === 'quiet' || type === 'impersonate') {
+        if (context.extensionPrompts?.[STORY_NOTE_KEY]?.value) setStoryNote('');
+        return;
+    }
+    try {
+        await loadStoryDeck();
+        const card = storyCard();
+        const state = card ? storyState(card) : null;
+        if (!state || state.off) {
+            setStoryNote('');
+            return;
+        }
+        const chat = context.chat;
+        const last = chat.length - (type === 'swipe' ? 2 : 1);
+        const user = chat[last]?.is_user ? String(chat[last].mes ?? '') : '';
+        const replyId = chat.slice(0, last + 1).findLastIndex(m => !m.is_user && !m.is_system);
+        let note = '';
+        if (type === 'swipe' && state.lastNote?.messageId === chat.length - 1) {
+            note = state.lastNote.note;
+        } else {
+            note = Story.beforeReply({ deck: storyDeck, card, state, user, lastReply: String(chat[replyId]?.mes ?? ''), sheetActs: storySheetActs(replyId),
+                rng: Story.cryptoRandom, recent: getSettings().story?.recent?.[card.name] ?? [], messageId: type === 'swipe' ? chat.length - 1 : chat.length });
+            state.lastNote = { messageId: type === 'swipe' ? chat.length - 1 : chat.length, note };
+        }
+        const rules = note ? Story.rulesBlock(card, context.name1) : '';
+        setStoryNote(note ? `${note}${rules ? `\n[${card.name}'s own rules, as agreed: ${rules.replace(/^\[|\]$/g, '')}]` : ''}` : '');
+        await context.saveMetadata();
+    } catch (error) {
+        console.error(LOG_PREFIX, 'Story', error);
+        setStoryNote('');
+    }
+}
+/** After each reply: the plan moves, the ledger notes what happened, echo is checked, all of it logged */
+async function storyAfterReply(messageId) {
+    const context = getContext();
+    const message = context.chat[messageId];
+    if (!storyOn() || !storyDeck || !message || message.is_user || message.is_system) {
+        return;
+    }
+    const card = storyCard();
+    const state = card ? context.chatMetadata[Story.STORY_KEY] : null;
+    if (!state || state.off) {
+        return;
+    }
+    // A swipe of the same reply starts again from before that reply
+    if (state.lastAfter?.messageId === messageId) {
+        Object.assign(state, JSON.parse(state.lastAfter.snapshot));
+    }
+    state.lastAfter = { messageId, snapshot: JSON.stringify({ plan: state.plan, arc: state.arc, men: state.men, man: state.man }) };
+    const result = Story.afterReply({ deck: storyDeck, card, state, note: state.lastNote?.note ?? '', reply: String(message.mes ?? ''), messageId, rng: Story.cryptoRandom });
+    if (result.echo.length) {
+        console.info(LOG_PREFIX, 'Story: the reply repeated the note; it is reworded next time', result.echo);
+    }
+    const settings = getSettings();
+    const used = (state.plan?.beats ?? []).map(beat => beat.item?.id).filter(Boolean);
+    settings.story.recent ??= {};
+    settings.story.recent[card.name] = [...new Set([...used, ...(settings.story.recent[card.name] ?? [])])].slice(0, 30);
+    context.saveSettingsDebounced();
+    await context.saveMetadata();
+}
+/** What a picture step can read later (not used by any picture step in this version) */
+function storyPictureHint() {
+    const state = getContext().chatMetadata?.[Story.STORY_KEY];
+    return storyOn() && storyDeck && state ? Story.pictureHint(storyDeck, state) : null;
+}
+globalThis.phonePhotosStoryHint = storyPictureHint;
+/** /story on|off|reroll|rerollhim|skip|pin <words>|show|ledger <item> bf=yes other=no agreed=yes */
+async function storyCommand(text) {
+    const context = getContext();
+    const [verb, ...rest] = String(text ?? '').trim().split(/\s+/);
+    if (!getSettings().story?.enabled) {
+        toastr.info('Story is off (Extensions → Phone Photos → Story).', TOAST_TITLE);
+        return '';
+    }
+    await loadStoryDeck();
+    const card = storyCard();
+    if (!card) return '';
+    const state = storyState(card);
+    const words = rest.join(' ');
+    if (verb === 'off' || verb === 'on') state.off = verb === 'off';
+    else if (verb === 'reroll') state.plan = null;
+    else if (verb === 'rerollhim' && state.man) { delete state.men[state.man.name || 'him']; state.man = null; state.plan = null; }
+    else if (verb === 'skip' && state.plan && !state.plan.over && state.plan.beats[state.plan.at]?.kind !== 'ask') state.plan.at++;
+    else if (verb === 'pin') state.pins = { ...state.pins, ...(Story.readPins(`(${words})`) ?? {}) };
+    else if (verb === 'ledger' && state.arc.ledger[rest[0]]) {
+        for (const pair of rest.slice(1)) {
+            const [key, value] = pair.split('=');
+            if (['bf', 'other', 'agreed'].includes(key)) state.arc.ledger[rest[0]][key] = value === 'yes' ? true : value === 'no' ? false : null;
+        }
+    } else if (verb === 'show' || !verb) {
+        const edited = await context.callGenericPopup('Story for this chat (edit and save, or close):', context.POPUP_TYPE.INPUT, JSON.stringify({ plan: state.plan, man: state.man, arc: state.arc, pins: state.pins }, null, 1), { rows: 20, wide: true });
+        if (typeof edited === 'string' && edited.trim()) {
+            try { Object.assign(state, JSON.parse(edited)); } catch { toastr.warning('That isn\'t valid JSON; nothing changed.', TOAST_TITLE); }
+        }
+    }
+    await context.saveMetadata();
+    const line = Story.describe(storyDeck, card, state);
+    toastr.info(line, TOAST_TITLE);
+    return line;
+}
+/** The 👁 menu's Story lines (none with the switch off) */
+function storyMenuItems() {
+    if (!storyOn()) return [];
+    const card = storyCard();
+    const state = getContext().chatMetadata?.[Story.STORY_KEY];
+    const line = card && state && storyDeck ? Story.describe(storyDeck, card, state) : 'Story starts with the next meeting';
+    return [
+        { icon: 'fa-book-open', text: 'Story', header: true },
+        { icon: 'fa-circle-info', text: line.slice(0, 140), title: `${line}\nTap to see or edit it`, action: () => storyCommand('show') },
+        { icon: 'fa-thumbtack', text: 'Pin tonight…', title: 'just a kiss, only her mouth, slow, no twist, skip, no photos', action: async () => storyCommand(`pin ${await getContext().callGenericPopup('Pin tonight (for example: just a kiss, only her mouth, slow, no twist):', getContext().POPUP_TYPE.INPUT, '') || ''}`) },
+        { icon: 'fa-dice', text: 'Reroll tonight', action: () => storyCommand('reroll') },
+        { icon: 'fa-forward', text: 'Skip this part', action: () => storyCommand('skip') },
+        { icon: 'fa-power-off', text: state?.off ? 'Story on for this chat' : 'Story off for this chat', action: () => storyCommand(state?.off ? 'on' : 'off') },
+    ];
+}
+function initStory() {
+    const context = getContext();
+    const settings = getSettings();
+    $('#pp_story_mount').append(`
+        <label class="checkbox_label" for="pp_story_enabled"><input type="checkbox" id="pp_story_enabled"><span>Story: plan meetings and firsts, one short note before each reply</span></label>
+        <small class="pp_help">Off by default. Reads her Rules and pools from her card; asks before every first; your own message always wins. <code>/story show|pin …|reroll|skip|off|on</code></small>`);
+    $('#pp_story_enabled').prop('checked', settings.story?.enabled === true).on('input', function () {
+        settings.story = { ...(settings.story ?? {}), enabled: !!$(this).prop('checked') };
+        if (!settings.story.enabled) setStoryNote('');
+        context.saveSettingsDebounced();
+    });
+    context.eventSource.on(context.eventTypes.MESSAGE_RECEIVED, (messageId) => storyAfterReply(Number(messageId)).catch(error => console.error(LOG_PREFIX, 'Story', error)));
+    const { SlashCommandParser, SlashCommand, SlashCommandArgument, ARGUMENT_TYPE } = context;
+    SlashCommandParser?.addCommandObject?.(SlashCommand.fromProps({
+        name: 'story',
+        callback: async (_args, value) => storyCommand(String(value ?? '')),
+        unnamedArgumentList: [SlashCommandArgument.fromProps({ description: 'show, pin <words>, reroll, rerollhim, skip, off, on, ledger <item> bf= other= agreed=', typeList: [ARGUMENT_TYPE.STRING], isRequired: false })],
+        helpString: 'Phone Photos Story: shows or changes tonight\'s plan and the couple\'s ledger for this chat.',
+    }));
+}
+// ====================================================================================================== Story end
+
 jQuery(async () => {
     const context = getContext();
     const settings = getSettings();
@@ -6043,6 +6219,7 @@ jQuery(async () => {
     await applySettingsSnapshot();
     renderSettings();
     registerCommand();
+    initStory();
 
     context.messageFormatter.addHook(formatMessage, { stage: context.messageFormatter.stage.AFTER_MARKDOWN });
     context.eventSource.on(context.eventTypes.MESSAGE_RECEIVED, onMessageReceived);
