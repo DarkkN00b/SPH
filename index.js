@@ -6090,7 +6090,7 @@ async function storyBeforeReply(type) {
         if (type === 'swipe' && state.lastNote?.messageId === chat.length - 1) {
             note = state.lastNote.note;
         } else {
-            note = Story.beforeReply({ deck: storyDeck, card, state, user, lastReply: String(chat[replyId]?.mes ?? ''), sheetActs: storySheetActs(replyId),
+            note = Story.beforeReply({ deck: storyDeck, card, state, user, lastReply: replyId > 0 ? String(chat[replyId]?.mes ?? '') : '', sheetActs: storySheetActs(replyId),
                 rng: Story.cryptoRandom, recent: getSettings().story?.recent?.[card.name] ?? [], messageId: type === 'swipe' ? chat.length - 1 : chat.length });
             state.lastNote = { messageId: type === 'swipe' ? chat.length - 1 : chat.length, note };
         }
