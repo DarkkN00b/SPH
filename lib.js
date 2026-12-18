@@ -2717,6 +2717,17 @@ const FACE_SAID = [
     [/\b(?:sleepy|drowsy)\b/i, ['sleepy']],
     [/\b(?:calm\w*|relaxed|peaceful\w*|serene\w*|content(?:ed)?)\b/i, ['light smile', 'closed mouth']],
 ];
+
+/**
+ * The face the description gives her (FACE_SAID), hers and not his: "he grins down at her" is his face.
+ * @param {string} description
+ * @returns {string[]}
+ */
+function faceSaid(description) {
+    const hers = String(description ?? '').replace(/\b(?:he|his)\s+(?:\w+\s+)?(?:grin\w*|smirk\w*|smil\w*|laugh\w*|nervous\w*|eager\w*|hungr\w*|calm\w*|relaxed)\b/gi, '');
+    return FACE_SAID.filter(([test]) => test.test(hers)).flatMap(([, face]) => face);
+}
+
 /** A picture that's sexual: an act, or her bare or in underwear for him */
 const SEXUAL_TAG = /^(?:nude|completely nude|naked|topless|bottomless|breasts out|bare breasts|nipples|pussy|penis|erection|imminent penetration|undressing|(?:[\w-]+ )*(?:lingerie|panties|bra|thong|g-string|underwear)|underwear only|panties aside|panty pull|presenting|masturbation|fingering|groping|breast grab|grabbing another's breast|kissing neck|kissing thigh|thigh kiss|licking thigh|spread legs|skirt lift|dress lift|cunnilingus|hetero|cum|after sex)$/i;
 
@@ -2740,9 +2751,7 @@ export function herExpression(prompt, description = '') {
     if (!facts.woman || facts.herFaceOut || facts.silhouette || facts.mouthFull || tags.some(tag => EXPRESSION.test(tag)) || NO_FACE_SAID.test(said)) {
         return String(prompt ?? '');
     }
-    // (hers, not his: "he grins down at her" is his face)
-    const hers = said.replace(/\b(?:he|his)\s+(?:\w+\s+)?(?:grin\w*|smirk\w*|smil\w*|laugh\w*|nervous\w*|eager\w*|hungr\w*|calm\w*|relaxed)\b/gi, '');
-    const found = FACE_SAID.filter(([test]) => test.test(hers)).flatMap(([, face]) => face);
+    const found = faceSaid(said);
     const face = found.length ? [...new Set(found)].filter((tag, _, list) => !(tag === 'smile' && list.some(other => /^(?:grin|smirk|nervous smile|light smile)$/.test(other))))
         : facts.act || tags.some(tag => SEXUAL_TAG.test(tag)) ? ['blush', 'parted lips', 'light smile'] : ['light smile'];
     const add = face.filter(tag => !tags.some(own => own.toLowerCase() === tag));
@@ -3181,7 +3190,10 @@ function roughSaid(text) {
  * smile with them. Only for him inside her (a blowjob with a rough word got his hips slamming into her): a blowjob made
  * rough by his hand in her hair is her head held down, her eyes watering and drool, with no thrusting. Her face only
  * where it's in the picture and free: one mouth (open, or her teeth clenched as she watches the camera), none with her
- * mouth full; none of it, nor sweat, on two dark silhouettes.
+ * mouth full; none of it, nor sweat, on two dark silhouettes. A face the description gives her wins (the user's call,
+ * 2026-12-18): "laughing into the pillow" was drawn in tears and strain, three of three, and with the step skipped she
+ * laughed as described. Then her face stays as it is, with no face of its own, nor the rough sex tag, which brings
+ * Fucked Senseless, whose trigger is a face; the act stays rough.
  * @param {string} prompt
  * @param {string} [description]
  * @returns {string}
@@ -3203,23 +3215,25 @@ export function roughSex(prompt, description = '') {
     const behind = tags.some(tag => /^(?:doggystyle|sex from behind|all fours|on all fours|bent over|prone bone)$/i.test(tag));
     const held = tags.some(tag => WRISTS_HELD.test(tag));
     const pov = tags.some(tag => POV_TAG.test(tag));
-    // (a grin or a laugh led even with the rest added: rough sex shows on her face)
+    // (a grin or a laugh the writer gave led even with the rest added: rough sex shows on her face, unless the description
+    // gives her that face)
     // (him on her seen from the side with his head cut off came out as a headless torso across her: his head in it, his
     // face turned away, held one of two)
     const onHer = tags.some(tag => /^(?:lying on person|prone bone)$/i.test(tag)) && !pov;
     const dark = facts.silhouette;
-    const kept = tags.filter(tag => !/^(?:happy|playful|laughing|cheerful|relaxed|peaceful|smile|light smile|grin|wide grin|smirk|closed mouth)$/i.test(tag) && !(onHer && /^head out of frame$/i.test(tag)));
+    const told = faceSaid(description).length > 0;
+    const kept = tags.filter(tag => (told || !/^(?:happy|playful|laughing|cheerful|relaxed|peaceful|smile|light smile|grin|wide grin|smirk|closed mouth)$/i.test(tag)) && !(onHer && /^head out of frame$/i.test(tag)));
     if (onHer && !kept.some(tag => /^face turned away$/i.test(tag))) {
         kept.push('face turned away');
     }
     const watching = kept.some(tag => /^looking at viewer$/i.test(tag));
-    const face = !facts.herFaceOut && !dark;
+    const face = !facts.herFaceOut && !dark && !told;
     const mouth = face && !facts.mouthFull;
     // (his hand in her hair is one of his two: with both on her hips too, a third hand appeared in her hair)
     const hairPull = tags.some(tag => /^(?:hair pull|hair pulling|grabbing another's hair|ponytail pull|ponytail pulled|hand in another's hair)$/i.test(tag));
     // (one mouth: her mouth wide open beside her teeth clenched drew neither; open mouth and closed eyes are the tags
     // the model knows, "wide open" and "squeezed shut" go in the sentence)
-    const add = ['rough sex', 'deep penetration', ...(lying && !held ? ['sheet grab'] : []), ...(behind && !lying && !held ? [hairPull ? "hand on another's hip" : "hands on another's hips"] : []),
+    const add = [...(told ? [] : ['rough sex']), 'deep penetration', ...(lying && !held ? ['sheet grab'] : []), ...(behind && !lying && !held ? [hairPull ? "hand on another's hip" : "hands on another's hips"] : []),
         ...(mouth ? (watching ? ['clenched teeth'] : ['moaning', 'open mouth']) : []), ...(face && !watching ? ['closed eyes'] : []), ...(face && !kept.some(tag => /^(?:teary eyes|crying|streaming tears)$/i.test(tag)) ? ['tears'] : []),
         ...(dark ? [] : ['very sweaty']), 'motion lines'];
     // (no "ass ripple" and its view's trigger any more: the Thrust Ripple LoRA they called is retired, 2026-12-18)
