@@ -2151,10 +2151,6 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         const sameRoom = !!roomWord(place) && roomWord(place) === roomWord(placeBefore);
         const himBase = bases.find(base => guessGender(base.prompt) === 'male' && framing[base.avatar] !== 'out');
         const maleLooks = himBase?.prompt ?? ((marker.kind === 'pov' || /-bull\b/i.test(String(character?.avatar ?? ''))) ? String(personaSubject()?.text ?? '') : '');
-        // A Bull card (its file name ends in -Bull: nothing else marks one) is where you are the man she picked; the man in
-        // it is you when no man of her cast is (her boyfriend is one of them)
-        const bullCard = /-bull\b/i.test(String(character?.avatar ?? ''));
-        const youAreHim = !himBase || String(himBase.avatar).startsWith(PERSONA_KEY);
         // The camera's negatives where fixCamera put them: a later step that changes the view (her ride from above, pinned
         // close) swaps them for its own, rather than adding its own beside them or taking out every negative of that name
         const view = { at: -1, negative: /** @type {string[]} */ ([]) };
@@ -2374,10 +2370,10 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['breastsFromBehind', prompt => breastsFromBehind(prompt, marker.description)],
             ['calmShyFace', prompt => calmShyFace(prompt)],
             ['withoutComicEffects', prompt => withoutComicEffects(fixFlaccid(withoutCumRope(prompt)))],
-            // His cock bigger on a Bull card or where the words make him big, with the Penis Size Slider (after the steps that
-            // take his cock out of the picture); your own through your own eyes only on a Bull card, where you are the Bull
+            // His cock bigger where the words make him big, in any view, with the Penis Size Slider (after the steps that take his
+            // cock out of the picture)
             ['penisSize', (prompt) => {
-                const size = penisSize(prompt, { description: marker.description, looks: maleLooks, bullCard, you: youAreHim, yourEyes: marker.kind === 'pov' || hisView });
+                const size = penisSize(prompt, { description: marker.description, looks: maleLooks });
                 bigCock = size.big;
                 return size.prompt;
             }],
