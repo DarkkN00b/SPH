@@ -8517,10 +8517,15 @@ export function onTheBedAsSaid(prompt, description = '') {
     const rest = start < 0 ? [] : all.slice(start);
     const said = `${rest.join(', ')} ${String(description ?? '')}`;
     const lying = tags.some(tag => /^(?:all fours|on all fours|top-down bottom-up|lying|lying on back|on back|on stomach|lying on stomach|on side|lying on side|missionary|doggystyle|prone bone|cowgirl position|reverse cowgirl position|kneeling|straddling|spread legs)$/i.test(tag));
-    if (!lying || !ON_THE_BED_SAID.test(said) || SHE_ON_FLOOR.test(said) || tags.some(tag => /^(?:on floor|bent over|standing sex|against wall)$/i.test(tag))) {
+    const FLOOR_TAG = /\bon (?:the )?floor$|^(?:(?:wooden|hardwood|tile|tiled|carpeted) )?floor$|^floorboards$/i;
+    // Only where a floor tag is there to pull her down (replayed on 303 stored pictures, adding on bed wherever the words
+    // have her on a bed would have changed 68 of them untested); not a mattress on the floor, nor a phone lying on it
+    if (!lying || !tags.some(tag => FLOOR_TAG.test(tag)) || !ON_THE_BED_SAID.test(said) || SHE_ON_FLOOR.test(said)
+        || /\bmattress on the (?:[\w-]+ )?floor\b|\b(?:phone|camera)\b[^.;]{0,40}\bon the (?:[\w-]+ )?floor\b/i.test(said)
+        || tags.some(tag => /^(?:on floor|bent over|standing sex|against wall)$/i.test(tag))) {
         return String(prompt ?? '');
     }
-    const kept = tags.filter(tag => !/\bon (?:the )?floor$|^(?:(?:wooden|hardwood|tile|tiled|carpeted) )?floor$|^floorboards$/i.test(tag))
+    const kept = tags.filter(tag => !FLOOR_TAG.test(tag))
         .map(tag => (/^\p{L}[\p{L}-]*['’]s bed$/u.test(tag) ? 'bed' : tag));
     const beds = kept.map((tag, i) => (/^bed$/i.test(tag) ? i : -1)).filter(i => i >= 0);
     const unique = kept.filter((tag, i) => !/^bed$/i.test(tag) || i === beds[0]);
