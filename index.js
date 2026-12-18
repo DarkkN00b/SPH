@@ -9,6 +9,7 @@ import {
     PROMPT_STYLES,
     SAFETY_NEGATIVE,
     STYLE_PRESETS,
+    THROAT_NEGATIVE,
     addQualityTags,
     appendPhotoToMessage,
     buildBasePromptRequest,
@@ -1848,8 +1849,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         const styleNegative = settings.styleQuality ? styleTags.negative.trim().replace(/,+$/, '') : '';
         // A tag model's prompt and negative made to agree: no tag in both (see reconcileNegative)
         const agreed = tagModel
-            ? reconcileNegative(prompt, { style: [styleNegative], rules: [guards, ...avoid], safety: [SAFETY_NEGATIVE] })
-            : { prompt, negative: [styleNegative, guards, ...avoid, SAFETY_NEGATIVE].filter(Boolean).join(', ') };
+            ? reconcileNegative(prompt, { style: [styleNegative], rules: [guards, ...avoid], safety: [SAFETY_NEGATIVE, THROAT_NEGATIVE] })
+            : { prompt, negative: [styleNegative, guards, ...avoid, SAFETY_NEGATIVE, THROAT_NEGATIVE].filter(Boolean).join(', ') };
         return { prompt: agreed.prompt, negative: agreed.negative, style, ...(outfits && Object.keys(outfits).length ? { outfits } : {}), ...(intent ? { intent } : {}), ...(place ? { place } : {}) };
     };
 
@@ -1870,11 +1871,12 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         }
         const made = finish(prompt, saved?.outfits, avoid, String(saved?.intent ?? ''), String(saved?.place ?? ''));
         // Unchanged, it's the same picture: its own negative and LoRAs (its prompt holds their trigger words, which
-        // chose more of them), and either way its shape and set-down phone
+        // chose more of them), and either way its shape and set-down phone (with the hand at her throat kept out, as in
+        // every picture, though it was saved before that was)
         const same = !!saved?.prompt && prompt === String(saved.prompt).trim();
         return {
             ...made,
-            ...(same && saved.negative ? { negative: String(saved.negative) } : {}),
+            ...(same && saved.negative ? { negative: reconcileNegative('', { rules: [String(saved.negative)], safety: [THROAT_NEGATIVE] }).negative } : {}),
             ...(same && Array.isArray(saved.loras) ? { keepLoras: saved.loras } : {}),
             ...(typeof saved?.bodyOf === 'string' ? { bodyOf: saved.bodyOf } : {}),
             ...(saved?.propped ? { propped: true } : {}),

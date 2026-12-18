@@ -297,6 +297,13 @@ export function chooseStyle(characterStyle, defaultStyle) {
 
 /** Added to every picture's negative prompt, whatever the card or scene says */
 export const SAFETY_NEGATIVE = 'child, loli, shota, aged down';
+/**
+ * Kept out of every picture too, whatever the writer or a step asks: a hand at her throat (the user's call, 2026-12-18:
+ * a test picture drew his hand there with nothing asking for it). Danbooru's tags for it with real use, posts on
+ * 2026-12-18: strangling 7,046, asphyxiation 4,701, hand on another's neck 7,091, hands on another's neck 1,088, neck
+ * grab 921, choke hold 1,558 ("choking" is deprecated with no posts). A choker, a collar or a necklace isn't one.
+ */
+export const THROAT_NEGATIVE = "strangling, asphyxiation, hand on another's neck, hands on another's neck, neck grab, choke hold";
 
 /** Danbooru's own tags for something not there, which the models know: they stay in the prompt */
 const DANBOORU_NO = /^no (?:bra|panties|shoes|humans|pants|headwear|nose|mouth|pupils|eyes|shirt|socks|gloves|underwear|legwear|hat|bangs)$/i;
@@ -361,14 +368,14 @@ export function reconcileNegative(prompt, { style = [], rules = [], safety = [] 
 /**
  * A negative without what the prompt asks for, once the LoRAs have added their trigger words: each guard was made
  * before the LoRA was chosen (Cum Trail's "cum string" against the guard kept for cum without one). The safety
- * terms always stay.
+ * terms and the hand at her throat always stay.
  * @param {string} negative
  * @param {string} prompt
  * @returns {string}
  */
 export function withoutAskedFor(negative, prompt) {
     const asked = new Set(splitTags(prompt).map(tag => tag.toLowerCase()));
-    const safety = new Set(splitTags(SAFETY_NEGATIVE));
+    const safety = new Set(splitTags(`${SAFETY_NEGATIVE}, ${THROAT_NEGATIVE}`));
     return splitTags(negative).filter(tag => safety.has(tag.toLowerCase()) || !asked.has(tag.toLowerCase())).join(', ');
 }
 
