@@ -3313,16 +3313,7 @@ export function roughSex(prompt, description = '') {
     const add = ['rough sex', 'deep penetration', ...(lying && !held ? ['sheet grab'] : []), ...(behind && !lying && !held ? [hairPull ? "hand on another's hip" : "hands on another's hips"] : []),
         ...(mouth ? (watching ? ['clenched teeth'] : ['moaning', 'open mouth']) : []), ...(face && !watching ? ['closed eyes'] : []), ...(face && !kept.some(tag => /^(?:teary eyes|crying|streaming tears)$/i.test(tag)) ? ['tears'] : []),
         ...(dark ? [] : ['very sweaty']), 'motion lines'];
-    // Her bottom to the camera: it ripples with each thrust (the Thrust Ripple LoRA's trigger for this view)
-    const side = tags.some(tag => /^(?:from side|profile|side view)$/i.test(tag));
-    const prone = tags.some(tag => /^(?:prone bone|lying on stomach|on stomach)$/i.test(tag));
-    const ripple = tags.some(tag => /^reverse cowgirl position$/i.test(tag)) ? 'Ripple reverse cowgirl'
-        : prone ? (pov && !side ? 'Ripple pronebone POV' : 'Ripple pronebone sideview')
-            : behind && tags.some(tag => /^standing sex$/i.test(tag)) ? 'Ripple standing doggystyle'
-                : behind ? (pov && !side ? 'Ripple doggystyle POV' : 'Ripple doggystyle sideview') : '';
-    if (ripple && tags.some(tag => /^(?:nude|completely nude|naked|ass|bottomless|bare ass)$/i.test(tag))) {
-        add.push('ass ripple', ripple);
-    }
+    // (no "ass ripple" and its view's trigger any more: the Thrust Ripple LoRA they called is retired, 2026-12-18)
     // (in his own view the fist in her hair is on his arm, reaching up from the bottom of the frame, not from a corner)
     // (her face to the camera: the fist "near her head" covered it, Sofia's photo; at the back of her head it shows)
     const faceShows = tags.some(tag => /^(?:face turned toward viewer|looking at viewer|looking back|head turned toward viewer)$/i.test(tag));
@@ -8818,7 +8809,8 @@ export const LORA_PRESETS = [
     // The only one that spread them to the sides when she lies on her back, so it's used lying down. Elsewhere it
     // stretched them bigger (leaning over him they went round as balloons), and in her own view it drew a man in
     // front of her or two pairs (solo focus and pov hands: it's him lying there, under her). At 0.5 they spread as well as at 0.8 and grew less
-    { label: 'Sagging Breasts', match: /^sagging[\s_-]*breasts/i, architecture: 'anima',
+    // No longer added by itself (2026-12-18): drawn with and without on real pictures, its spreading showed in 0 of 4 pairs
+    { label: 'Sagging Breasts', match: /^sagging[\s_-]*breasts/i, architecture: 'anima', retired: true,
         // (nor with her chest pressed down: face down, top-down bottom-up)
         when: `flat chest, small breasts, female pov, solo focus + pov hands, prone bone, lying on stomach, on stomach, face down, top-down bottom-up, breasts squished, cum on breasts, penis on breasts, paizuri = 0; ${whenBare(['lying on back', 'on back', 'lying on side', 'on side', 'lying', 'missionary', 'mating press'])}, breasts apart`,
         add: 'sagging breasts, breasts apart', strength: 0.5, was: [0.8],
@@ -8830,14 +8822,16 @@ export const LORA_PRESETS = [
     // them it stays out, as Sagging Breasts does. At 1 instead of 2 nothing came back round on three scenes (on her back,
     // riding, on all fours) and medium breasts stayed nearer medium; the user chose 1 (2026-12-11). Only bare breasts get it (the user's choice, 2026-12-11): dressed, the
     // sagging breasts tag gives large ones their weight. Face down it made them hang instead of squashing against the bed
-    { label: 'Breast Gravity', match: /breasts?[\s_-]*gravity|gravity[\s_-]*slider|perky[\s_-]*sagging/i, architecture: 'anima',
+    // No longer added by itself (2026-12-18): drawn with and without on real pictures, no visible difference in 9 of 9 pairs
+    { label: 'Breast Gravity', match: /breasts?[\s_-]*gravity|gravity[\s_-]*slider|perky[\s_-]*sagging/i, architecture: 'anima', retired: true,
         when: 'flat chest, small breasts, prone bone, lying on stomach, on stomach, top-down bottom-up, face down, breasts squished = 0; nipples, areolae, topless, bare breasts, breasts out, exposed breasts, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude', add: 'breasts', strength: 1, was: [2],
         wasWhen: ['flat chest, small breasts, prone bone, lying on stomach, on stomach = 0; nipples, areolae, topless, bare breasts, breasts out, exposed breasts, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude', 'breasts, nipples, cleavage, topless, nude, completely nude, large breasts, huge breasts, gigantic breasts',
             'flat chest, small breasts = 0; nipples, areolae, topless, bare breasts, breasts out, exposed breasts, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude',
             'flat chest, small breasts = 0; breasts, nipples, cleavage, topless, 1girl + nude, 2girls + nude, 1girl + completely nude, 2girls + completely nude, large breasts, huge breasts, gigantic breasts'] },
     // Breasts hanging with their weight on all fours or bent over (civitai.com/models/2558725, anima-v4.1); little
     // style drift (trained by block weight). Without it, leaning over him they went round (one seed of two)
-    { label: 'Hanging Breasts', match: /hanging[\s_-]*breasts/i, architecture: 'anima',
+    // No longer added by itself (2026-12-18): drawn with and without on real pictures, no visible difference in 4 of 4 pairs
+    { label: 'Hanging Breasts', match: /hanging[\s_-]*breasts/i, architecture: 'anima', retired: true,
         // (not with her chest down on the bed: they pushed out sideways from under her, Bella's test)
         // (nor small breasts, which it made heavy)
         when: `small breasts, flat chest, top-down bottom-up, face down, head on bed, breasts squished, lying on stomach, on stomach, prone bone = 0; hanging breasts, ${whenBare(['all fours', 'doggystyle', 'bent over'])}`, add: 'hanging breasts', strength: 0.8,
@@ -8870,7 +8864,8 @@ export const LORA_PRESETS = [
     // Ripple pronebone POV / sideview, Ripple reverse cowgirl, Ripple standing doggystyle). Not the retired one (2625147),
     // which showed nothing in a still. For rough sex: the user wanted the impact of each thrust (2026-12-17). With
     // Fucked Senseless it turned the man brown and her greyer at 0.8 (his hands 0.64 bright without, 0.38 with): 0.6
-    { label: 'Thrust Ripple', match: /\bss[\s_-]*ripple\b|^ass[\s_-]*ripple[\s_-]*$/i, architecture: 'anima',
+    // No longer added by itself (2026-12-18): on real pictures it was in both broken pairs (2 of 4), its ripple never showed
+    { label: 'Thrust Ripple', match: /\bss[\s_-]*ripple\b|^ass[\s_-]*ripple[\s_-]*$/i, architecture: 'anima', retired: true,
         when: 'ass ripple', strength: 0.6, was: [0.8] },
     // Rough Sex / Fucked Senseless (civitai.com/models/1332917, Anima version; the user's upload "Fsenseless"): the
     // pounded look of rough sex; FSSV1 its trigger. 0.5: higher, it browned him, greyed her and tinted condoms green
@@ -8911,7 +8906,8 @@ export const LORA_PRESETS = [
         wasWhen: ['pussy juice, wet pussy, pussy juice trail, pussy juice drip', 'pussy juice drip, pussy juice trail = 0.85; wet pussy = 0.7; pussy juice = 0.5'] },
     // Sweat (civitai.com/models/1335716, v8.0 Anima): a real sheen over her whole body in sex, which the tags alone
     // barely gave (the same test); its trigger is @sweat. Not a sweater
-    { label: 'Sweat', match: /\bsweat(?!er)|steamy|musky/i, architecture: 'anima',
+    // No longer added by itself (2026-12-18): no difference in 10 of 12 pairs, the prompt's own sweat tags carry the sheen
+    { label: 'Sweat', match: /\bsweat(?!er)|steamy|musky/i, architecture: 'anima', retired: true,
         when: 'very sweaty = 0.8; sweaty = 0.6; sweat = 0.35', add: '@sweat; sweaty = sweaty; very sweaty = very sweaty', strength: 0.6,
         was: [0.8], wasWhen: ['very sweaty = 1; sweat, sweaty, glistening skin'], wasAdd: ['@sweat, sweaty'] },
     // The used condom still on his cock as he pulls out (civitai.com/models/2238596): without it condoms lay around the bed
