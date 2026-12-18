@@ -353,6 +353,30 @@ Your own body stays where your eyes are: the couch you're sitting on isn't drawn
 
 The picture is shown under the message, with the notes when you hover it. The message text isn't changed, so the character never reads it as a photo you sent. ↻ looks again, writing the notes afresh from the scene as it is now; ✎ makes the same view with a prompt you change. One POV is kept per message, made from a character's message or your own, and saved to the character's gallery.
 
+## Story: meetings, firsts and the couple
+
+An optional engine for netorase cards, off by default: **Extensions → Phone Photos → Story**. With the switch off nothing here runs: no note, no state, no menu lines, and pictures come out byte for byte as before.
+
+**What it does.** Before each reply the chat model gets one short note (under a hundred words, at depth 1, as a system note) with the current moment only, so it can't skip ahead. During a meeting, her own Rules from her card come with it (about 300 to 600 tokens), because SillyTavern's lorebook budget leaves them out today. The plans themselves are made in code, with real randomness and a memory of what this chat and her last chats already used, so nothing repeats too soon.
+
+- **Her history and the firsts.** A ledger per chat: for each thing that can be a first (kissing, hands, her mouth, his mouth, sex with a condom, sex bare, him finishing inside, anal, a toy, a night away, photos, a second man), whether she has done it with her boyfriend, with another man, with whom first, and whether the two of you agreed it. Seeded from her card (her Rules, and which greeting the chat began with), rolled once where the card says nothing, then updated only from what's written: your own messages for what you did, the story for what she did with him. Never from a reply that writes your answer for you.
+- **Asking.** Before every first the plan puts an asking beat, weighed by the ledger: the first time with another man at all is the heaviest, bare and him finishing inside are never a detail. She asks in her own words and waits. Only your own message answers it (on a "-Bull" card, her boyfriend's answer is rolled); a joke or silence is not a yes, and a yes from before doesn't cover a first. No, not yet, only if and "with me first" each lead somewhere: tonight stays at what was already agreed, never punished. Who gets a first she has never done with anyone is its own question: she may want it with you first, ask you to choose, ask whether she may, want it with him first and say why, or keep it yours.
+- **The meeting.** How far it goes comes from her own card; foreplay, positions, something that goes differently (never an interruption), her own no now and then, and the finish she wants, each a short step of its own. A meeting may bring no new first at all.
+- **The other man.** One consistent person per chat, in four separate pieces: who he is (any body: slight, skinny, plain, older, soft, muscular…; his size only matters now and then, and then as often thicker-not-longer or smaller as longer; personality, how he is in bed, stamina, skill, a flaw), what draws her to him (physical in about a third), how he compares with you for her, per aspect (less, about the same, better at one thing and worse at another, plainly a bit worse, or more than she expected), and how much she likes him. On a "-Bull" card he is you: nothing of yours is rolled.
+- **Afterwards.** Not always a good night: closeness, only fine, a late doubt, guilt, an awkward quiet, needing reassurance, no details yet, a pause, wanting to change a rule. She tells the truth about it, and she is still yours.
+
+**The two kinds of card.** On a normal card she is away with him and writes to you; you are never in the room or on a call, and the note says so. On a card whose file name ends in "-Bull" you are the man with her: the note only shapes what she wants, starts, asks for and does, and what she sends her boyfriend; your acts, words, feelings and body (your persona's) are never planned.
+
+**In the 👁 menu:** where tonight stands and his sheet in one line (tap it to see or edit everything as JSON), **Pin tonight…** (just a kiss, only her mouth, his mouth, all the way, slow, no twist, no photos), **Reroll tonight**, **Skip this part** (never past an asking beat), **Story off/on for this chat**.
+
+**Commands:** `/story show`, `/story pin just a kiss`, `/story reroll`, `/story rerollhim`, `/story skip`, `/story off`, `/story on`, `/story ledger sex-bare bf=yes other=no agreed=no`. In a message, a note in brackets pins tonight too: `(tonight: just a kiss)`, `(slow)`, `OOC: only her mouth`.
+
+**What it reads from a card:** the lorebook entries named The Rules, Progression, Meeting Roll, Finish Roll and After Roll (from the card's own embedded lorebook; it doesn't have to be linked), the men with a Looks line, her boyfriend's entry on a "-Bull" card, and the greeting the chat began with.
+
+**What it never does:** write or plan your acts, words or feelings; treat your silence as an answer; put you in the room or on a call on a normal card; name her neck or throat; use rule numbers or codes; change your persona's body. Each note ends by telling the model never to refer to it, and if a reply repeats six words of a note, the next one is worded differently. Every note and what came of it is logged in the chat (the last 200).
+
+**For pictures, later:** `globalThis.phonePhotosStoryHint()` returns `{ man: { name, body, cock, fromCard, persona }, photoDue: { kind, when, what }, condom: 'condom' | 'bare' | null, first }`. No picture step reads it yet.
+
 ## Install
 
 In SillyTavern, open **Extensions → Install extension** and paste this repository's URL. Then, under **Extensions → Phone Photos**, either choose **Kyrune** and paste your key, or turn on **Image Generation** with a working source. Connection Manager is optional, and so is zTracker: sheets do its job.
