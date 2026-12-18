@@ -2410,22 +2410,20 @@ export function getMarkGuards(prompt) {
 
 /** Acts that need her bare between the legs */
 const BARE_ACT = /^(?:sex|vaginal|anal|cunnilingus|anilingus|facesitting|sitting on face|guided penetration|fingering|pussy|spread pussy|pussy juice|cum in pussy)$/i;
-/** Underwear, and what's worn over it, that an act pulls aside or down; torn, aside, pulled or down already stays */
-const UNDERWEAR = /^(?:[\w-]+ )*(?:panties|underwear|thong|knickers|g-string)$/i;
+/** What's worn over her underwear, that an act pulls down; torn, aside, pulled or down already stays */
 const OVER_UNDERWEAR = [
     [/^(?:[\w-]+ )*(?:pants|trousers|jeans|sweatpants|joggers|pajama bottoms|pajama pants|pyjama bottoms|pyjama pants|slacks)$/i, 'pants pull'],
     [/^(?:[\w-]+ )*shorts$/i, 'shorts pull'],
     [/^(?:[\w-]+ )*(?:leggings|pantyhose|tights)$/i, 'pantyhose pull'],
 ];
 const MOVED = /\b(?:aside|pull|pulled|down|torn|lift|lifted|around|off|removed|no)\b/i;
-/** His clothes, not hers: "male underwear" is no pair of panties to move (it went round one leg), his chest no breast */
+/** His clothes, not hers: a "male shirt" is no top of hers */
 const HIS_WEAR = /\b(?:male|his|men's|boxers?|briefs|jockstrap)\b/i;
 /** Her panties pushed aside in the description, not her phone tossed aside ("her thong pushed aside", "pulls her panties aside") */
 const ASIDE_SAID = /\b(?:panties|panty|thong|knickers|underwear|g-string|gusset|crotch)\b[^.;]{0,40}?\baside\b|\baside\b[^.;]{0,25}?\b(?:panties|panty|thong|knickers|underwear|g-string|gusset)\b/i;
 
 /**
- * Whether her panties, pushed aside in the description, stay on her, aside: nothing is inside her (hanging off one leg
- * is for sex). One decision, made once for bareForAct and asideAsSaid: the one put them round her leg, the other back.
+ * Whether her panties, pushed aside in the description, stay on her, aside: nothing is inside her.
  * @param {string} prompt
  * @param {string} description
  * @returns {boolean}
@@ -2703,55 +2701,8 @@ export function showPussy(prompt) {
     return [...tags, ...(start < 0 ? [] : all.slice(start))].join(', ');
 }
 
-/** Panties pulled aside, as the writer gives it: drawn, they stayed on her with his cock going in below them */
-const PANTIES_ASIDE = /^(?:(?:[\w-]+ )*(?:panties|underwear|thong|knickers|g-string) (?:pulled )?aside|panties aside)$/i;
 /** Panties already off her pussy, hanging off one leg */
 const ON_ONE_LEG = /^(?:[\w-]+ )*(?:panties|underwear|thong|knickers|g-string) around (?:one )?(?:leg|ankle|thigh)$/i;
-
-/**
- * Her panties out of the way of the act: still listed in sex, facesitting or his mouth on her, they stayed on with her
- * pussy drawn bare below them, and "panties aside" drew the same (Tsubame's clothed sex, every way it was put, two
- * seeds each). Hanging off one leg reads right (four of four, her own colour kept), so they go there, and the plain
- * tag goes, or a second pair stayed on her. Pulled down or torn stays. (Her trousers come off in mergeBasePrompts, on
- * her own clothes: a bare "pants pull" pulled his down.) Pushed aside in the description with nothing inside her, they
- * stay on her, aside (see asideStays); his underwear stays his.
- * @param {string} prompt
- * @param {string} [description]
- * @returns {string}
- */
-export function bareForAct(prompt, description = '') {
-    const tags = splitTags(prompt);
-    const start = sentenceStart(tags);
-    const own = start < 0 ? tags : tags.slice(0, start);
-    // (wetness alone can be through her panties: wet panties stay on)
-    if (!own.some(tag => BARE_ACT.test(tag) && !/^pussy juice$/i.test(tag)) || own.some(tag => /^(?:bottomless|no panties)$/i.test(tag) && !own.some(other => OVER_UNDERWEAR.some(([wear]) => wear.test(other))))) {
-        return String(prompt ?? '');
-    }
-    const plain = own.filter(tag => UNDERWEAR.test(tag) && !MOVED.test(tag) && !HIS_WEAR.test(tag));
-    const aside = own.filter(tag => PANTIES_ASIDE.test(tag));
-    const leg = own.find(tag => ON_ONE_LEG.test(tag));
-    if (asideStays(prompt, description)) {
-        if (aside.length || (!plain.length && !leg)) {
-            return String(prompt ?? '');
-        }
-        const kept = own.map(tag => (tag === leg ? tag.replace(/ around (?:one )?(?:leg|ankle|thigh)$/i, '') : tag));
-        return [...kept, 'panties aside', ...(start < 0 ? [] : tags.slice(start))].join(', ');
-    }
-    // Pulled down, torn or off another way already: leave it (only a plain pair beside one on her leg goes)
-    if (!leg && !aside.length && (!plain.length || own.some(tag => /^(?:panty pull|clothing aside)$/i.test(tag) || (UNDERWEAR.test(tag) && MOVED.test(tag))))) {
-        return String(prompt ?? '');
-    }
-    if (!leg && !plain.length && !aside.length) {
-        return String(prompt ?? '');
-    }
-    const gone = new Set([...plain, ...aside]);
-    // (their colour goes with them: a plain pair beside a bare "panties around one leg" lends it its own)
-    const kept = own.filter(tag => !gone.has(tag)).map(tag => (tag === leg && /^panties around/i.test(tag) && plain.length ? `${plain[0]} ${tag.replace(/^panties /i, '')}` : tag));
-    if (!leg) {
-        kept.push(plain.length ? `${plain[0]} around one leg` : 'panties around one leg');
-    }
-    return [...kept, ...(start < 0 ? [] : tags.slice(start))].join(', ');
-}
 
 /**
  * Her own clothes in an act that needs her bare between the legs: trousers, shorts and pajama bottoms off (left on,
@@ -3883,8 +3834,8 @@ export function knownTags(prompt, description = '') {
 }
 
 /**
- * Panties the description pushes aside, with nothing inside her: they stay on her, aside, not hanging off one leg (the
- * leg is for sex, where "aside" drew them still on her; Ayla touching herself, 2026-12-17).
+ * Panties the description pushes aside, with nothing inside her: they stay on her, aside, not hanging off one leg (Ayla
+ * touching herself, 2026-12-17).
  * @param {string} prompt
  * @param {string} [description]
  * @returns {string}

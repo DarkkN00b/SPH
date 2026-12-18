@@ -86,7 +86,6 @@ import {
     settleFaces,
     addSkinContrast,
     calmShyFace,
-    bareForAct,
     showPussy,
     coveredByTop,
     towardRoom,
@@ -2289,7 +2288,6 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // them is said: after it, the persona's dark skin came too late for it)
             ['hisLooks', prompt => hisLooks(prompt, maleLooks)],
             ['addSkinContrast', prompt => addSkinContrast(prompt)],
-            ['bareForAct', prompt => bareForAct(prompt, marker.description)],
             ['showPussy', prompt => showPussy(prompt)],
             // Her breasts stay in the top she has on, unless something bares them (her own outfit: his t-shirt doesn't cover her)
             ['coveredByTop', prompt => coveredByTop(prompt, marker.description, hers.length ? hers.map(base => wearing[base.avatar] ?? '').join(', ') : null)],
