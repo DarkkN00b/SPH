@@ -8988,11 +8988,16 @@ export const LORA_PRESETS = [
     // A glass held out to the viewer was set down on the bed without it (two seeds of two), though the writer tagged
     // reaching towards viewer and foreshortening; with it at 0.8 it was held out. Plain selfies and his view of sex hardly
     // changed; in her own view her breasts grew with it, and his view of her on her back turned her round. So it's only
-    // for something reaching out or a dramatic angle, as the user chose (2026-12-11, MiaoMiao Harem 1.6)
+    // for something reaching out or a dramatic angle, as the user chose (2026-12-11, MiaoMiao Harem 1.6). A selfie's own arm
+    // to the camera (fixCamera's reaching towards viewer, or the writer's outstretched arm) isn't that: on six real selfies
+    // (2026-12-19) she took her own shot 4 of 5 with it and 4 of 5 without, on the same seed
     { label: 'Foreshortening', match: /foreshorten/i, architecture: 'anima',
-        when: 'female pov, on back, lying on back, missionary, lying = 0; reaching towards viewer, outstretched arm, outstretched hand, reaching out, hand towards viewer, '
-            + 'incoming hug, foreshortening, fisheye, perspective, low angle, high angle, dynamic angle, extreme angle, worm\'s-eye view, dutch angle',
-        add: 'foreshortening', strength: 0.8 },
+        when: 'female pov, on back, lying on back, missionary, lying = 0; outstretched hand, reaching out, hand towards viewer, incoming hug, foreshortening, fisheye, '
+            + 'perspective, low angle, high angle, dynamic angle, extreme angle, worm\'s-eye view, dutch angle; selfie + reaching towards viewer, selfie + outstretched arm = 0; '
+            + 'reaching towards viewer, outstretched arm',
+        add: 'foreshortening', strength: 0.8,
+        wasWhen: ['female pov, on back, lying on back, missionary, lying = 0; reaching towards viewer, outstretched arm, outstretched hand, reaching out, hand towards viewer, '
+            + 'incoming hug, foreshortening, fisheye, perspective, low angle, high angle, dynamic angle, extreme angle, worm\'s-eye view, dutch angle'] },
     // Made for one moment each, and tested with and without on the same seed (2026-12-18, MiaoMiao Harem 1.6; sheets in
     // phone-photos-sheets/2026-12-18-scene-loras and -outside). They were tested beside the body LoRAs at full strength,
     // so they have no role in LORA_ROLES and halve nothing. "frenulum lick", "mouth full of cum", "cock in cheek" and
