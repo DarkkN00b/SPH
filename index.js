@@ -6077,7 +6077,7 @@ function saveStory() {
 function storySheetActs(messageId) {
     return String(getContext().chat[messageId]?.extra?.phone_photos_notes?.['gf-scene-and-mind']?.value?.intimate?.currentAct ?? '');
 }
-const STATE_KEYS = ['plan', 'arc', 'men', 'man', 'pins', 'home', 'reword', 'memory', 'lastNote'];
+const STATE_KEYS = ['plan', 'arc', 'men', 'man', 'pins', 'home', 'reword', 'memory', 'lastNote', 'log'];
 function snapshotOf(state) {
     return JSON.stringify(Object.fromEntries(STATE_KEYS.map(k => [k, state[k] ?? null])));
 }

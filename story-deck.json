@@ -1117,20 +1117,30 @@
             {
                 "id": "am-close",
                 "text": "close and proud of the two of you; she wants you near",
-                "with": "close to her boyfriend and proud of how they do this",
+                "with": "close to {partner} and proud of how they do this",
                 "weight": 14,
                 "tags": [
                     "good"
-                ]
+                ],
+                "when": {
+                    "after": [
+                        "meeting"
+                    ]
+                }
             },
             {
                 "id": "am-glow",
                 "text": "glowing, and wanting to tell you everything",
-                "with": "glowing, and wanting to tell him everything",
+                "with": "glowing, and wanting to tell {partner} everything",
                 "weight": 12,
                 "tags": [
                     "good"
-                ]
+                ],
+                "when": {
+                    "after": [
+                        "meeting"
+                    ]
+                }
             },
             {
                 "id": "am-fine",
@@ -1139,25 +1149,40 @@
                 "weight": 10,
                 "tags": [
                     "mixed"
-                ]
+                ],
+                "when": {
+                    "after": [
+                        "meeting"
+                    ]
+                }
             },
             {
                 "id": "am-jealous",
                 "text": "she wonders whether you're jealous and asks you straight out, then waits",
-                "with": "her boyfriend's jealousy arrives late, quietly, and she notices",
+                "with": "{partner}'s jealousy arrives late, quietly, and she notices",
                 "weight": 8,
                 "tags": [
                     "mixed"
-                ]
+                ],
+                "when": {
+                    "after": [
+                        "meeting"
+                    ]
+                }
             },
             {
                 "id": "am-guilt",
                 "text": "a guilt she didn't expect, and she says it rather than hiding it",
-                "with": "a guilt she didn't expect, and she tells her boyfriend rather than hiding it",
+                "with": "a guilt she didn't expect, and she tells {partner} rather than hiding it",
                 "weight": 8,
                 "tags": [
                     "hard"
-                ]
+                ],
+                "when": {
+                    "after": [
+                        "meeting"
+                    ]
+                }
             },
             {
                 "id": "am-quiet",
@@ -1166,25 +1191,40 @@
                 "weight": 7,
                 "tags": [
                     "hard"
-                ]
+                ],
+                "when": {
+                    "after": [
+                        "meeting"
+                    ]
+                }
             },
             {
                 "id": "am-reassure",
                 "text": "she needs reassurance from you, and asks for it",
-                "with": "she needs reassurance from her boyfriend, and asks for it",
+                "with": "she needs reassurance from {partner}, and asks for it",
                 "weight": 8,
                 "tags": [
                     "mixed"
-                ]
+                ],
+                "when": {
+                    "after": [
+                        "meeting"
+                    ]
+                }
             },
             {
                 "id": "am-no-details",
                 "text": "she doesn't want to give details yet; she'll tell you, just not tonight",
-                "with": "she doesn't want to give her boyfriend details yet",
+                "with": "she doesn't want to give {partner} details yet",
                 "weight": 7,
                 "tags": [
                     "mixed"
-                ]
+                ],
+                "when": {
+                    "after": [
+                        "meeting"
+                    ]
+                }
             },
             {
                 "id": "am-pause",
@@ -1193,16 +1233,26 @@
                 "weight": 6,
                 "tags": [
                     "hard"
-                ]
+                ],
+                "when": {
+                    "after": [
+                        "meeting"
+                    ]
+                }
             },
             {
                 "id": "am-rule",
-                "text": "she wants to change one thing you agreed, and asks to talk about it",
-                "with": "she wants to change one thing she and her boyfriend agreed, and asks him to talk",
+                "text": "she wants to change one of the things the two of you set, and asks to talk about it",
+                "with": "she wants to change one thing she and {partner} agreed, and asks {partner} to talk",
                 "weight": 6,
                 "tags": [
                     "mixed"
-                ]
+                ],
+                "when": {
+                    "after": [
+                        "meeting"
+                    ]
+                }
             },
             {
                 "id": "am-more",
@@ -1211,7 +1261,12 @@
                 "weight": 8,
                 "tags": [
                     "good"
-                ]
+                ],
+                "when": {
+                    "after": [
+                        "meeting"
+                    ]
+                }
             },
             {
                 "id": "am-branch-glad",
@@ -1228,6 +1283,28 @@
                 "id": "am-branch-flat",
                 "text": "a little flat, and she owns that it's hers, not your fault",
                 "with": "a little flat, and she owns that it's hers",
+                "weight": 2,
+                "when": {
+                    "after": [
+                        "branch"
+                    ]
+                }
+            },
+            {
+                "id": "am-branch-talk",
+                "text": "a quiet talk about what she does want, and when",
+                "with": "a quiet talk about what she does want, and when",
+                "weight": 2,
+                "when": {
+                    "after": [
+                        "branch"
+                    ]
+                }
+            },
+            {
+                "id": "am-branch-relief",
+                "text": "relieved, and she says so without making it about you",
+                "with": "relieved, and she says so plainly",
                 "weight": 2,
                 "when": {
                     "after": [
@@ -1939,7 +2016,7 @@
             {
                 "id": "pa-quiet",
                 "answer": "yes",
-                "text": "a quiet yes, and she can tell it costs him something",
+                "text": "a quiet yes that she can tell costs {partner} something",
                 "weight": 3,
                 "when": {
                     "weight": [
@@ -1950,13 +2027,13 @@
             {
                 "id": "pa-voice",
                 "answer": "yes",
-                "text": "he wants a voice note from her first, then says yes",
+                "text": "a voice note from her first, then a yes",
                 "weight": 2
             },
             {
                 "id": "pa-condition",
                 "answer": "only-if",
-                "text": "yes, on one condition he names",
+                "text": "yes, on one condition {partner} names",
                 "weight": 3
             },
             {

@@ -155,14 +155,14 @@ export function cleanRules(card, userName = '') {
     let t = card.rules.replace(/^\s*\[/, '').replace(/\]\s*$/, '');
     t = t.replace(/^[^\n:]{0,80}(?:Rules|rules)[^\n:]{0,80}:\s*/, '');
     const user = new RegExp(`\\{\\{user\\}\\}${userName ? `|\\b${esc(userName)}\\b` : ''}`, 'g');
-    const lines = t.split(/\n+/).map(l => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim()).filter(Boolean);
+    const lines = t.split(/\n+|\s+-\s+(?=[A-Z{])/).map(l => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim()).filter(Boolean);
     const out = lines.map((line) => {
         let s = line.replace(/\{\{char\}\}/g, card.name);
         const aboutYou = user.test(s);
         user.lastIndex = 0;
         s = s.replace(user, 'you').replace(/\byou's\b/g, 'your');
-        if (aboutYou) s = s.replace(/\bhimself\b/g, 'yourself').replace(/\bhis\b/g, 'your').replace(/\bhim\b/g, 'you').replace(/\bhe\b/g, 'you').replace(/\bHe\b/g, 'You').replace(/\byou is\b/g, 'you are').replace(/\byou has\b/g, 'you have').replace(/\byou says\b/g, 'you say').replace(/\byou doesn't\b/g, "you don't").replace(/\byou wants\b/g, 'you want').replace(/\byou knows\b/g, 'you know');
-        s = s.replace(/\b(?:rule|item|clause|number|no\.)\s*#?\d+\b/gi, 'that rule').replace(/\(\d+\)/g, '');
+        if (aboutYou) s = s.replace(/\bhimself\b/g, 'yourself').replace(/\bhis\b/g, 'your').replace(/\bhim\b/g, 'you').replace(/\bhe\b/g, 'you').replace(/\bHe\b/g, 'You').replace(/\byou is\b/g, 'you are').replace(/\byou has\b/g, 'you have').replace(/\byou says\b/g, 'you say').replace(/\byou doesn't\b/g, "you don't").replace(/\byou wants\b/g, 'you want').replace(/\byou knows\b/g, 'you know').replace(/\byou does\b/g, 'you do').replace(/\byou (need|decide|get|make|ask|keep|hear|read|tell|see|pay|choose|like|love|want|say)s\b/g, 'you $1');
+        s = s.replace(/\b(rule|item|clause|question|section|point|page|number|no\.)\s*#?\d+\b/gi, (m, w) => `that ${/^no\.$/i.test(w) ? 'one' : w.toLowerCase()}`).replace(/\(\d+\)/g, '').replace(/\bn\s*=\s*\d+\b/g, 'none').replace(/:\s*\./g, '.');
         return /[.!?"'”)]$/.test(s) ? s : `${s}.`;
     });
     return out.join(' ').replace(/\s+/g, ' ').trim();
@@ -184,12 +184,18 @@ export function bareFromRules(rules) {
     let agreed = null;
     let condition = '';
     for (const l of condomLines) {
-        const never = /\b(?:always|every time|everytime|no exceptions|never bare|not bare|everyone but|everybody but|except|only with (?:you|\{\{user\}\})|only (?:for|with) her (?:boyfriend|husband))\b/i.test(l);
+        const never = /\b(?:always|every time|everytime|no exceptions|without exception|never bare|not bare|everyone but|everybody but|except|only with (?:you|\{\{user\}\})|only (?:for|with) her (?:boyfriend|husband))\b/i.test(l);
         const positive = /\b(?:goes bare|go bare|bare (?:is (?:fine|okay|ok|allowed)|with|for)|no condoms?\b(?! (?:with|for) (?:anyone|other))|without (?:a )?condoms?|skips? the condom|condoms? (?:are )?optional)/i.test(l);
-        const cond = (l.match(/\b(?:after|once|with|if|when|unless|until)\b[^.;]{0,60}\b(?:test\w*|tested|clean|results?|pill|implant)\b[^.;]{0,40}/i) ?? [])[0];
+        const cond = (l.match(/\b(?:after|once|with|if|when|unless|until|before)\b[^.;]{0,80}\b(?:test\w*|tested|clean|results?|paperwork)\b[^.;]{0,40}/i) ?? [])[0]
+            ?? (/\b(?:test\w*|tested|results?|paperwork|on her terms|decides|mood)\b/i.test(l) ? (l.match(/[^.;]*\b(?:test\w*|tested|results?|paperwork|on her terms|decides|mood)\b[^.;]*/i) ?? [''])[0] : '');
         if (never) { agreed = false; continue; }
         if (positive && cond) { condition ||= cond.trim(); if (agreed !== false) agreed = null; continue; }
         if (positive && agreed !== false) agreed = /\b(?:mood|depends|sometimes|maybe|might)\b/i.test(l) ? null : true;
+    }
+    // her mood on the night, or anyone else deciding: she asks
+    if (agreed === true && /\b(?:mood|depends|in the moment|decides|test\w*|tested|results?|paperwork)\b/i.test(String(rules))) {
+        agreed = null;
+        condition ||= (String(rules).match(/[^.;\n]*\b(?:test\w*|tested|results?|paperwork)\b[^.;\n]*/i) ?? [''])[0].replace(/^[\s-]+/, '');
     }
     return { agreed, condition };
 }
@@ -242,7 +248,7 @@ export function actsIn(t) {
     const s = String(t ?? '').replace(/\[(?:📷|🎬)[^\]]*\]/g, ' ');
     return ORDER.filter(k => ACT_RX[k].test(s));
 }
-const NOT_DONE = /\b(?:not|never|didn'?t|don'?t|won'?t|wasn'?t|weren'?t|haven'?t|hasn'?t|hadn'?t|no longer|instead of|refused|almost|nearly|will|would|could|should|might|maybe|going to|gonna|planning|plan to|tomorrow|next time|later|someday|one day|if|unless|when we|remember|last (?:week|time|month|year)|used to|wish|hope|imagine|picture|thinking|dream\w*|fantas\w*|asked (?:if|whether)|ask(?:s|ing)? (?:if|whether|you)|want(?:s|ed)?|wanting|would love|i'?d love|can i|may i|could i|still yes|is it okay)\b/i;
+const NOT_DONE = /\b\w+'ll\b|\bi'd\b|\b(?:not|never|didn'?t|don'?t|won'?t|wasn'?t|weren'?t|haven'?t|hasn'?t|hadn'?t|no longer|instead of|refused|almost|nearly|will|would|could|should|might|maybe|going to|gonna|planning|plan to|tomorrow|next time|later|someday|one day|if|unless|when we|remember|last (?:week|time|month|year)|used to|wish|hope|imagine|picture|thinking|dream\w*|fantas\w*|asked (?:if|whether)|ask(?:s|ing)? (?:if|whether|you)|want(?:s|ed)?|wanting|would love|i'?d love|can i|may i|could i|still yes|is it okay)\b/i;
 /** What a text tells as having happened: questions, asking, wishes, plans, negations and memories left out */
 export function told(text) {
     return String(text ?? '').split(/\n+/)
@@ -253,7 +259,7 @@ export function told(text) {
 /** Your own acts with her: sentences of yours, outside quotes, that start with I and aren't thoughts */
 export function userActs(text) {
     const outside = String(text ?? '').replace(/"[^"]*"|“[^”]*”|'[^']{8,}'/g, ' ');
-    const mine = outside.split(/\n+|(?<=[.!?…*])\s+/).filter(s => /^\s*\*?\s*I\b/.test(s) && !/\b(?:read|reading|imagine|picture|picturing|think|thinking|wonder|want|wish|hope|watch|watching)\b/i.test(s));
+    const mine = outside.split(/\n+|(?<=[.!?…*])\s+/).filter(s => /^\s*\*?\s*I\b/.test(s) && !/\b(?:read|reading|imagine|picture|picturing|think|thinking|wonder|want|wish|hope|watch|watching|bet|guess|know|suppose|assume|bet)\b|\b(?:he|him)\b/i.test(s));
     return actsIn(told(mine.join('\n')));
 }
 /** Kept name: your message tells what you did with her (first person, outside quotes, no OOC) */
@@ -302,9 +308,10 @@ export function ledgerItemOf(act, bare = false) {
  * Her acts with the other man, from sentences of her reply that say they happened, while a meeting runs. Agreement
  * never comes from here. Sentences naming her boyfriend (Bull) are hers with him, not with you.
  */
-export function noteActs(L, text, { withWho, bare = false, partner = '' }) {
+export function noteActs(L, text, { withWho, bare = false, partner = '', normal = false }) {
     const changed = [];
     let t = told(text);
+    if (normal) t = t.split('\n').filter(x => !/\b(?:you|your|yours)\b/i.test(x)).join('\n');
     if (partner) t = t.split('\n').filter(s => !new RegExp(`\\b${esc(partner)}\\b`, 'i').test(s)).join('\n');
     const items = new Set(actsIn(t).map(a => ledgerItemOf(a, bare)).filter(Boolean));
     if (bare && INSIDE_RX.test(t)) items.add('finish-inside');
@@ -423,8 +430,9 @@ export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, m
     let fin = pick(finishes.filter(o => how === 'all' || (!/inside her/i.test(o) && !BARE_RX.test(o))), rng);
     const wantsBare = how === 'all' && !!fin && BARE_RX.test(fin);
     const bare = wantsBare && (L['sex-bare'].agreed === true || arc.yes?.['sex-bare'] === 'yes');
-    if (wantsBare && !bare && L['sex-bare'].agreed !== false && rng() < 0.6) beats.push({ kind: 'bare', item: { id: 'bare', text: '' }, min: 1, tag: null });
-    else if (wantsBare && !bare) fin = pick(finishes.filter(o => !BARE_RX.test(o) && !INSIDE_RX.test(o) && !/inside her/i.test(o)), rng);
+    let bareAsk = false;
+    if (wantsBare && !bare && L['sex-bare'].agreed !== false && rng() < 0.6) { beats.push({ kind: 'bare', item: { id: 'bare', text: '' }, min: 1, tag: null }); bareAsk = true; }
+    else if (!bare) fin = pick(finishes.filter(o => !BARE_RX.test(o) && !INSIDE_RX.test(o) && !/inside her/i.test(o) && (how === 'all' || true)), rng) ?? (BARE_RX.test(fin ?? '') ? null : fin);
     if (how === 'all') {
         beats.push({ kind: 'act', item: dr('position'), min: 1, tag: 'penetration' });
         const more = man?.stamina === 'rounds' ? 2 : Math.floor(rng() * 2);
@@ -438,13 +446,15 @@ export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, m
     if (rng() < (deck.herNoChance ?? 0.15) && beats.length > 2) {
         beats.splice(2 + Math.floor(rng() * Math.max(1, beats.length - 2)), 0, { kind: 'redirect', item: dr('herNo'), min: 1 });
     }
-    if (how !== 'kiss') beats.push({ kind: 'finish', item: { id: 'card-finish', text: fin ? resolveNested(fin, rng) : '' }, min: 1, tag: 'finish' });
-    beats.push({ kind: 'after', item: dr('aftermath'), min: 1 });
+    const finText = fin ? resolveNested(fin, rng) : '';
+    if (how !== 'kiss' && (bare || bareAsk) && (INSIDE_RX.test(finText) || /inside her/i.test(finText)) && L['finish-inside'].agreed !== true && arc.yes?.['finish-inside'] !== 'yes') beats.push({ kind: 'inside', item: { id: 'inside', text: '' }, min: 1, tag: null });
+    if (how !== 'kiss') beats.push({ kind: 'finish', item: { id: 'card-finish', text: finText }, min: 1, tag: 'finish' });
+    beats.push({ kind: 'after', item: dr('aftermath', { after: 'meeting' }), min: 1 });
     for (const b of beats) b.done = null;
     const pictures = pins.photos === false ? '' : resolveNested(pick(card.pools.pictures, rng) ?? '', rng);
     let photos = photoSlots(pictures);
     // photos of it only when photos are agreed or already sent; a selfie before is always hers to send
-    if (!(L.photos?.agreed === true || L.photos?.other)) photos = photos.arrive ? { arrive: photos.arrive } : {};
+    if (!(L.photos?.agreed === true || L.photos?.other)) photos = {};
     const plan = { how, howText: howOpt ? resolveNested(howOpt, rng) : '', beats, at: 0, turns: 0, bare, firsts: [], pictures, photos, midScene };
     return insertAsks(deck, plan, arc, { rng, bull: card.bull, memory, midScene });
 }
@@ -473,7 +483,8 @@ export function insertAsks(deck, plan, arc, { rng, bull, memory = {}, midScene =
     for (let i = 0; i < plan.beats.length; i++) {
         let b = plan.beats[i];
         if (b.kind === 'after') { out.push(b); continue; }
-        let fs = b.kind === 'bare' ? ['sex-bare'] : firstsOf(b, L, plan.bare);
+        let fs = b.kind === 'bare' ? ['sex-bare'] : b.kind === 'inside' ? ['finish-inside'] : firstsOf(b, L, plan.bare);
+        if (arc.general) fs = fs.filter(f => weightOf(L, f) >= 3);
         fs = fs.filter(f => !asked.has(f) && arc.yes?.[f] !== 'yes');
         if (fs.length && asks + fs.length > pace) {
             // No room for these firsts tonight: swap a foreplay moment, or end the plan here
@@ -485,7 +496,7 @@ export function insertAsks(deck, plan, arc, { rng, bull, memory = {}, midScene =
             break;
         }
         for (const f of fs) { asks++; asked.add(f); mkAsk(f); }
-        if (b.kind !== 'bare') out.push(b);
+        if (b.kind !== 'bare' && b.kind !== 'inside') out.push(b);
     }
     if (plan.capped) plan.how = 'capped';
     plan.beats = out;
@@ -519,6 +530,7 @@ export function readPins(userText) {
     if (/no twist|nothing goes wrong|smooth/.test(n)) pins.noTwist = true;
     if (/\bskip\b|skip ahead|next part/.test(n)) pins.skip = true;
     if (/no (?:photos|pictures|pics)/.test(n)) pins.photos = false;
+    if (/\b(?:the (?:date|night|evening) ends|ends the (?:date|night)|goes? home|takes? a taxi home|heads? home|stop (?:here|now)|she leaves|skip to (?:the )?(?:morning|next day))\b/.test(n)) pins.end = true;
     return Object.keys(pins).length ? pins : null;
 }
 /**
@@ -533,10 +545,12 @@ export function readAnswer(userText) {
     if (/\?/.test(t)) return null;
     if (/\b(?:not yet|not tonight|not now|let me think|give me (?:a|some) (?:minute|moment|day|time)|i need (?:a minute|time|to think)|another (?:time|night)|next time|maybe later|i'?m not ready|come home)\b/.test(t)) return 'notyet';
     if (/\b(?:with me first|me first|i want to be (?:the )?first|i'?ll be (?:the )?first)\b/.test(t) && !/\btell me first\b/.test(t)) return 'bf-first';
+    if (/\bno+ way\b/.test(t) && /\b(?:go for it|go ahead|yes)\b/.test(t)) return null;
+    const t2 = t.replace(/\bno (?:problem|worries|one)\b/g, ' ');
     const neg = /\b(?:of course not|absolutely not|no way|i'?d prefer not|i'?d rather (?:you )?not|i don'?t think so|please (?:don'?t|do not)|don'?t do it|do not do it|don'?t\.?$|i want you to stop|not ok(?:ay)?|i'?m not ok(?:ay)? with|i don'?t want (?:you to|that|this|it))\b|^\s*(?:no+|nope|nah|stop|don'?t)\b[.! ]*$|^\s*no[.,! ]|\byeah,? no\b|\bi mean,? no\b/;
-    if (neg.test(t)) return 'no';
+    if (neg.test(t2)) return 'no';
     if (/\b(?:only if|as long as|on one condition)\b|\b(?:but|if) (?:you |he )?(?:use|wear|keep)s? (?:a |the )?condom/.test(t)) return 'only-if';
-    const negated = /\b(?:not|never|didn'?t|don'?t|isn'?t|wasn'?t|won'?t|can'?t|no one|nobody|unsure|not sure)\b|\bno\b(?! (?:problem|worries))/.test(t);
+    const negated = /\b(?:not|never|didn'?t|don'?t|isn'?t|wasn'?t|won'?t|can'?t|no one|nobody|unsure|not sure)\b|\bno\b/.test(t2);
     const yes = /\b(?:yes|yeah|yep|yup|go ahead|go for it|you can do it|of course you can|you can (?:kiss|sleep|have|do|go|suck|fuck)|it'?s a yes|i want you to (?:kiss|sleep|have|do|go|suck|fuck|enjoy)|absolutely(?: yes)?|have fun|do it|enjoy it|i approve|you have my (?:yes|blessing|permission))\b/.test(t);
     if (yes && !negated && !/\byes but\b\s*$/.test(t)) return 'yes';
     if (/^\s*(?:(?:lol|haha|ha|mm|hm+)\s+)?(?:ok|okay|sure|sure thing|fine)[.! ]*$/.test(t)) return 'yes';
@@ -590,18 +604,15 @@ export function advance(deck, plan, arc, { reply = '', user = '', sheetActs = ''
             if (beat.answer) break;
         }
         if (!reply) return { outcome: 'waiting', acts };
-        if (FIRST_ACT[beat.first] && replyActs.includes(FIRST_ACT[beat.first])) {
-            beat.happened = true;
-            beat.turns++;
-            return { outcome: 'contradicted', acts };
-        }
         beat.turns++;
+        const happened = FIRST_ACT[beat.first] && replyActs.includes(FIRST_ACT[beat.first]);
+        if (happened) beat.happened = true;
         if (beat.turns >= 3) {
             // asked, and asked once more plainly; without your answer the first simply doesn't happen tonight
-            setAside(deck, plan, arc, beat, messageId, rng, bull);
-            return { outcome: 'set aside, no answer', acts };
+            setAside(deck, plan, arc, beat, messageId);
+            return { outcome: happened ? 'contradicted, set aside' : 'set aside, no answer', acts };
         }
-        return { outcome: 'waiting', acts };
+        return { outcome: happened ? 'contradicted' : 'waiting', acts };
     }
     const beat = plan.beats[plan.at];
     if (beat?.kind === 'ask') {
@@ -648,7 +659,7 @@ export function advance(deck, plan, arc, { reply = '', user = '', sheetActs = ''
     return { outcome, acts };
 }
 /** No answer after asking twice: that first and everything past it is taken out; the night goes on inside what was agreed */
-function setAside(deck, plan, arc, ask, messageId, rng, bull) {
+function setAside(deck, plan, arc, ask, messageId) {
     const at = plan.beats.indexOf(ask);
     ask.done = messageId;
     ask.answer = 'none';
@@ -717,7 +728,7 @@ export function composeNote(deck, card, state, { alt = false, proposal = null } 
     if (beat.kind === 'ask') parts.push(...askLines(deck, card, state, beat, v));
     else if (beat.kind === 'arrive') {
         const begun = plan.midScene;
-        parts.push(mode === 'away' ? (begun ? `${v.she} is still with ${v.him}.` : `${v.she}'s time with ${v.him} is starting; nothing has happened yet.`) : (begun ? `${v.she} is still with you.` : `${v.she} is with you; nothing has happened yet.`));
+        parts.push(mode === 'away' ? (begun ? `${v.she} is still with ${v.him}.` : `${v.she} is with ${v.him}; nothing has happened yet.`) : (begun ? `${v.she} is still with you.` : `${v.she} is with you; nothing has happened yet.`));
         if (beat.item) parts.push(`The mood: ${it(beat.item)}.`);
         if (!card.bull && man) parts.push(manLine(deck, man, v));
         if (man?.drawnTo) parts.push(`What draws her to ${card.bull ? 'you' : 'him'}: ${it(item(deck, 'drawnTo', man.drawnTo))}.`);
@@ -749,7 +760,7 @@ export function composeNote(deck, card, state, { alt = false, proposal = null } 
     parts.push(GUARD[mode][k], CLOSE[k]);
     let note = parts.filter(Boolean).join(' ');
     while (words(note) > 95 && parts.length > 3) {
-        parts.splice(parts.length > 4 ? 1 : 0, 1);
+        parts.splice(1, 1);
         note = parts.filter(Boolean).join(' ');
     }
     return `[For this reply only: ${note}]`;
@@ -814,6 +825,26 @@ export function meetingStarts(card, { user = '', reply = '', pins = null }) {
     if (named && DATE_WORDS.test(reply)) return true;
     return named && actsIn(told(reply)).length > 0;
 }
+/** A state broken by hand or by an old version is mended, never thrown on */
+export function repairState(deck, card, state, rng = Math.random) {
+    const obj = (x) => x && typeof x === 'object' && !Array.isArray(x);
+    if (!obj(state.arc) || !obj(state.arc.ledger)) state.arc = newState(deck, card, { rng }).arc;
+    for (const k of LEDGER) if (!obj(state.arc.ledger[k])) state.arc.ledger[k] = { bf: false, other: false, firstWith: null, agreed: null, source: 'repaired' };
+    for (const k of ['yes', 'declined']) if (!obj(state.arc[k])) state.arc[k] = {};
+    if (!obj(state.memory)) state.memory = { used: {}, meeting: 0, recent: [] };
+    if (!obj(state.memory.used)) state.memory.used = {};
+    if (!Array.isArray(state.log)) state.log = [];
+    if (!obj(state.men)) state.men = {};
+    if (!obj(state.pins)) state.pins = {};
+    if (state.plan !== null && state.plan !== undefined && (!obj(state.plan) || !Array.isArray(state.plan.beats) || !Number.isInteger(state.plan.at) || state.plan.beats.some(b => !obj(b)))) state.plan = null;
+    if (state.man !== null && state.man !== undefined && !obj(state.man)) state.man = null;
+    return state;
+}
+/** A general go-ahead in your own words ("I approve", "you can reward him"): enough for a light first, never a heavy one */
+export function generalApproval(text) {
+    const t = String(text ?? '').toLowerCase().replace(/"[^"]*"|\*[^*]*\*/g, ' ');
+    return !/\?|\b(?:not|never|don'?t|didn'?t)\b/.test(t) && /\b(?:i approve|approving|approved|it'?s a yes|you have my (?:yes|blessing)|you can reward him|reward him)\b/.test(t);
+}
 /** A fresh chat's state: the arc from the card and the greeting the chat began with */
 export function newState(deck, card, { rng, greeting = -1 }) {
     return { v: 2, arc: { ledger: seedLedger(deck, card, { rng, greeting }), yes: {}, declined: {}, conditions: [], general: false, lastLeft: null },
@@ -835,6 +866,7 @@ function applyPins(deck, card, state, rng) {
     const p = state.plan;
     const pins = state.pins ?? {};
     if (!p || p.over) return;
+    if (pins.end) { p.over = true; state.pins = {}; return; }
     if (pins.skip && p.beats[p.at] && p.beats[p.at].kind !== 'ask') { p.beats[p.at].done = 'skipped'; p.at++; }
     if (pins.noTwist) p.beats = p.beats.filter((b, i) => i < p.at || b.kind !== 'twist');
     if (pins.photos === false) p.photos = {};
@@ -854,7 +886,10 @@ function applyPins(deck, card, state, rng) {
  * comes back ('' when nothing is on). state is the chat's own; recent: item ids from the card's last chats.
  */
 export function beforeReply({ deck, card, state, user = '', lastReply = '', sheetActs = '', rng, recent = [], messageId = null }) {
+    if (!isLibraryCard(card) && state.forced !== true) return '';
+    repairState(deck, card, state, rng);
     state.memory.recent = recent;
+    if (generalApproval(user)) state.arc.general = true;
     const L = state.arc.ledger;
     const pins = readPins(user);
     if (pins) state.pins = { ...state.pins, ...pins };
@@ -891,10 +926,12 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', shee
 }
 /** After a reply: the plan moves, her acts with him are noted while a meeting runs, echo is checked, the log grows */
 export function afterReply({ deck, card, state, note, reply, sheetActs = '', messageId = null, rng = Math.random }) {
+    if (!isLibraryCard(card) && state.forced !== true) return { outcome: 'none', acts: [], firsts: [], echo: [] };
+    repairState(deck, card, state, rng);
     const plan = state.plan && !state.plan.over && !state.home ? state.plan : null;
     const beat = plan?.beats[plan.at];
     const res = advance(deck, plan, state.arc, { reply, sheetActs, messageId, rng, bull: card.bull });
-    const firsts = plan && beat?.kind !== 'after' ? noteActs(state.arc.ledger, reply, { withWho: 'other', bare: !!plan.bare, partner: card.bull ? card.partner : '' }) : [];
+    const firsts = plan && beat?.kind !== 'after' ? noteActs(state.arc.ledger, reply, { withWho: 'other', bare: !!plan.bare, partner: card.bull ? card.partner : '', normal: !card.bull }) : [];
     if (plan && beat?.kind === 'after' && beat.item?.id) state.arc.lastLeft = beat.item.id;
     const echo = note ? echoed(note, reply) : [];
     state.reword = echo.length > 0;
