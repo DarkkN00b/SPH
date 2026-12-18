@@ -6138,11 +6138,14 @@ function storyCard() {
     const character = context.groupId ? null : context.characters[context.characterId];
     return character ? story().readCard(character, character.avatar, story().factsFor(storyCards, character.avatar)) : null;
 }
-/** The chat's state; new chats start from the card and the greeting they began with */
+/** The chat's state; a new one starts from the card, the greeting the chat began with, and a seed for its rolls */
 function storyState(card) {
     const context = getContext();
-    const greeting = Number(context.chat?.[0]?.swipe_id ?? -1);
-    context.chatMetadata[story().STORY_KEY] ??= story().newState(storyDeck, card, { rng: story().cryptoRandom, greeting: Number.isInteger(greeting) ? greeting : -1 });
+    if (!context.chatMetadata[story().STORY_KEY]) {
+        const greeting = Number(context.chat?.[0]?.swipe_id ?? -1);
+        const seed = Math.floor(story().cryptoRandom() * 4294967296);
+        context.chatMetadata[story().STORY_KEY] = story().freshState(storyDeck, card, { seed, greeting: Number.isInteger(greeting) ? greeting : -1, start: Math.max(1, (context.chat?.length ?? 1) - 1) });
+    }
     return context.chatMetadata[story().STORY_KEY];
 }
 /** Runs on the library's cards (in the cards file, with their rolls), or on a card in the file switched on by hand */
@@ -6178,7 +6181,12 @@ function storySheetAsk(sheet, messageId) {
         const context = getContext();
         const card = storyCard();
         const state = card?.facts ? context.chatMetadata?.[story().STORY_KEY] : null;
-        if (!storyActiveFor(card, state) || !state.plan || state.plan.over || context.chat[messageId]?.is_user) {
+        if (!storyActiveFor(card, state) || context.chat[messageId]?.is_user) {
+            return null;
+        }
+        // the state through this reply (a meeting that began with it counts)
+        story().sync(storyDeck, card, state, storyView(context.chat), messageId + 1, storyTurnOptions(card));
+        if (!state.plan || state.plan.over) {
             return null;
         }
         const part = story().sheetPart(card, state, { userName: context.name1 });
@@ -6225,35 +6233,43 @@ function storyPartOf(message) {
     }
     return record.value ?? null;
 }
-/** The replies since the state last took one in, each with the user message before it and its sheet's Story part */
-function storyPending(chat, applied, last) {
-    const pending = [];
-    const from = Math.max(1, (Number.isInteger(applied) ? applied : -1) + 1, last - 20);
-    for (let i = from; i <= last; i++) {
-        const message = chat[i];
-        if (!message || message.is_user || message.is_system) {
-            continue;
-        }
-        let user = '';
-        for (let j = i - 1; j >= 0 && chat[j] && !(!chat[j].is_user && !chat[j].is_system); j--) {
-            if (chat[j].is_user) {
-                user = String(chat[j].mes ?? '');
-                break;
-            }
-        }
-        // its time, from its Scene sheet (the extension's getPhotoHour reads a text stamp in the reply first)
-        const target = storySheetTarget();
-        const sheet = target ? getOwnNote(message, { id: target.id, importFrom: '' }) : null;
-        const text = String(message.mes ?? '');
-        pending.push({ id: i, user, part: storyPartOf(message), hour: getPhotoHour(text, sheet ? [{ value: sheet }] : []), time: String(sheet?.scene?.time ?? sheet?.time ?? ''), elapsed: String(sheet?.scene?.elapsed ?? ''), text });
+/** The chat as the story reads it: per message its words, swipe, Story part, and its Scene sheet's time and place */
+function storyView(chat) {
+    const target = storySheetTarget();
+    return chat.map((message) => {
+        const text = String(message?.mes ?? '');
+        const reply = !!message && !message.is_user && !message.is_system;
+        const sheet = reply && target ? getOwnNote(message, { id: target.id, importFrom: '' }) : null;
+        return { user: !!message?.is_user, system: !!message?.is_system, swipe: Number(message?.swipe_id) || 0, text, part: reply ? storyPartOf(message) : null,
+            hour: reply ? getPhotoHour(text, sheet ? [{ value: sheet }] : []) : -1, time: String(sheet?.scene?.time ?? sheet?.time ?? ''),
+            elapsed: String(sheet?.scene?.elapsed ?? ''), sheetPlace: String(sheet?.scene?.place ?? sheet?.place ?? '') };
+    });
+}
+/** What every turn of the replay reads besides the chat: the card's recent items (kept per meeting) and the pictures' place */
+function storyTurnOptions(card) {
+    const chat = getContext().chat;
+    return { recent: getSettings().story?.recent?.[card.name] ?? [], placeAt: (slot) => findLatestPlace(chat, slot) };
+}
+/** Brings the chat's state to the chat as it now reads (a swipe, an edit, a delete, another chat or branch); never awaited, never throws */
+function storySync(upto = null) {
+    if (!storyOn()) {
+        return;
     }
-    return pending;
+    try {
+        const context = getContext();
+        if (!storyDeck || !storyCards || !context.chat) return;
+        const card = storyCard();
+        const state = card?.facts ? context.chatMetadata?.[story().STORY_KEY] : null;
+        if (!storyActiveFor(card, state)) return;
+        const result = story().sync(storyDeck, card, state, storyView(context.chat), upto ?? context.chat.length, storyTurnOptions(card));
+        if (result.couldNot) console.warn(LOG_PREFIX, 'Story: could not rewind that far back; the story keeps its state');
+        if (result.error) console.error(LOG_PREFIX, 'Story', result.error);
+        saveStory();
+    } catch (error) {
+        console.error(LOG_PREFIX, 'Story', error);
+    }
 }
-const STATE_KEYS = ['plan', 'arc', 'men', 'man', 'pins', 'home', 'reword', 'memory', 'lastNote', 'log', 'appliedReply', 'place'];
-function snapshotOf(state) {
-    return JSON.stringify(Object.fromEntries(STATE_KEYS.map(k => [k, state[k] ?? null])));
-}
-/** Before each reply (from onBeforeReply, after the sheets it reads are written): the state as it was before this message slot, then the note */
+/** Before each reply (from onBeforeReply, after the sheets it reads are written): the state follows the chat up to this slot, then the note */
 async function storyBeforeReply(type) {
     const context = getContext();
     if (!storyOn() || type === 'quiet' || type === 'impersonate') {
@@ -6268,31 +6284,10 @@ async function storyBeforeReply(type) {
             return;
         }
         const chat = context.chat;
+        // Regenerate, swipe, continue: the state as it was before that reply (the replay finds it by the chat's content)
         const slot = type === 'swipe' || type === 'continue' ? chat.length - 1 : chat.length;
-        // Regenerate, swipe, continue: back to the state before that reply was first written
-        state.snapshots ??= {};
-        if (state.snapshots[slot]) Object.assign(state, JSON.parse(state.snapshots[slot]));
-        else state.snapshots[slot] = snapshotOf(state);
-        for (const key of Object.keys(state.snapshots)) if (Number(key) < slot - 6) delete state.snapshots[key];
-        let note = '';
-        if (type === 'continue' && state.lastNote?.messageId === slot) {
-            note = state.lastNote.note;
-        } else {
-            const last = slot - 1;
-            const user = chat[last]?.is_user ? String(chat[last].mes ?? '') : '';
-            const replyId = chat.slice(0, last + 1).findLastIndex(m => !m.is_user && !m.is_system);
-            // where they are: the Scene sheet's place at the latest reply, the latest picture's place, her latest replies
-            const replies = chat.slice(1, last + 1).filter(m => !m.is_user && !m.is_system).slice(-3).reverse().map(m => String(m.mes ?? ''));
-            const sheetPlace = String(chat[replyId]?.extra?.phone_photos_notes?.['gf-scene-and-mind']?.value?.scene?.place ?? '');
-            let picturePlace = '';
-            try { picturePlace = findLatestPlace(chat, slot); } catch { picturePlace = ''; }
-            note = story().beforeReply({ deck: storyDeck, card, state, user, lastReply: replyId > 0 ? String(chat[replyId]?.mes ?? '') : '',
-                rng: story().cryptoRandom, recent: getSettings().story?.recent?.[card.name] ?? [], messageId: slot,
-                sheetPlace, picturePlace, replies, greeting: String(chat[0]?.mes ?? ''), pending: storyPending(chat, state.appliedReply, last) });
-            state.lastNote = { messageId: slot, note };
-        }
-        const meeting = state.plan && !state.plan.over;
-        const rules = note && meeting ? story().rulesBlock(card) : '';
+        const note = story().liveNote(storyDeck, card, state, storyView(chat), slot, { continuing: type === 'continue', ...storyTurnOptions(card) });
+        const rules = note && state.lastNote?.meeting ? story().rulesBlock(card) : '';
         setStoryNote(note ? `${note}${rules ? `\n${rules}` : ''}` : '');
         saveStory();
     } catch (error) {
@@ -6316,9 +6311,10 @@ async function storyAfterReply(messageId) {
         if (!storyActiveFor(card, state)) {
             return;
         }
-        const result = story().afterReply({ deck: storyDeck, card, state, note: state.lastNote?.note ?? '', reply: String(message.mes ?? ''), messageId, rng: story().cryptoRandom });
-        if (result.echo.length) {
-            console.info(LOG_PREFIX, 'Story: the reply repeated the note; it is reworded next time', result.echo);
+        // the turn is taken in: the note before it and the reply (the same note, replayed from the chat)
+        story().sync(storyDeck, card, state, storyView(context.chat), messageId + 1, storyTurnOptions(card));
+        if (state.reword) {
+            console.info(LOG_PREFIX, 'Story: the reply repeated the note; it is reworded next time');
         }
         const settings = getSettings();
         const used = (state.plan?.beats ?? []).map(beat => beat.item?.id).filter(Boolean);
@@ -6326,23 +6322,6 @@ async function storyAfterReply(messageId) {
         settings.story.recent[card.name] = [...new Set([...used, ...(settings.story.recent[card.name] ?? [])])].slice(0, 30);
         context.saveSettingsDebounced();
         saveStory();
-    } catch (error) {
-        console.error(LOG_PREFIX, 'Story', error);
-    }
-}
-/** A deleted reply takes the story back to before it */
-function storyAfterDelete() {
-    if (!storyOn()) {
-        return;
-    }
-    try {
-        const context = getContext();
-        const state = context.chatMetadata?.[story().STORY_KEY];
-        const slot = context.chat.length;
-        if (state?.snapshots?.[slot]) {
-            Object.assign(state, JSON.parse(state.snapshots[slot]));
-            saveStory();
-        }
     } catch (error) {
         console.error(LOG_PREFIX, 'Story', error);
     }
@@ -6376,23 +6355,40 @@ async function storyCommand(text) {
     }
     const state = storyState(card);
     const words = rest.join(' ');
+    // a command for the next reply is kept with the chat's rolls, by its slot, so a replay applies it at the same point
+    const slot = context.chat.length;
+    const command = (change) => {
+        state.rolls.commands ??= {};
+        const cmd = state.rolls.commands[slot] ?? {};
+        state.rolls.commands[slot] = change(cmd) ?? cmd;
+    };
+    story().sync(storyDeck, card, state, storyView(context.chat), context.chat.length, storyTurnOptions(card));
     if (verb === 'off' || verb === 'on') state.off = verb === 'off';
     else if (verb === 'force') state.forced = true;
-    else if (verb === 'start') state.pins = { ...state.pins, start: true };
-    else if (verb === 'reroll') state.plan = null;
-    else if (verb === 'rerollhim' && state.man) { delete state.men[state.man.name || 'him']; state.man = null; state.plan = null; }
-    else if (verb === 'skip') state.pins = { ...state.pins, skip: true };
-    else if (verb === 'pin') state.pins = { ...state.pins, ...(story().readPins(`(${words})`) ?? {}) };
+    else if (verb === 'start') command(cmd => ({ ...cmd, pins: { ...(cmd.pins ?? {}), start: true } }));
+    else if (verb === 'reroll') command(cmd => ({ ...cmd, reroll: true }));
+    else if (verb === 'rerollhim' && state.man) {
+        const key = state.man.name || 'him';
+        delete state.rolls.men?.[key];
+        state.rolls.menRerolls = { ...(state.rolls.menRerolls ?? {}), [key]: (state.rolls.menRerolls?.[key] ?? 0) + 1 };
+        command(cmd => ({ ...cmd, rerollhim: true, reroll: true }));
+    } else if (verb === 'skip') command(cmd => ({ ...cmd, pins: { ...(cmd.pins ?? {}), skip: true } }));
+    else if (verb === 'pin') command(cmd => ({ ...cmd, pins: { ...(cmd.pins ?? {}), ...(story().readPins(`(${words})`) ?? {}) } }));
     else if (verb === 'ledger') {
         const entry = story().LEDGER.includes(rest[0]) ? state.arc.ledger[rest[0]] : null;
         if (!entry) {
             toastr.warning(`Unknown ledger item. Known: ${story().LEDGER.join(', ')}`, TOAST_TITLE);
             return '';
         }
+        // your own edit stands whatever is replayed
+        state.overrides ??= { ledger: {} };
+        const own = { ...(state.overrides.ledger[rest[0]] ?? {}) };
         for (const pair of rest.slice(1)) {
             const [key, value] = pair.split('=');
-            if (STORY_LEDGER_FIELDS.includes(key)) entry[key] = value === 'yes' ? true : value === 'no' ? false : (key === 'agreed' ? null : entry[key]);
+            if (STORY_LEDGER_FIELDS.includes(key)) own[key] = value === 'yes' ? true : value === 'no' ? false : (key === 'agreed' ? null : entry[key]);
         }
+        state.overrides.ledger = { ...state.overrides.ledger, [rest[0]]: own };
+        Object.assign(entry, own);
     } else if (verb === 'show' || !verb) {
         const why = story().whyNot(card);
         const edited = await context.callGenericPopup(`${why ? `${why} ` : ''}Story for this chat (edit and save, or close):`, context.POPUP_TYPE.INPUT, JSON.stringify({ plan: state.plan, man: state.man, men: state.men, arc: state.arc, pins: state.pins, memory: state.memory, log: state.log }, null, 1), { rows: 20, wide: true });
@@ -6400,8 +6396,11 @@ async function storyCommand(text) {
             let next = null;
             try { next = JSON.parse(edited); } catch { next = null; }
             const merged = next && typeof next === 'object' && !Array.isArray(next) && { ...state, ...next };
-            if (merged && story().validState(merged)) Object.assign(state, next);
-            else toastr.warning('That doesn\'t fit the story\'s shape; nothing changed.', TOAST_TITLE);
+            if (merged && story().validState(merged)) {
+                Object.assign(state, next);
+                // your edit is where the story now begins: nothing before it is replayed over it
+                story().rebase(state, context.chat.length, story().chainKeys(storyView(context.chat))[context.chat.length]);
+            } else toastr.warning('That doesn\'t fit the story\'s shape; nothing changed.', TOAST_TITLE);
         }
     }
     saveStory();
@@ -6452,7 +6451,10 @@ async function initStory() {
         storyShowStatus();
     });
     context.eventSource.on(context.eventTypes.MESSAGE_RECEIVED, (messageId) => { storyAfterReply(Number(messageId)); });
-    if (context.eventTypes.MESSAGE_DELETED) context.eventSource.on(context.eventTypes.MESSAGE_DELETED, () => storyAfterDelete());
+    // the state follows the chat: a swipe, an edit, a delete, another chat or a branch (each returns at once when switched off)
+    for (const eventName of ['MESSAGE_SWIPED', 'MESSAGE_EDITED', 'MESSAGE_DELETED', 'MESSAGE_UPDATED', 'CHAT_CHANGED', 'CHAT_CREATED']) {
+        if (context.eventTypes[eventName]) context.eventSource.on(context.eventTypes[eventName], () => storySync());
+    }
     const { SlashCommandParser, SlashCommand, SlashCommandArgument, ARGUMENT_TYPE } = context;
     SlashCommandParser?.addCommandObject?.(SlashCommand.fromProps({
         name: 'ppstory',

@@ -1238,15 +1238,32 @@ export function newState(deck, card, { rng, greeting = -1 }) {
         men: {}, man: null, plan: null, pins: {}, memory: { used: {}, meeting: 0, recent: [] }, log: [], reword: false, home: false, homeTrack: null, appliedReply: -1,
         clock: { day: 0, part: 'evening', hour: null, weekday: null, from: 'start' }, withHim: '' };
 }
-function startMeeting(deck, card, state, { user, lastReply, rng, messageId, midScene }) {
+function startMeeting(deck, card, state, { user, lastReply, rng, messageId, midScene, recent = [] }) {
     const named = (card.men ?? []).find(m => new RegExp(`\\b${esc(m.name)}\\b`, 'i').test(`${user}\n${lastReply}`));
     const who = card.bull ? { name: 'you', looks: '' } : (named ?? { name: '', looks: '' });
-    state.men[who.name || 'him'] ??= rollMan(deck, { rng, bull: card.bull, name: who.name, cardLooks: who.looks, memory: state.memory, herAge: card.age });
-    state.man = state.men[who.name || 'him'];
+    const key = who.name || 'him';
+    // the rolls are kept for the chat (state.rolls, never rewound): the same man and the same night come back on a replay
+    const rolls = obj(state.rolls) ? state.rolls : null;
+    const n = state.memory.meeting;
+    if (rolls) {
+        rolls.men ??= {};
+        rolls.meetings ??= {};
+        rolls.meetings[n] ??= { recent: [...(recent ?? [])].slice(0, 30), reroll: 0 };
+        state.memory.recent = rolls.meetings[n].recent;
+        if (!state.men[key]) {
+            rolls.men[key] ??= rollMan(deck, { rng: seededRandom(hash32(`${state.seed}|man|${key}|${rolls.menRerolls?.[key] ?? 0}`)), bull: card.bull, name: who.name, cardLooks: who.looks, memory: state.memory, herAge: card.age });
+            state.men[key] = { ...structuredClone(rolls.men[key]), meetings: 0 };
+        }
+    } else {
+        state.memory.recent = recent ?? [];
+        state.men[key] ??= rollMan(deck, { rng, bull: card.bull, name: who.name, cardLooks: who.looks, memory: state.memory, herAge: card.age });
+    }
+    state.man = state.men[key];
     // a yes is for tonight: a new meeting starts with none
     state.arc.yes = {};
     state.arc.conditions = [];
-    state.plan = buildPlan(deck, card, state.arc, { rng, man: state.man, memory: state.memory, pins: state.pins, midScene, place: state.place });
+    const planRng = rolls ? seededRandom(hash32(`${state.seed}|meeting|${n}|${rolls.meetings[n].reroll ?? 0}`)) : rng;
+    state.plan = buildPlan(deck, card, state.arc, { rng: planRng, man: state.man, memory: state.memory, pins: state.pins, midScene, place: state.place });
     state.plan.firstMeeting = (state.man.meetings ?? 0) === 0;
     state.plan.started = messageId;
     state.man.meetings = (state.man.meetings ?? 0) + 1;
@@ -1288,7 +1305,7 @@ function applyPins(deck, card, state, rng) {
  * One reply since the last note, with its sheet's Story part (part; null when there is none): the ledger takes what
  * actually happened, the plan moves, and she is still with him or not. Nothing is assumed without a sheet.
  */
-export function applyReply(deck, card, state, { id = null, user = '', part = null, hour = -1, time = '', elapsed = '', text = '' } = {}, rng = Math.random) {
+export function applyReply(deck, card, state, { id = null, user = '', part = null, hour = -1, time = '', elapsed = '', text = '' } = {}, rng = Math.random, slot = null) {
     if (Number.isInteger(id)) state.appliedReply = id;
     state.clock = tickClock(state.clock, { hour, time, elapsed, text });
     const plan = state.plan && !state.plan.over && !state.home ? state.plan : null;
@@ -1309,9 +1326,8 @@ export function applyReply(deck, card, state, { id = null, user = '', part = nul
     if (outcome?.where) state.sheetWhere = outcome.where;
     // the meeting ends when the story has her leave him or come home, never because the beats ran out or midnight passed
     if (outcome?.withHim === 'left him') endMeeting(state, 'the Scene sheet');
-    const entry = [...state.log].reverse().find(e => e.messageId === id);
-    const facts = { outcome: res.outcome, sheet: !!outcome, firsts, answer: outcome?.answer ? `${outcome.answer.about} ${outcome.answer.is}` : null };
-    if (entry) Object.assign(entry, facts); else state.log.push({ messageId: id, beat: beat?.kind ?? null, first: beat?.first ?? null, note: '', echo: [], ...facts });
+    // what the reply did, logged by the turn that took it in (a rewind drops the turns after its point, and their lines)
+    state.log.push({ messageId: id, turn: slot, taken: true, beat: beat?.kind ?? null, first: beat?.first ?? null, outcome: res.outcome, sheet: !!outcome, firsts, answer: outcome?.answer ? `${outcome.answer.about} ${outcome.answer.is}` : null });
     if (state.log.length > LOG_CAP) state.log.splice(0, state.log.length - LOG_CAP);
     return outcome;
 }
@@ -1324,10 +1340,9 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
     if (!card?.facts || (!isLibraryCard(card) && state.forced !== true)) return '';
     repairState(deck, card, state, rng);
     state.sheetWhere = '';
-    for (const p of (Array.isArray(pending) ? pending : []).slice(-20)) applyReply(deck, card, state, p, rng);
+    for (const p of (Array.isArray(pending) ? pending : []).slice(-20)) applyReply(deck, card, state, p, rng, messageId);
     const seen = readPlace({ user, sheetPlace: state.sheetWhere || sheetPlace, picturePlace, replies: replies ?? [lastReply], greeting, bull: card.bull });
     if (seen.known || !state.place) state.place = seen;
-    state.memory.recent = recent;
     if (timeWords(user)) state.clock = tickClock(state.clock, { text: user, from: 'your message' });
     const pins = readPins(user);
     if (pins) state.pins = { ...state.pins, ...pins };
@@ -1352,7 +1367,7 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
     if (state.home) return no ? '' : homeNote(deck, card, state, rng, !!state.reword);
     if (!state.plan || state.plan.over) {
         const mid = card.bull && BULL_TOUCH.test(user);
-        if (!no && meetingStarts(card, { user, reply: lastReply, pins })) startMeeting(deck, card, state, { user, lastReply, rng, messageId, midScene: mid });
+        if (!no && meetingStarts(card, { user, reply: lastReply, pins })) startMeeting(deck, card, state, { user, lastReply, rng, messageId, midScene: mid, recent });
     } else applyPins(deck, card, state, rng);
     if (state.arc.bareRaised && askBare(deck, card, state, rng)) state.arc.bareRaised = false;
     if (!state.plan || state.plan.over) return '';
@@ -1372,7 +1387,7 @@ export function afterReply({ deck, card, state, note, reply, messageId = null, r
     const beat = plan?.beats[plan.at];
     const echo = note ? echoed(note, reply) : [];
     state.reword = echo.length > 0;
-    state.log.push({ messageId, beat: beat?.kind ?? null, first: beat?.first ?? null, note, echo: echo.slice(0, 3) });
+    state.log.push({ messageId, turn: messageId, beat: beat?.kind ?? null, first: beat?.first ?? null, note, echo: echo.slice(0, 3) });
     if (state.log.length > LOG_CAP) state.log.splice(0, state.log.length - LOG_CAP);
     return { echo };
 }
@@ -1459,4 +1474,164 @@ export function checkDeck(deck) {
         if (!Array.isArray(deck.tables[t]) || !deck.tables[t].length || !deck.tables[t].every(i => obj(i) && typeof i.id === 'string')) return `the story deck's table ${t} is missing or broken`;
     }
     return '';
+}
+
+// ---------------------------------------------------------------------------------------------------- the state follows the chat
+// The state is a replay of the chat as it stands. Every turn (the note before a reply, and the reply taken in) is a
+// function of the messages before it, the chat's seed and its kept rolls (the men, each meeting's draws, your commands),
+// so it comes out the same however often it runs. Snapshots are keyed by the content of the chat up to their point (a
+// chain of fingerprints: text, swipe, the Story part and the time of each message), not by an index; after a swipe, an
+// edit or a delete the newest snapshot still on the chat is restored and the turns after it are replayed as they now read.
+export const REPLAY_MAX = 40;
+export const SNAP_MAX = 12;
+export const SNAP_BYTES = 64 * 1024;
+/** Kept outside the replay: the seed, the rolls, your commands and edits, the snapshots, the switches, the last note, the log */
+const OUTSIDE = ['seed', 'start', 'rolls', 'snaps', 'at', 'off', 'forced', 'lastNote', 'overrides', 'baseJson', 'log', 'snapshots'];
+/** A 32-bit hash (FNV-1a) as text */
+export function hash32(text) {
+    let h = 0x811c9dc5;
+    const s = String(text ?? '');
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193) >>> 0;
+    return h >>> 0;
+}
+/**
+ * One message as the story reads it: { user, system, swipe, text, part (its Story part, null when none or stale), hour,
+ * time, elapsed, sheetPlace }. Its fingerprint changes with anything the story reads of it.
+ */
+export function fingerprint(m) {
+    return hash32(JSON.stringify([!!m?.user, !!m?.system, m?.swipe ?? 0, String(m?.text ?? ''), m?.part ?? null, m?.hour ?? -1, m?.time ?? '', m?.elapsed ?? '', m?.sheetPlace ?? ''])).toString(36);
+}
+/** keys[k]: the chat's content up to message k (not included); keys[0] is the empty chat */
+export function chainKeys(view, upto = view.length) {
+    const keys = ['0'];
+    for (let i = 0; i < upto && i < view.length; i++) keys.push(hash32(`${keys[i]}|${fingerprint(view[i])}`).toString(36));
+    return keys;
+}
+const replayable = (state) => Object.fromEntries(Object.entries(state).filter(([k]) => !OUTSIDE.includes(k)));
+/** Your own edits (/ppstory ledger) stand whatever is replayed */
+function applyOverrides(state) {
+    for (const [k, e] of Object.entries(state.overrides?.ledger ?? {})) if (state.arc?.ledger?.[k] && obj(e)) Object.assign(state.arc.ledger[k], e);
+}
+function restoreFrom(state, json) {
+    for (const k of Object.keys(state)) if (!OUTSIDE.includes(k)) delete state[k];
+    Object.assign(state, JSON.parse(json));
+    applyOverrides(state);
+}
+/** A new chat's state: its seed (the rolls come from it), where the story begins, nothing rolled yet */
+export function freshState(deck, card, { seed, greeting = -1, start = 1 }) {
+    const s = { ...newState(deck, card, { rng: seededRandom(hash32(`${seed}|ledger`)), greeting }), seed: seed >>> 0, start, rolls: { men: {}, meetings: {}, commands: {}, menRerolls: {} }, snaps: [], at: null, overrides: { ledger: {} } };
+    s.at = { len: start, key: null };
+    return s;
+}
+/** The state where the story begins (the edited one after a /ppstory show edit) */
+function resetToBase(deck, card, state, view) {
+    if (typeof state.baseJson === 'string') { restoreFrom(state, state.baseJson); return; }
+    const fresh = freshState(deck, card, { seed: state.seed, greeting: Number(view[0]?.swipe ?? -1), start: state.start });
+    restoreFrom(state, JSON.stringify(replayable(fresh)));
+}
+function takeSnapshot(state, len, key) {
+    const json = JSON.stringify(replayable(state));
+    if (json.length > SNAP_BYTES) return;
+    state.snaps = [...(state.snaps ?? []).filter(s => s.len !== len), { len, key, json }].sort((a, b) => a.len - b.len).slice(-SNAP_MAX);
+}
+/** The user message just before message i (none when a reply comes before it) */
+function userBefore(view, i) {
+    for (let j = i - 1; j >= 0; j--) {
+        if (view[j]?.system) continue;
+        return view[j]?.user ? String(view[j].text ?? '') : '';
+    }
+    return '';
+}
+const isReply = (m) => !!m && !m.user && !m.system;
+/** The note before message R (the reply slot), from the messages before it; your commands for that slot apply first */
+export function turnBefore(deck, card, state, view, R, { recent = [], placeAt = null } = {}) {
+    const cmd = state.rolls?.commands?.[R];
+    if (obj(cmd)) {
+        if (cmd.reroll) { state.plan = null; state.pins = { ...state.pins, start: true }; }
+        if (cmd.rerollhim && state.man?.name !== undefined) { const k = state.man.name || 'him'; delete state.men[k]; state.man = null; state.plan = null; }
+        if (obj(cmd.pins)) state.pins = { ...state.pins, ...cmd.pins };
+    }
+    const pending = [];
+    for (let i = Math.max(1, (state.appliedReply ?? -1) + 1, R - 20); i < R; i++) {
+        const m = view[i];
+        if (isReply(m)) pending.push({ id: i, user: userBefore(view, i), part: m.part ?? null, hour: m.hour ?? -1, time: m.time ?? '', elapsed: m.elapsed ?? '', text: m.text ?? '' });
+    }
+    let last = -1;
+    for (let i = R - 1; i >= 1; i--) if (isReply(view[i])) { last = i; break; }
+    const replies = [];
+    for (let i = R - 1; i >= 1 && replies.length < 3; i--) if (isReply(view[i])) replies.push(String(view[i].text ?? ''));
+    let picturePlace = '';
+    try { picturePlace = placeAt ? String(placeAt(R) ?? '') : ''; } catch { picturePlace = ''; }
+    return beforeReply({ deck, card, state, user: view[R - 1]?.user ? String(view[R - 1].text ?? '') : '', lastReply: last > 0 ? String(view[last].text ?? '') : '',
+        rng: seededRandom(hash32(`${state.seed}|step|${R}`)), recent, messageId: R, sheetPlace: last > 0 ? String(view[last].sheetPlace ?? '') : '', picturePlace, replies, greeting: String(view[0]?.text ?? ''), pending });
+}
+/**
+ * Brings the state to the chat as it now reads, up to message `target` (not included): from where it is when nothing
+ * before has changed, else from the newest snapshot still on the chat (or the start), replaying the turns after it.
+ * A change further back than the snapshots and the replay window: the state is kept and "could not rewind" is logged.
+ * Never throws; returns what it did.
+ */
+export function sync(deck, card, state, view, target, opts = {}) {
+    const out = { replayed: 0, rewound: false, couldNot: false };
+    try {
+        if (!Array.isArray(view) || target < 0) return out;
+        target = Math.min(target, view.length);
+        const keys = chainKeys(view, target);
+        if (!Array.isArray(state.snaps)) state.snaps = [];
+        const start = Math.min(Math.max(1, Number(state.start) || 1), Math.max(1, target));
+        let from = null;
+        if (obj(state.at) && Number.isInteger(state.at.len) && state.at.len >= start && state.at.len <= target && (state.at.key === keys[state.at.len] || (state.at.key === null && state.at.len === start))) from = state.at.len;
+        if (from === null) {
+            out.rewound = true;
+            const snap = state.snaps.filter(s => s.len >= start && s.len <= target && keys[s.len] === s.key).sort((a, b) => b.len - a.len)[0];
+            const len = snap ? snap.len : start;
+            if (target - len > REPLAY_MAX) {
+                state.log = [...(state.log ?? []), { messageId: target, turn: target, key: keys[target], note: '', outcome: 'could not rewind' }].slice(-LOG_CAP);
+                state.at = { len: target, key: keys[target] };
+                out.couldNot = true;
+                return out;
+            }
+            if (snap) restoreFrom(state, snap.json); else resetToBase(deck, card, state, view);
+            // the log keeps only the lines of turns still on the chat as it now reads
+            state.log = (state.log ?? []).filter(e => Number.isInteger(e.turn) && e.turn < len && e.key === keys[e.turn + 1]);
+            from = len;
+        }
+        if (target - from > REPLAY_MAX && !out.rewound) {
+            // too far to catch up (the story was off for a long stretch): it begins again from here
+            state.start = target; state.at = { len: target, key: keys[target] };
+            return out;
+        }
+        for (let R = from; R < target; R++) {
+            if (!isReply(view[R])) continue;
+            takeSnapshot(state, R, keys[R]);
+            const note = turnBefore(deck, card, state, view, R, opts);
+            afterReply({ deck, card, state, note, reply: String(view[R].text ?? ''), messageId: R });
+            for (const e of state.log) if (e.turn === R && e.key === undefined) e.key = keys[R + 1];
+            out.replayed++;
+        }
+        state.at = { len: target, key: keys[target] };
+    } catch (error) {
+        out.error = String(error?.message ?? error);
+    }
+    return out;
+}
+/**
+ * The note for the reply about to be written at `slot`: the state is brought to the chat up to it, then the turn runs on
+ * a copy (the reply isn't there yet; the state takes the turn in once it is). Continue reuses the last note.
+ */
+export function liveNote(deck, card, state, view, slot, { continuing = false, ...opts } = {}) {
+    sync(deck, card, state, view, slot, opts);
+    const key = chainKeys(view, slot)[slot];
+    if (continuing && state.lastNote?.slot === slot && state.lastNote?.key === key) return state.lastNote.note;
+    const work = { ...structuredClone(replayable(state)), seed: state.seed, start: state.start, rolls: state.rolls, overrides: state.overrides, off: state.off, forced: state.forced, log: [] };
+    const note = turnBefore(deck, card, work, view, slot, opts);
+    state.lastNote = { slot, key, note, meeting: !!(work.plan && !work.plan.over) };
+    return note;
+}
+/** Your hand edit of the state (/ppstory show): the story now begins there; earlier snapshots no longer apply */
+export function rebase(state, len, key) {
+    state.baseJson = JSON.stringify(replayable(state));
+    state.start = len;
+    state.snaps = [];
+    state.at = { len, key };
 }
