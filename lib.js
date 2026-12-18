@@ -5910,31 +5910,32 @@ const TOY_TAG = /^(?:dildo|huge dildo|double dildo|dildo riding|vibrator|sex toy
 /** His cock said to be small or average ("his small cock", "an average-sized dick", "his cock is average") */
 const SMALL_COCK_SAID = /\b(?:small|smaller|little|tiny|short|shorter|average|average-sized|average-size|modest|normal-sized|normal-size|thin|skinny)(?:,?\s+(?:and\s+)?(?:hard|erect|uncut|cut|pale|dark|pink|wet|slick|soft))*\s+(?:cock|dick|penis|shaft|member|erection|manhood)s?\b(?!-)|\b(?:cock|dick|penis)\s+(?:is|was|looks|seems)\s+(?:(?:so|quite|rather|pretty|fairly|a bit|kind of|just)\s+)?(?:small|average|tiny|modest|normal)\b/i;
 
+/** ...said of one man by his name or his role ("Tom's huge cock", "her boyfriend's thick shaft"), what comes right before it */
+const WHOSE_SAID = /(?:\b[A-Z][a-z]+|\b(?:[Tt]he|[Hh]er|[Yy]our) (?:[Bb]ull|boyfriend|husband|fianc[eé]e?|partner|lover))['’]s\s+$/;
+
 /**
- * His cock bigger, with the Penis Size Slider (its preset's "his cock made bigger"): on a Bull card when the man in it is
- * you (there you are the man she picked), and wherever the words make him big: this picture's description, or his looks
- * as hisLooks reads them (his base prompt, the Looks sheet's where it filled one in, or yours). Only with his cock in the
- * picture (as wetCock reads it; a toy's words aren't his), his body drawn (not shadowMan's silhouette), the description not
- * saying it's small or average, and never your own body through your own eyes, except on a Bull card: there you are the
- * Bull, and the cock in your own view is his (the user's call, 2026-12-19). Then huge penis is in the prompt; the writer's large or small
- * penis becomes it only when the words say big (the Bull alone keeps a large one beside it, and leaves a small one tagged
- * with nothing said as it is). The tag "large penis" in his looks is a tag, not words that make him big. With two men or
- * more in it, whose cock is whose can't be told, and the Bull card alone doesn't make it bigger
+ * His cock bigger where the words make him big, with the Penis Size Slider (its preset's "his cock made bigger"): this
+ * picture's description, or his looks as hisLooks reads them (his base prompt, the Looks sheet's where it filled one in,
+ * or yours), say it of his cock (huge, big, thick, massive, long…, well hung, or bigger than her boyfriend or a man by
+ * name). In any view, his own included, on any card: the cock in view is the one the words describe. A Bull card alone
+ * doesn't make him bigger (the user's call, 2026-12-19: no card makes size the other man's edge). Bare measurements
+ * ("16.5cm long") and the tag "large penis" in his looks are not words that make him big. Only with his cock in the
+ * picture (as wetCock reads it; a toy's words aren't his), his body drawn (not shadowMan's silhouette) and the description
+ * not saying it's small or average. With two men or more tagged, only the description's size said of one of them by name
+ * or role counts ("Tom's huge cock"): his looks or "his" can't tell which of them it is. Then huge penis is in the prompt,
+ * in place of the writer's large or small penis
  * @param {string} prompt
- * @param {{ description?: string, looks?: string, bullCard?: boolean, you?: boolean, yourEyes?: boolean }} [about] bullCard:
- *   a Bull card; you: the man in it is you (no man of her cast is); yourEyes: the picture is through your eyes
+ * @param {{ description?: string, looks?: string }} [about]
  * @returns {{ prompt: string, big: boolean }}
  */
-export function penisSize(prompt, { description = '', looks = '', bullCard = false, you = false, yourEyes = false } = {}) {
+export function penisSize(prompt, { description = '', looks = '' } = {}) {
     const same = { prompt: String(prompt ?? ''), big: false };
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const rest = start < 0 ? [] : all.slice(start);
     const has = (/** @type {RegExp} */ pattern) => tags.some(tag => pattern.test(tag));
-    // (your own view, through your eyes or the pov camera's tag that isn't hers: not on a Bull card, where you are the Bull
-    // and the cock in view is yours)
-    if ((you && !bullCard && (yourEyes || (has(/^pov$/i) && !has(/^female pov$/i)))) || has(/^silhouette$/i)) {
+    if (has(/^silhouette$/i)) {
         return same;
     }
     const facts = sceneFacts(prompt, description);
@@ -5945,11 +5946,12 @@ export function penisSize(prompt, { description = '', looks = '', bullCard = fal
         return same;
     }
     const his = String(looks ?? '').split(',').filter(tag => !/^\s*large penis\s*$/i.test(tag)).join(',');
-    const big = [said, his].some(text => BIG_COCK_SAID.test(text) || BIGGER_THAN_SAID.test(text));
-    if ((!big && !(bullCard && you && !has(/^(?:[2-9]\+?boys|multiple boys)$/i))) || (!big && has(/^small penis$/i))) {
+    const named = [...said.matchAll(new RegExp(BIG_COCK_SAID.source, 'gi'))].some(match => WHOSE_SAID.test(said.slice(0, match.index)));
+    const big = has(/^(?:[2-9]\+?boys|multiple boys)$/i) ? named : [said, his].some(text => BIG_COCK_SAID.test(text) || BIGGER_THAN_SAID.test(text));
+    if (!big) {
         return same;
     }
-    const sized = big ? tags.map(tag => (/^(?:large|small) penis$/i.test(tag) ? 'huge penis' : tag)) : tags;
+    const sized = tags.map(tag => (/^(?:large|small) penis$/i.test(tag) ? 'huge penis' : tag));
     const kept = sized.filter((tag, at) => tag.toLowerCase() !== 'huge penis' || sized.findIndex(own => own.toLowerCase() === 'huge penis') === at);
     if (!kept.some(tag => tag.toLowerCase() === 'huge penis')) {
         const penis = kept.findIndex(tag => HIS_PENIS_TAG.test(tag));
@@ -8967,9 +8969,9 @@ export const LORA_PRESETS = [
     // his cock bigger, its trigger "penis" optional. On P74 (2026-12-19, 2 seeds): the slider alone at 0.6 changed nothing
     // 2 of 2, at 1.2 (Kyrune's cap) a little bigger 1 of 2; the tag huge penis alone bigger 2 of 2 (Danbooru 18,335 posts;
     // large penis 49,588); the tag with the slider at 1.2 the biggest 2 of 2, though once the view turned into his. So it
-    // goes only with the tag: penisSize puts huge penis in and says "his cock made bigger" on a Bull card or where the
-    // words make him big (the user's call, "Pen size on the Bull cards: yes"; there you are the Bull, so your own view too). On
-    // Clara-Bull's frenulum lick from the side (2 seeds, the same day) bigger 2 of 2, the view, her pose and her body as they were
+    // goes only with the tag: penisSize puts huge penis in and says "his cock made bigger" where the words make him big, in
+    // any view (the user's call, 2026-12-19: by the words only, a Bull card alone no longer). Drawn on Clara-Bull's frenulum
+    // lick from the side the same day (2 seeds): bigger 2 of 2, the view, her pose and her body as they were
     { label: 'Penis Size Slider', match: /^pen(?:is)?[\s_-]*size\b/i, architecture: 'anima', when: 'his cock made bigger', add: 'huge penis', strength: 1.2 },
     // Silhouette Sex (civitai.com/models/830722, v1.0 Anima; the user's upload "Silouhette s 2"): the two of them as dark
     // shapes against a lit curtain or window. The plain model already did the lamp-lit curtain; against a night window it
