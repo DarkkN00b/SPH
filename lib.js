@@ -1344,10 +1344,11 @@ export function kindTagsFor(prompt, kindTags, description = '') {
  *   whoever holds it is a woman, whether only their hands show, whether it's the sender's view of themself with no one
  *   else in it (no one to look at the viewer), and self: whether it's the sender's own view at all (someone else in it
  *   too), which looking down is at herself; alone: only one person is in a picture no one holds the camera for, so it
- *   can be as close as the writer has it
+ *   can be as close as the writer has it; setDown: where a phone set down stands, by the description and the Camera line
+ *   (see standsAt)
  * @returns {{ prompt: string, negative: string[] }}
  */
-export function fixCamera(prompt, mode, { female = false, hands = false, own = false, self = own, alone = false } = {}) {
+export function fixCamera(prompt, mode, { female = false, hands = false, own = false, self = own, alone = false, setDown = { description: '', line: '' } } = {}) {
     // Held by someone, eye contact is with them; propped up, it's between the two in it
     const tags = mode && mode !== 'propped' && !own ? eyesOnCamera(splitTags(prompt)) : splitTags(prompt);
     const shortPhone = tag => PHONE_WORD.test(tag) && tag.split(/\s+/).length <= 7;
@@ -1422,7 +1423,7 @@ export function fixCamera(prompt, mode, { female = false, hands = false, own = f
             || (close ? /^(?:landscape|landscape orientation)$/i : /^(?:close-up|portrait|faceless male|faceless female|head out of frame|landscape|landscape orientation)$/i).test(tag));
         // (sex isn't made a wide shot: drawn wide from a phone set down, they came out small and the act lost)
         const framed = close || kept.some(tag => /^(?:wide shot|very wide shot|full body|cowboy shot)$/i.test(tag)) || sceneFacts(kept.join(', ')).intercourse;
-        return { prompt: (framed ? kept : ensure(kept, ['wide shot'])).join(', '), negative: ['holding phone', 'selfie', 'pov', 'pov hands', ...(close ? [] : ['close-up'])] };
+        return { prompt: standsAt((framed ? kept : ensure(kept, ['wide shot'])).join(', '), setDown.description, setDown.line), negative: ['holding phone', 'selfie', 'pov', 'pov hands', ...(close ? [] : ['close-up'])] };
     }
     if (mode === 'other') {
         // Whoever took it isn't in it: no selfie, and none of their own hands or body
@@ -1430,6 +1431,69 @@ export function fixCamera(prompt, mode, { female = false, hands = false, own = f
         return { prompt: dropTags(tags, tag => SELFIE_TAG.test(tag) || /^mirror selfie$/i.test(tag) || /^(?:female pov|pov hands)$/i.test(tag)).join(', '), negative: ['selfie'] };
     }
     return { prompt, negative: [] };
+}
+
+/** What a phone set down stands on, in the words about it ("propped on the dresser", "against his alarm clock on the locker") */
+const SUPPORT = /\b(?:on top of|on|against|in|atop|inside)\s+(?:(?:the|a|an|its|her|his|my|their|\p{Lu}\p{Ll}+['’]s)\s+)?((?:[\w-]+\s+){0,2}?(?:chest of drawers|bedside table|night ?stand|dressing[- ]table(?: mirror)?|book ?shelf|bookcase|shelf|shelves|ledge|window ?sill|sill|dresser|drawers|desk|counter|worktop|table|lamp|luggage (?:net|rack)|bowl|rack|mirror|tripod|wardrobe|cupboard|box|stand|chair|stool|cushion|rail|sink|locker|alarm clock|speaker|books))\b/giu;
+/** ...up high, or low on the floor; anything else stands at about waist height */
+const STANDS_HIGH = /\btop of (?:the|a) (?:wardrobe|cupboard|fridge|cabinet|bookcase|bookshelf|shelf|shelves|door)\b|\b(?:luggage (?:net|rack)|(?:high|top) shelf|shelf (?:above|over)|overhead|ceiling|mounted|high up|up high)\b/i;
+const STANDS_LOW = /\b(?:floor|floorboards|ground|rug|carpet)\b/i;
+/** The angle tags of a height, the model's and the writer's own */
+const HIGH_VIEW = /^(?:from above|high angle|(?:from )?slightly (?:from )?above|slight angle from above|from high above)$/i;
+const LOW_VIEW = /^(?:from below|low angle|from slightly below)$/i;
+
+/**
+ * A phone set down sees from where it stands, and what it stands on isn't in the picture: in the user's real frames the
+ * dresser, bookshelf or tripod it stood on was scenery in 15 of 25 (a tripod drawn in front of her), and the writer's
+ * "from above" or "slightly above" was in 17 of 25 wherever it stood (drawn looking down on them, close). From the
+ * words that set it down (the description's and the Camera line's): the thing it stands on leaves the tags and the
+ * sentence unless the description shows it elsewhere, and the angle is the height they give: from above only up high (a
+ * shelf, the top of the wardrobe, a luggage net), from below on the floor, else level (straight-on, unless it's from
+ * the side or behind). Words that set nothing down leave it as it is.
+ * @param {string} prompt
+ * @param {string} [description]
+ * @param {string} [line] The Camera line, all of it about the camera
+ * @returns {string}
+ */
+export function standsAt(prompt, description = '', line = '') {
+    // (the parts about the camera, not a phone in the picture: "a phone with a glowing pink slider lying on the pillow";
+    // and where it's seen from: "from a moving box at the foot of the mattress")
+    const parts = String(description ?? '').split(/[,;.]|\s[—–-]\s/);
+    const setDown = `${description} ${line}`;
+    const camera = [String(line ?? ''), ...parts.filter(part => (/\b(?:phone|camera|tripod)\b/i.test(part) && /\b(?:seen|still|recording|filming|from|propped|wedged|set|stands|standing|stood|sits|rests|leaning|perched|tripod|up)\b/i.test(part) && !/\b(?:with a|glowing|screen|face down)\b/i.test(part))
+        || /^\s*(?:seen |taken |shot )?from (?:on top of )?(?:a|an|the)\s/i.test(part))].join('. ');
+    // (by its whole name, "dumbbell rack", that the description may show elsewhere; its last word in the tags: "wooden dresser")
+    const supports = [...[...camera.matchAll(SUPPORT)].map(match => match[1].trim().toLowerCase()), ...(/\btripod\b/i.test(camera) ? ['tripod'] : [])];
+    // (the description's own "taken from above" too)
+    const height = STANDS_HIGH.test(camera) || /\bfrom (?:high |directly )?above\b/i.test(setDown) ? 'high' : STANDS_LOW.test(camera) || /\bfrom (?:below|low down)\b/i.test(setDown) ? 'low' : supports.length ? 'level' : '';
+    if (!height) {
+        return String(prompt ?? '');
+    }
+    // (shown when the description names it outside the words that set the phone down)
+    const elsewhere = parts.filter(part => !camera.includes(part.trim()) || !part.trim()).join('. ');
+    const gone = [...new Set(supports.filter(name => !new RegExp(`\\b${name.replace(/[\s-]+/g, '[\\s-]+')}`, 'i').test(elsewhere)).map(name => name.split(/\s+/).pop().replace(/^sill$/, 'windowsill')))];
+    const names = gone.length ? new RegExp(`\\b(?:${gone.join('|')})\\b`, 'i') : null;
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    // (the light it gives stays: lamp light; and of the angle only the other way goes: low furniture keeps the writer's from below)
+    const kept = (start < 0 ? all : all.slice(0, start)).filter(tag => !(names?.test(tag) && !/\b(?:light|lighting|lit|glow)\b/i.test(tag))
+        && !(height === 'high' ? LOW_VIEW : HIGH_VIEW).test(tag) && !(height !== 'level' && /^straight-on$/i.test(tag)));
+    const angle = height === 'high' ? (kept.some(tag => HIGH_VIEW.test(tag)) ? [] : ['from above']) : height === 'low' ? (kept.some(tag => LOW_VIEW.test(tag)) ? [] : ['from below'])
+        : kept.some(tag => LOW_VIEW.test(tag) || /^(?:from side|from behind|from the side|straight-on)$/i.test(tag)) ? [] : ['straight-on'];
+    kept.push(...angle);
+    // In the sentence: "seen from the dresser across the room" is seen from across the room; "seen from above" goes unless high
+    const from = names ? new RegExp(`(\\b(?:seen|taken|filmed)\\s+(?:whole\\s+|full-length\\s+)?)?\\bfrom\\s+(?:(?:the|her|his|a)\\s+)?(?:phone\\s+)?(?:(?:propped|set|standing|wedged|resting)(?:\\s+up)?\\s+)?(?:(?:on|against|in|atop)\\s+)?(?:(?:the|a|an|her|his|its)\\s+)?(?:[\\w-]+\\s+){0,2}?${names.source}(?=(\\s+[\\w])|)`, 'gi') : null;
+    const said = (start < 0 ? [] : all.slice(start)).map(piece => (/^The light\b/.test(piece) ? piece : [piece]
+        .map(text => (from ? text.replace(from, (match, seen = '', more = '') => (more ? `${seen}from` : '')) : text))
+        // ("the phone set on the locker across the room": the phone named is drawn too)
+        .map(text => (names ? text.replace(new RegExp(`\\s*\\b(?:with\\s+)?(?:the|her|his|a)\\s+phone\\s+(?:propped|set|standing|resting|wedged|leaning)(?:\\s+up)?\\s+(?:on|against|in|atop)\\s+(?:(?:the|a|an|her|his)\\s+)?(?:[\\w-]+\\s+){0,2}?${names.source}[^,.]*\\.?\\s*`, 'gi'), '') : text))
+        .map(text => (height === 'high' ? text : text.replace(/\bfrom (?:slightly |high )?above and (?:to )?the side\b/gi, 'from the side').replace(/,?\s*(?:seen\s+)?from (?:slightly |high )?above\b/gi, '')))[0]
+        .replace(/\s{2,}/g, ' ').trim())).filter(Boolean);
+    // ("Seen from above, she lies…" lost its opening: the sentence still starts with a capital)
+    if (said.length && said[0] !== all[start] && /^\p{Ll}/u.test(said[0])) {
+        said[0] = said[0][0].toUpperCase() + said[0].slice(1);
+    }
+    return [...kept, ...said].join(', ');
 }
 
 /**
@@ -7233,7 +7297,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
         + 'full body only when the description asks for all of them (an outfit check, shoes), and never a small figure far off in a room. '
         + 'Propped up is the one exception, when the description sets the phone down somewhere (on the nightstand, the dresser, a shelf, on a timer or recording): '
         + 'then it\'s a wide shot from that spot, taking in the room around them (the bed, the lamp, the walls, the window), everyone in it whole with their faces; during sex it frames them closer, from the thighs up with the room behind them, so the act fills the picture '
-        + '(faces and bodies tagged as usual, no faceless male), seen from the side or slightly above at the height it stands, and no pov, no selfie, no one holding a phone.'
+        + '(faces and bodies tagged as usual, no faceless male), seen from the side at the height it stands (from above only up high, from below from the floor), what it stands on out of the picture, and no pov, no selfie, no one holding a phone.'
         + (rated || bases.length ? '' : ' Then write "Prompt: " and the prompt.');
     // The same place looks the same from picture to picture only when its tags stay the same
     const placeRule = !rated ? '' : 'Just before the "Prompt: " line, write a line "Place: " with the tags for where it is and what\'s around and behind them '

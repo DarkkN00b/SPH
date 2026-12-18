@@ -2215,7 +2215,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // An arm's-length selfie is taken with the phone, so none shows in it and it's no one's eyes; someone
             // else's photo of them isn't a selfie, or the phone ends up in their hand
             ['fixCamera', (prompt) => {
-                const fixed = fixCamera(prompt, cameraMode, { ...holderLooks, alone });
+                // (a phone set down sees from where it stands, the description's and the Camera line's words)
+                const fixed = fixCamera(prompt, cameraMode, { ...holderLooks, alone, setDown: { description: marker.description, line: camera } });
                 // (runSteps puts its negatives at the end of avoid, right after this)
                 view.at = avoid.length;
                 view.negative = fixed.negative;
