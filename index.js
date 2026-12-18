@@ -154,6 +154,7 @@ import {
     penisBesideFace,
     phoneSetDown,
     sceneForLoras,
+    selfieWithHim,
     buildSendPhotoRequest,
     withoutViewerClause,
     withoutViewerName,
@@ -2321,6 +2322,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['restingFront', prompt => restingFront(prompt)],
             ['seatedRide', prompt => seatedRide(prompt)],
             ['strokesTheBase', prompt => strokesTheBase(prompt, marker.description)],
+            // Her own arm's-length shot with her mouth or hand on him: her arm to the camera, or it's drawn through his eyes
+            ['selfieWithHim', prompt => (cameraMode === 'selfie' && !sideShot ? selfieWithHim(prompt, marker.description) : null)],
             // His mouth on her breast: sucking hard, his face buried in it, not a lick at the tip
             ['suckingHard', prompt => suckingHard(prompt)],
             // A condom he's wearing in any picture with his cock in it, sex or not (a used one once he's finished in it), and

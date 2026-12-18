@@ -3586,9 +3586,9 @@ const FIST_SAID = /\bher (?:own )?fist (?:is |stays )?(?:wrapped |closed |curled
 /** All of him: down her throat, to the base, her nose to his belly (not a ball gag) */
 const DEEP_SAID = /\bdeep ?throat\w*|\b(?:down|in(?:to)?)\s+(?:her|the|my)\s+throat\b|\ball the way (?:in|down)\b|\bto the (?:base|root|hilt)\b|(?<!\bball\s)\bgag(?:s|ging|ged)?\b|\bwhole (?:length|cock|thing|shaft)\b|\bballs[- ]deep\b|\bnose\s+(?:\w+\s+){0,2}?(?:against|pressed|buried|to|in|into)\s+(?:his|your|the)\s+(?:belly|stomach|abs|pubic hair|pubes|crotch|groin)\b|\bnose (?:against|pressed|buried)\b|\bface (?:pressed |buried )?(?:in(?:to)?|against) (?:his|your) (?:crotch|groin|pubic hair)\b/i;
 /** Only the tip or head, in so many words */
-const ONLY_TIP_SAID = /\b(?:just|only)\s+(?:the\s+)?(?:tip|head)\b|\b(?:tip|head)\s+of\s+(?:his|the|your)\s+(?:[\w-]+\s+)?(?:cock|dick|penis|shaft)\b/i;
+const ONLY_TIP_SAID = /\b(?:just|only)\s+(?:the\s+)?(?:tip|head)\b|\b(?:tip|head)\s+of\s+(?:his|the|your)\s+(?:[\w'’-]+\s+){0,4}?(?:cock|dick|penis|shaft)\b/i;
 /** ...or teasing, licking or kissing it (said of him, not "she licks her lips") */
-const TIP_SAID = /\b(?:teas|lick|kiss|flick|swirl)\w*\s+(?:(?:his|the|your|its)\s+(?:[\w-]+\s+)?)?(?:tip|head|cock|dick|penis|shaft|length|balls|him|it)\b|\b(?:tongue|lips?|mouth)\b[^.;,]{0,20}\b(?:around|over|on|under|along)\s+(?:just\s+)?(?:his|the|your|its)\s+(?:[\w-]+\s+)?(?:tip|head)\b/i;
+const TIP_SAID = /\b(?:teas|lick|kiss|flick|swirl)\w*\s+(?:(?:his|the|your|its)\s+(?:[\w-]+\s+)?)?(?:tip|head|cock|dick|penis|shaft|length|balls|him|it)\b|\b(?:tongue|lips?|mouth)\b[^.;,]{0,20}\b(?:around|over|on|under|along)\s+(?:just\s+)?(?:his|the|your|its)\s+(?:[\w'’-]+\s+){0,3}?(?:tip|head)\b/i;
 /** A sentence that already says how deep */
 const DEPTH_SHOWN = /\bhalf of his cock\b|\bhalf his length\b|\bhis whole length\b|\bpressed flat against his crotch\b|\bto meet her own fist\b/i;
 
@@ -7655,7 +7655,7 @@ export function buildNudge(frequency, { characterName, userName, recentPhoto, na
         : recentPhoto
             ? `${characterName} sends ${userName} a photo when it fits: when asked for one, or when there's something worth showing while texting.`
             : `${characterName} hasn't sent ${userName} a photo in a while. If ${characterName} is texting and something is worth showing (an outfit, a place, a moment), ${characterName} can send one.`;
-    return `[Photos: ${when} A photo ${characterName} sends is written as [📷 Selfie: description] when ${characterName} takes it of themself (in a mirror too), `
+    return `[Photos: ${when} A photo ${characterName} sends is written as [📷 Selfie: description] when ${characterName} takes it of themself (in a mirror too, or at arm's length with someone else in it), `
         + 'or [📷 Photo: description] otherwise, right where it\'s sent, describing only what can be seen: clothes, place, pose, expression, framing. '
         + `A still from a video ${characterName} recorded with the camera set down (a tripod, an action camera, the phone propped up) is [🎬 Frame: description] (the word Frame, a colon, the description, all inside the brackets, never a time) only when it's a far shot of the whole scene from a camera set down across the room, and only when the story has set that camera down to record (never one nobody put there); a close still from a video is a [📷 Photo: …]. A [📷 Screenshot: …] lists its messages in the order they were sent, each reply under what it answers. `
         + 'A photo during sex is taken while it happens and shows it: the position, him in it (no face needed), and whether he wears a condom; not her alone a moment before. '
@@ -7822,7 +7822,7 @@ export function buildSentPhotoRequest({ characterName, userName, text, tracker =
         + `${characterName} sends in this message, just taken or picked from their phone. A photo that's only talked about, promised, `
         + 'asked for, or sent by someone else doesn\'t count.',
         'If none is sent, reply NONE. If one is, reply with these two lines and nothing else:',
-        `[📷 Selfie: description] when ${characterName} took it of themself (in a mirror too), or [📷 Photo: description] otherwise`,
+        `[📷 Selfie: description] when ${characterName} took it of themself (in a mirror too, or at arm's length with someone else in it), or [📷 Photo: description] otherwise`,
         'After: a few words copied exactly from the message, the end of the sentence in which the photo is sent',
         'The description says what the photo shows, in one or two sentences: first what the message says about it, then the scene '
         + 'notes for what it leaves out. Only what can be seen: clothes, place, pose, expression, framing. If the message sends more '
@@ -8463,6 +8463,38 @@ function phoneWords(description) {
 export function phoneSetDown(description) {
     const phone = phoneWords(description);
     return ['phone set down', ...(PHONE_LYING.test(phone) ? ['phone on floor'] : PHONE_NEAR.test(phone) ? ['phone near'] : [])];
+}
+
+/** What her second hand does on him: in her own arm's-length shot that hand holds the phone */
+const HER_SPARE_HAND = /^(?:hands? on another's (?:thighs?|hips?|knees?|legs?|stomach|waist)|(?:thigh|hip) grab|grabbing another's (?:thigh|hip)s?)$/i;
+/** ...and the words for it in the sentences */
+const SPARE_HAND_SAID = /,?\s*(?:and\s+)?(?:the|her)\s+other(?:\s+hand)?\s+(?:resting|rests|braced|planted|pressed|flat|gripping|grips|holding|holds|on)\b[^,.]*\b(?:thighs?|hips?|knees?|legs?|stomach|waist)\b|\s*Her hands are braced on his thighs[^.]*\./gi;
+
+/**
+ * Her own arm's-length shot with her mouth or hand on him ("with my other hand I found the phone and held it up"): the
+ * model drew it through his eyes, his chest and both his hands at the bottom of the picture, 3 of 3 (Ayla's photo for
+ * Emre, 2026-12-18). With her arm reaching to the camera it was her own shot, 3 of 3: her face and body, him beside her,
+ * her arm running out of the corner of the picture. The hand the writer gave something else to do holds the phone.
+ * Not in sex (herShotInSex turns that into a side shot) nor in a mirror.
+ * @param {string} prompt
+ * @param {string} [description]
+ * @returns {{ prompt: string, negative: string[] } | null}
+ */
+export function selfieWithHim(prompt, description = '') {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const has = (/** @type {RegExp} */ wanted) => tags.some(tag => wanted.test(tag));
+    const facts = sceneFacts(prompt, description);
+    const onHim = facts.oral || has(/^(?:handjob|holding penis|penis grab|hand on penis|licking penis|kissing penis|paizuri)$/i);
+    if (!facts.man || !facts.woman || facts.intercourse || !onHim || has(/^(?:mirror selfie|mirror|reaching towards viewer|outstretched arm|female pov)$/i)) {
+        return null;
+    }
+    const kept = tags.filter(tag => !HER_SPARE_HAND.test(tag) && !/^(?:pov|pov hands)$/i.test(tag));
+    const at = kept.findIndex(tag => /^selfie$/i.test(tag));
+    kept.splice(at < 0 ? kept.length : at + 1, 0, ...(at < 0 ? ['selfie'] : []), 'reaching towards viewer', 'foreshortening');
+    const rest = (start < 0 ? [] : all.slice(start)).join(', ').replace(SPARE_HAND_SAID, '').replace(/\s{2,}/g, ' ').trim();
+    return { prompt: [...kept, ...(rest ? [rest] : []), 'Her other arm reaches up toward the camera, which she holds herself at arm\'s length.'].join(', '), negative: ['pov', 'pov hands'] };
 }
 
 /** She is at his side, not in front of him: against his side, beside him, leaning on him, her head on his shoulder */
