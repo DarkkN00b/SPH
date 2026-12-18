@@ -586,7 +586,7 @@ const FIRST_ACT = { kiss: 'kiss', hands: 'hands', 'her-mouth': 'oral_she', 'his-
 export function advance(deck, plan, arc, { reply = '', user = '', sheetActs = '', messageId = null, rng = Math.random, bull = false }) {
     if (!plan || plan.over) return { outcome: 'none', acts: [] };
     const replyActs = actsIn(told(reply));
-    const youActs = bull ? userActs(user) : [];
+    const youActs = bull ? actsIn(told(user)) : [];
     const sheet = actsIn(String(sheetActs ?? '').split(/[.;]/)[0]);
     const acts = [...new Set([...youActs, ...sheet, ...replyActs])];
     const reached = Math.max(-1, ...acts.map(a => ACT_LEVEL[a] ?? -1));
@@ -734,7 +734,7 @@ export function composeNote(deck, card, state, { alt = false, proposal = null } 
         if (man?.drawnTo) parts.push(`What draws her to ${card.bull ? 'you' : 'him'}: ${it(item(deck, 'drawnTo', man.drawnTo))}.`);
     } else if (beat.kind === 'after') {
         const branch = beat.branch || ['no', 'notyet', 'bf-first', 'stays-ours'].includes(plan.how);
-        parts.push(`It's over for tonight. Afterwards: ${it(beat.item) || 'she takes a moment'}.`);
+        parts.push(`${branch || plan.setAside?.length || plan.capped ? 'Tonight goes no further than this.' : "It's over for tonight."} Afterwards: ${it(beat.item) || 'she takes a moment'}.`);
         if (branch) parts.push(card.bull ? 'Nothing more happened tonight; she says honestly how she feels about that.' : 'Nothing more happened tonight; she tells you honestly how she feels about that, and she is still yours.');
         else {
             if (man) parts.push(compareLine(deck, man, v, card.bull));
@@ -814,13 +814,14 @@ export function echoed(note, reply) {
 }
 
 // ---------------------------------------------------------------------------------------------------- one turn
-const DATE_WORDS = /\b(?:date|tonight|his place|his flat|on my way|meet(?:ing)? (?:him|up)|see(?:ing)? him|dinner with|drinks? with|going over|go out with|out with him|with him tonight|your date)\b/i;
+const DATE_WORDS = /\b(?:date|tonight|his place|his flat|on my way|meet(?:ing)? (?:him|up)|see(?:ing)? him|dinner with|drinks? with|going over|go out with|out with him|with him tonight|your date|party|went out|goes out|going out)\b/i;
 /** A meeting starts on your explicit send-off about another man, on her meeting a named man of hers, or (Bull) on you */
 export function meetingStarts(card, { user = '', reply = '', pins = null }) {
-    if (pins?.how) return true;
+    if (pins?.how || pins?.start) return true;
     const named = card.men.some(m => m.name && new RegExp(`\\b${esc(m.name)}\\b`, 'i').test(`${user}\n${reply}`));
-    const aboutHim = /\b(?:him|he|his|that guy|the guy|your date)\b/i.test(user) || named;
-    if (card.bull) return userActs(user).length > 0 || (DATE_WORDS.test(user) || /\b(?:come over|my place|tonight)\b/i.test(user));
+    const aboutHim = /\b(?:him|he|his|that guy|the guy|a guy|a man|another man|someone|your date)\b/i.test(user) || named;
+    // On a Bull card you are the man: any act in your message ("skip to…" included) or a date with you starts one
+    if (card.bull) return actsIn(told(user)).length > 0 || DATE_WORDS.test(user) || /\b(?:come over|my place|my flat|to mine|back to mine|tonight|arrived)\b/i.test(user);
     if (user && DATE_WORDS.test(user) && aboutHim) return true;
     if (named && DATE_WORDS.test(reply)) return true;
     return named && actsIn(told(reply)).length > 0;
@@ -855,11 +856,18 @@ function startMeeting(deck, card, state, { user, lastReply, rng, messageId, midS
     const who = card.bull ? { name: 'you', looks: '' } : (named ?? { name: '', looks: '' });
     state.men[who.name || 'him'] ??= rollMan(deck, { rng, bull: card.bull, name: who.name, cardLooks: who.looks, memory: state.memory, herAge: card.age });
     state.man = state.men[who.name || 'him'];
-    state.plan = buildPlan(deck, card, state.arc, { rng, man: state.man, memory: state.memory, pins: state.pins, midScene });
+    const now = Math.max(-1, ...actsIn(told(`${card.bull ? user : ''}\n${lastReply}`)).map(a => ACT_LEVEL[a] ?? -1));
+    const pins = { ...state.pins, ...(midScene && !state.pins.how && now >= 3 ? { how: 'all' } : midScene && !state.pins.how && now === 2 ? { how: 'mouth' } : {}) };
+    state.plan = buildPlan(deck, card, state.arc, { rng, man: state.man, memory: state.memory, pins, midScene });
     for (const b of state.plan.beats) if (b.item?.id) state.memory.used[b.item.id] = state.memory.meeting;
     state.memory.meeting++;
     state.pins = {};
     if (midScene) advance(deck, state.plan, state.arc, { reply: lastReply, messageId, rng, bull: card.bull });
+    if (card.bull && actsIn(told(user)).includes('penetration')) skipPositions(state.plan, messageId);
+}
+/** On a Bull card with you already inside her, how is yours: no position is dictated */
+function skipPositions(q, messageId) {
+    while (q.beats[q.at] && ['act', 'position'].includes(q.beats[q.at].kind)) { q.beats[q.at].done = messageId; q.at++; }
 }
 /** Pins and skip on the running plan, at once */
 function applyPins(deck, card, state, rng) {
@@ -906,15 +914,23 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', shee
     let proposal = null;
     const p = state.plan;
     // On a Bull card, if you start again after it ended, a new meeting begins at your level
-    if (card.bull && p && !p.over && p.beats[p.at]?.kind === 'after' && userActs(user).length) p.over = true;
+    if (card.bull && p && !p.over && (actsIn(told(user)).length || /\bcondom\b/i.test(user))) {
+        const top = Math.max(/\bcondom\b/i.test(user) ? 3 : -1, ...actsIn(told(user)).map(a => ACT_LEVEL[a] ?? -1));
+        const planTop = Math.max(-1, ...p.beats.map(b => LEVEL[b.kind] ?? -1));
+        if (p.beats[p.at]?.kind === 'after' || (p.capped && top > planTop)) p.over = true;
+    }
     if (p && !p.over && p.beats[p.at]?.kind === 'after' && p.turns >= 1) p.over = true;
     if (!state.plan || state.plan.over) {
         const mid = !card.bull && actsIn(told(lastReply)).length > 0 && !DATE_WORDS.test(user);
-        if (meetingStarts(card, { user, reply: lastReply, pins })) startMeeting(deck, card, state, { user, lastReply, rng, messageId, midScene: mid || (card.bull && userActs(user).length > 0) });
-        if (state.plan && !state.plan.over && card.bull && userActs(user).length) advance(deck, state.plan, state.arc, { user, messageId, rng, bull: true });
+        if (meetingStarts(card, { user, reply: lastReply, pins })) startMeeting(deck, card, state, { user, lastReply, rng, messageId, midScene: mid || (card.bull && actsIn(told(user)).length > 0) });
+        if (state.plan && !state.plan.over && card.bull && actsIn(told(user)).length) {
+            advance(deck, state.plan, state.arc, { user, messageId, rng, bull: true });
+            if (actsIn(told(user)).includes('penetration')) skipPositions(state.plan, messageId);
+        }
     } else {
         applyPins(deck, card, state, rng);
         advance(deck, state.plan, state.arc, { user, sheetActs, messageId, rng, bull: card.bull });
+        if (card.bull && actsIn(told(user)).includes('penetration')) skipPositions(state.plan, messageId);
         if (user && proposes(user) && state.plan.beats[state.plan.at]?.kind !== 'ask') proposal = draw(deck.tables.herResponse, { rng, ctx: { mode: card.bull ? 'with' : 'away' } });
         if (proposal?.id === 'goes-along') proposal = null;
     }

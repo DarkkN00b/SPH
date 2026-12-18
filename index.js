@@ -6171,7 +6171,7 @@ function storyPictureHint() {
 }
 globalThis.phonePhotosStoryHint = storyPictureHint;
 const STORY_LEDGER_FIELDS = ['bf', 'other', 'agreed'];
-/** /ppstory on|off|force|reroll|rerollhim|skip|pin <words>|show|ledger <item> bf=yes other=no agreed=yes */
+/** /ppstory on|off|force|start|reroll|rerollhim|skip|pin <words>|show|ledger <item> bf=yes other=no agreed=yes */
 async function storyCommand(text) {
     const context = getContext();
     const [verb, ...rest] = String(text ?? '').trim().split(/\s+/);
@@ -6191,6 +6191,7 @@ async function storyCommand(text) {
     const words = rest.join(' ');
     if (verb === 'off' || verb === 'on') state.off = verb === 'off';
     else if (verb === 'force') state.forced = true;
+    else if (verb === 'start') state.pins = { ...state.pins, start: true };
     else if (verb === 'reroll') state.plan = null;
     else if (verb === 'rerollhim' && state.man) { delete state.men[state.man.name || 'him']; state.man = null; state.plan = null; }
     else if (verb === 'skip') state.pins = { ...state.pins, skip: true };
@@ -6252,7 +6253,7 @@ async function initStory() {
     }
     $('#pp_story_mount').append(`
         <label class="checkbox_label" for="pp_story_enabled"><input type="checkbox" id="pp_story_enabled"><span>Story: plan meetings and firsts, one short note before each reply</span></label>
-        <small class="pp_help">Off by default. For the netorase library's cards (her Rules and rolls on the card). Reads her Rules and pools from her card; asks before every first; your own message always wins. <code>/ppstory show|pin …|reroll|skip|off|on|force</code></small>`);
+        <small class="pp_help">Off by default. For the netorase library's cards (her Rules and rolls on the card). Reads her Rules and pools from her card; asks before every first; your own message always wins. <code>/ppstory show|start|pin …|reroll|skip|off|on|force</code></small>`);
     $('#pp_story_enabled').prop('checked', settings.story?.enabled === true).on('input', function () {
         settings.story = { ...(settings.story ?? {}), enabled: !!$(this).prop('checked') };
         if (!settings.story.enabled) setStoryNote('');
@@ -6264,7 +6265,7 @@ async function initStory() {
     SlashCommandParser?.addCommandObject?.(SlashCommand.fromProps({
         name: 'ppstory',
         callback: async (_args, value) => storyCommand(String(value ?? '')),
-        unnamedArgumentList: [SlashCommandArgument.fromProps({ description: 'show, pin <words>, reroll, rerollhim, skip, off, on, force, ledger <item> bf= other= agreed=', typeList: [ARGUMENT_TYPE.STRING], isRequired: false })],
+        unnamedArgumentList: [SlashCommandArgument.fromProps({ description: 'show, start, pin <words>, reroll, rerollhim, skip, off, on, force, ledger <item> bf= other= agreed=', typeList: [ARGUMENT_TYPE.STRING], isRequired: false })],
         helpString: 'Phone Photos Story: shows or changes tonight\'s plan and the couple\'s ledger for this chat.',
     }));
 }
