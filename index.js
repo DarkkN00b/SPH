@@ -130,6 +130,7 @@ import {
     hairShadeAsTagged,
     marksOutOfView,
     wetCock,
+    penisSize,
     shoesOutOfView,
     knownTags,
     asideAsSaid,
@@ -2086,6 +2087,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     const inIt = bases.filter(base => framing[base.avatar] !== 'out' && framing[base.avatar] !== 'hand');
     let alone = false;
     let sideView = false;
+    let bigCock = false;
     if (written && tagModel && cameraMode !== 'pov' && marker.kind !== 'pov') {
         // A man the frame cuts off is in it, cropped: faceless male and counted, or her face showing took him out
         if (cameraMode !== 'propped') {
@@ -2148,6 +2150,10 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         const sameRoom = !!roomWord(place) && roomWord(place) === roomWord(placeBefore);
         const himBase = bases.find(base => guessGender(base.prompt) === 'male' && framing[base.avatar] !== 'out');
         const maleLooks = himBase?.prompt ?? ((marker.kind === 'pov' || /-bull\b/i.test(String(character?.avatar ?? ''))) ? String(personaSubject()?.text ?? '') : '');
+        // A Bull card (its file name ends in -Bull: nothing else marks one) is where you are the man she picked; the man in
+        // it is you when no man of her cast is (her boyfriend is one of them)
+        const bullCard = /-bull\b/i.test(String(character?.avatar ?? ''));
+        const youAreHim = !himBase || String(himBase.avatar).startsWith(PERSONA_KEY);
         // The camera's negatives where fixCamera put them: a later step that changes the view (her ride from above, pinned
         // close) swaps them for its own, rather than adding its own beside them or taking out every negative of that name
         const view = { at: -1, negative: /** @type {string[]} */ ([]) };
@@ -2367,6 +2373,13 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['breastsFromBehind', prompt => breastsFromBehind(prompt, marker.description)],
             ['calmShyFace', prompt => calmShyFace(prompt)],
             ['withoutComicEffects', prompt => withoutComicEffects(fixFlaccid(withoutCumRope(prompt)))],
+            // His cock bigger on a Bull card or where the words make him big, with the Penis Size Slider (after the steps that
+            // take his cock out of the picture); never your own through your own eyes
+            ['penisSize', (prompt) => {
+                const size = penisSize(prompt, { description: marker.description, looks: maleLooks, bullCard, you: youAreHim, yourEyes: marker.kind === 'pov' || hisView });
+                bigCock = size.big;
+                return size.prompt;
+            }],
             ['addBreastWeight', prompt => addBreastWeight(prompt)],
             // Her face with something on it once every other step has had its say: with no expression the model drew it blank
             ['herExpression', prompt => herExpression(prompt, marker.description)],
@@ -2407,7 +2420,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     }
     // A phone set down somewhere takes the room in: the picture lies on its side
     // (and how the camera was held in the end, which decides whether it's upright)
-    return { ...finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating), outfits, avoid, intent, place), ...(cameraMode === 'propped' ? { propped: true } : {}), ...(sideView ? { sideView: true } : {}), ...(cameraMode ? { camera: cameraMode } : {}), ...(writerTrouble ? { writerTrouble } : {}), ...(young.length ? { young } : {}), bodyOf };
+    return { ...finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating), outfits, avoid, intent, place), ...(cameraMode === 'propped' ? { propped: true } : {}), ...(sideView ? { sideView: true } : {}), ...(bigCock ? { bigCock: true } : {}), ...(cameraMode ? { camera: cameraMode } : {}), ...(writerTrouble ? { writerTrouble } : {}), ...(young.length ? { young } : {}), bodyOf };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -2743,7 +2756,7 @@ async function requestPicture(marker, message, options = {}) {
     const character = findCharacter(message)?.character;
     // A POV on one of your messages goes to the character's gallery too
     const characterName = message.is_user ? character?.name || context.name2 : message.name || context.name2;
-    const { prompt, negative: written, style, outfits, intent, place, propped, sideView, camera, writerTrouble, keepLoras, young, bodyOf } = await preparePicture(marker, message, { ...options, onStage });
+    const { prompt, negative: written, style, outfits, intent, place, propped, sideView, bigCock, camera, writerTrouble, keepLoras, young, bodyOf } = await preparePicture(marker, message, { ...options, onStage });
     // (upright or not by how the camera was held in the end, not by the description's words)
     const orientation = settings.autoOrientation ? (propped || sideView ? 'landscape' : chooseOrientation(asFrame(marker), /** @type {any} */ (camera ?? ''))) : '';
     const size = orientation ? getDimensions(orientation, settings.size) : null;
@@ -2778,7 +2791,7 @@ async function requestPicture(marker, message, options = {}) {
                 available: kyruneLoras && kyruneLorasKey === settings.kyruneKey.trim() ? kyruneLoras.map(lora => lora.id) : null,
                 // A phone set down takes the room in when the words ask for it (the Camera Distance Slider); lying flat on the floor or the bed, from low down.
                 // And the moments the scene LoRAs are for, read from the description
-                context: [...(propped ? phoneSetDown(marker.description) : []), ...sceneForLoras(prompt, marker.description)],
+                context: [...(propped ? phoneSetDown(marker.description) : []), ...sceneForLoras(prompt, marker.description), ...(bigCock ? ['his cock made bigger'] : [])],
             }));
             // What a chosen LoRA needs kept out of the picture
             const have = new Set(negative.split(',').map(tag => tag.trim().toLowerCase()));
