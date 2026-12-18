@@ -1,6 +1,6 @@
 {
-    "version": 2,
-    "about": "Phone Photos, Story: the shared deck (version 2). text: a normal card (she is with another man, you are at home). with: a -Bull card (you are the man with her; only her side, never what you do). weight, when (conditions), cooldown (meetings), tags/boost (what an item makes likelier), act (the act it is), needs (acts that must be agreed or done), where (what the place must have), fits (read and enforced: stage arriving, foreplay, during or after; place bed, flat, hotel, car, small room, public or home; first: only a first meeting with him; condom: only with a condom on), follow (a redirect: stop or talk ends the night there; instead, more or pause go on), kissNight (fits a night of kissing only), home (a branch in which she comes home: nothing after it). Everyone an adult, everything consensual; nothing on her neck or throat; no interruptions.",
+    "version": 3,
+    "about": "Phone Photos, Story: the shared deck (version 3). text: a normal card (she is with another man, you are at home). with: a -Bull card (you are the man with her; only her side, never what you do). weight, when (conditions), cooldown (meetings), tags/boost (what an item makes likelier), act (the act it is), needs (acts that must be agreed or done), where (what the place must have), fits (read and enforced: stage arriving, foreplay, during or after; place bed, flat, hotel, car, small room, public or home; first: only a first meeting with him; condom: only with a condom on), follow (a redirect: stop or talk ends the night there; instead, more or pause go on), kissNight (fits a night of kissing only), home (a branch in which she comes home: nothing after it). later: what comes once the plan is used up while she is still with him (overnight: crosses staying the night, asked first; leaves: she is on her way home). home: once she is home, each drawn once, when.home: home (when she gets in), morning (the next morning), days (days later). Everyone an adult, everything consensual; nothing on her neck or throat; no interruptions.",
     "twistChance": 0.3,
     "herNoChance": 0.18,
     "aspects": [
@@ -2225,6 +2225,162 @@
                 "when": {
                     "answer": [
                         "stays-ours"
+                    ]
+                }
+            }
+        ],
+        "later": [
+            {
+                "id": "l-second",
+                "text": "she wants him again before she goes, if she does, and says so plainly",
+                "with": "she wants you again before she goes, if she does, and says so plainly",
+                "weight": 1,
+                "act": "penetration"
+            },
+            {
+                "id": "l-sleep",
+                "text": "she falls asleep beside him, after texting you goodnight",
+                "with": "she falls asleep beside you, after texting {partner} goodnight",
+                "weight": 1,
+                "overnight": true
+            },
+            {
+                "id": "l-wake",
+                "text": "she wakes beside him and lies still a while before she reaches for her phone",
+                "with": "she wakes beside you and lies still a while before she reaches for her phone",
+                "weight": 1,
+                "overnight": true
+            },
+            {
+                "id": "l-breakfast",
+                "text": "the morning at his place, coffee, his shirt on her, easier or more awkward than she expected",
+                "with": "the morning at yours, coffee, your shirt on her, easier or more awkward than she expected",
+                "weight": 1,
+                "overnight": true
+            },
+            {
+                "id": "l-not-staying",
+                "text": "she doesn't stay the night; it is her own wish, and she tells him so kindly",
+                "with": "she doesn't stay the night; it is her own wish, and she tells you so kindly",
+                "weight": 1
+            },
+            {
+                "id": "l-goodbye",
+                "text": "the goodbye, how long it takes and what it means to her",
+                "with": "the goodbye, how long it takes and what it means to her",
+                "weight": 1
+            },
+            {
+                "id": "l-way-home",
+                "text": "the way home, alone with her thoughts, and what she texts you on the way",
+                "with": "the way home, alone with her thoughts, and what she sends {partner} on the way",
+                "weight": 1,
+                "leaves": true
+            },
+            {
+                "id": "l-still",
+                "text": "she is still with him, in no hurry; she texts you when she has something to tell",
+                "with": "she is still with you, in no hurry, and lets the time run",
+                "weight": 1
+            }
+        ],
+        "home": [
+            {
+                "id": "h-close",
+                "text": "she curls into you and tells you about it in the dark, in her own order",
+                "with": "she sends you a goodnight from home that says more than she means it to",
+                "weight": 3,
+                "when": {
+                    "home": [
+                        "home"
+                    ]
+                }
+            },
+            {
+                "id": "h-quiet",
+                "text": "she is quieter than you expected and needs a while before she talks",
+                "with": "she goes quiet for the night; one late text to you, and that is all",
+                "weight": 2,
+                "when": {
+                    "home": [
+                        "home"
+                    ]
+                }
+            },
+            {
+                "id": "h-shower",
+                "text": "she showers first, then comes to you and wants to be held",
+                "with": "she showers at home, tells {partner} how it was, and texts you that she did",
+                "weight": 2,
+                "when": {
+                    "home": [
+                        "home"
+                    ]
+                }
+            },
+            {
+                "id": "h-coffee",
+                "text": "over coffee she tells you the part she left out last night",
+                "with": "in the morning she texts you about the part she keeps thinking about",
+                "weight": 3,
+                "when": {
+                    "home": [
+                        "morning"
+                    ]
+                }
+            },
+            {
+                "id": "h-bruise",
+                "text": "in daylight she finds a small bruise on her hip and shows you, laughing",
+                "with": "in daylight she finds a small bruise on her hip and tells you about it, laughing",
+                "weight": 2,
+                "when": {
+                    "home": [
+                        "morning"
+                    ]
+                }
+            },
+            {
+                "id": "h-honest",
+                "text": "she asks you, in the morning light, how you really feel now that it is real",
+                "with": "she asks {partner}, in the morning light, how he really feels now, and tells you what he said",
+                "weight": 2,
+                "when": {
+                    "home": [
+                        "morning"
+                    ]
+                }
+            },
+            {
+                "id": "h-next",
+                "text": "days on, she brings him up out of nowhere and asks what you would think of a next time",
+                "with": "days on, she texts you out of nowhere about a next time",
+                "weight": 3,
+                "when": {
+                    "home": [
+                        "days"
+                    ]
+                }
+            },
+            {
+                "id": "h-talk",
+                "text": "she wants to talk about the arrangement again, calmly, now that it is real",
+                "with": "she and {partner} talk about the arrangement again, and she tells you how it went",
+                "weight": 2,
+                "when": {
+                    "home": [
+                        "days"
+                    ]
+                }
+            },
+            {
+                "id": "h-light",
+                "text": "she hasn't mentioned him in days, and then does, lightly, as if it were nothing",
+                "with": "she hasn't texted you in days, and then does, lightly",
+                "weight": 2,
+                "when": {
+                    "home": [
+                        "days"
                     ]
                 }
             }

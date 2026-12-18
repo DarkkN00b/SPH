@@ -24,7 +24,7 @@
 export const STORY_KEY = 'phone_photos_story';
 export const LOG_CAP = 200;
 /** The deck this code reads: an older one (cached or left over) is refused */
-export const DECK_VERSION = 2;
+export const DECK_VERSION = 3;
 /** The per-card facts, in the extension's folder, never in the public repository */
 export const CARDS_FILE = 'story-cards.local.json';
 
@@ -384,6 +384,7 @@ export function crossesOf(beat, bare) {
     if (['foreplay', 'her-mouth', 'his-mouth', 'act', 'position', 'redirect', 'twist'].includes(beat.kind)) cand.push('kiss');
     for (const a of tags) cand.push(ledgerItemOf(a, bare));
     if (beat.kind === 'finish' && bare && INSIDE_RX.test(beat.item?.text ?? '')) cand.push('finish-inside');
+    if (beat.kind === 'later' && beat.item?.overnight) cand.push('overnight');
     if (['finish', 'foreplay', 'act', 'position'].includes(beat.kind) && TOY_RX.test(`${beat.item?.text ?? ''} ${beat.item?.with ?? ''}`)) cand.push('toy');
     return [...new Set(cand.filter(Boolean))];
 }
@@ -956,6 +957,10 @@ export function composeNote(deck, card, state, { alt = false, user = '' } = {}) 
     } else if (beat.kind === 'branch') {
         const t = it(beat.item);
         parts.push(t ? `${cap(t)}.` : 'She stops there, and tonight goes no further.');
+    } else if (beat.kind === 'later') {
+        const t = it(beat.item);
+        if (t) parts.push(`${cap(t)}.`);
+        if (beat.item?.act && !card.bull) parts.push(plan.bare ? 'Nothing between them only as was asked and answered.' : 'With a condom.');
     } else {
         const t = it(beat.item);
         if (beat.kind === 'finish') {
@@ -972,6 +977,7 @@ export function composeNote(deck, card, state, { alt = false, user = '' } = {}) 
         if (beat.kind === 'act' && !card.bull && man?.cock === 'thicker') parts.push({ drop: 'He is thicker than she is used to, not longer, so the first push is slow.' });
     }
     if (!hold && plan.yesFor && beat.kind !== 'ask' && !card.bull) parts.push('If your last message takes your yes back, she stops at once.');
+    if (!card.bull && plan.tellNow?.length) parts.splice(1, 0, `She tells you honestly, in her own words, about ${plan.tellNow.map(f => FIRST_WORDS[f] ?? f).join(' and ')}, which happened before she asked you.`);
     // you raised going without a condom where her rule says no: she holds to it, her own way
     if (card.bare === 'no' && RAISES_BARE.test(user)) parts.push('Going without a condom is not on for her; she holds to her own rule, in her own way.');
     const slot = plan.photos?.[beat.kind];
@@ -1079,6 +1085,119 @@ export function echoed(note, reply) {
     return hits;
 }
 
+// ---------------------------------------------------------------------------------------------------- the clock
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+/** Morning (5 to 11), evening (12 to 20) or night (21 to 4) */
+export function partOf(hour) {
+    if (!Number.isInteger(hour) || hour < 0) return null;
+    return hour >= 5 && hour < 12 ? 'morning' : hour >= 12 && hour < 21 ? 'evening' : 'night';
+}
+/** Time words, for a reply with no sheet or your own message: the next morning, later that night, an hour later, days later */
+export function timeWords(text) {
+    const t = String(text ?? '').replace(/\[(?:📷|🎬)[^\]]*\]/g, ' ');
+    if (/\b(?:days|a week|weeks) later\b|\bthe (?:next|following) (?:week|weekend)\b|\bdays (?:went|passed) by\b/i.test(t)) return { days: 2, part: null };
+    if (/\b(?:the )?next (?:morning|day)\b|\bthe (?:following|day after|morning after)\b|\bwhen (?:i|she|we|you|they) wo(?:ke|ken)\b|\b(?:wakes?|woke|waking) up\b|\bskip to (?:the )?(?:next )?morning\b/i.test(t)) return { days: 1, part: 'morning' };
+    if (/\blater (?:that|this) night\b|\bthat night\b|\bafter midnight\b/i.test(t)) return { days: 0, part: 'night' };
+    const h = t.match(/\b(an?|one|two|three|four|five|six|\d{1,2}) hours? later\b/i);
+    if (h) return { days: 0, part: null, hours: ({ a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 })[h[1].toLowerCase()] ?? Number(h[1]) };
+    return null;
+}
+/**
+ * The clock moves by one reply: from its Scene sheet's time (an hour, from the extension's getPhotoHour, and a weekday)
+ * when there is one, else from time words. A new day starts when a morning follows the night; a jump of days by the
+ * weekday or the words. No real-world clock.
+ */
+export function tickClock(clock, { hour = -1, time = '', elapsed = '', text = '', from = '' } = {}) {
+    const c = { day: 0, part: 'evening', hour: null, weekday: null, from: 'start', ...(obj(clock) ? clock : {}) };
+    const wd = WEEKDAYS.findIndex(d => new RegExp(`\\b${d}\\b`, 'i').test(String(time)));
+    // "afternoon, around 1:05" is 13:05
+    if (Number.isInteger(hour) && hour >= 1 && hour < 12 && /\b(?:afternoon|evening|pm)\b/i.test(String(time))) hour += 12;
+    if (Number.isInteger(hour) && hour >= 0 && hour < 24) {
+        let days = 0;
+        const jump = wd >= 0 && c.weekday !== null ? (wd - c.weekday + 7) % 7 : 0;
+        if (jump >= 2) days = jump;
+        else if (c.hour !== null && hour >= 5 && (c.hour < 5 || c.hour > hour + 2)) days = 1;
+        else if (/\b(\d+) days?\b/i.test(String(elapsed))) days = Number(String(elapsed).match(/\b(\d+) days?\b/i)[1]);
+        return { day: c.day + days, part: partOf(hour), hour, weekday: wd >= 0 ? wd : (c.weekday !== null ? (c.weekday + days) % 7 : null), from: from || 'the Scene sheet' };
+    }
+    const w = timeWords(`${elapsed} ${text}`);
+    if (!w) return c;
+    const out = { ...c, day: c.day + (w.days ?? 0), from: from || 'time words' };
+    if (w.part) { out.part = w.part; out.hour = w.part === 'morning' ? 8 : 23; }
+    if (w.hours && c.hour !== null) { const h = c.hour + w.hours; out.hour = h % 24; out.part = partOf(out.hour); if (h >= 24 + 5) out.day++; }
+    if (out.weekday !== null && w.days) out.weekday = (out.weekday + w.days) % 7;
+    return out;
+}
+/** Your own message has her home (normal card) or ends her time with you (Bull): the meeting ends */
+export function endsMeeting(card, user) {
+    const t = String(user ?? '').replace(/"[^"]*"|“[^”]*”/g, ' ');
+    if (card.bull) return /\b(?:she leaves|she left|she goes home|she went home|walk(?:ed|s)? her (?:out|home|to (?:the|a|her) (?:door|taxi|cab|car|tram|train|station))|put her in (?:a|the) (?:taxi|cab|uber)|she gets in (?:a|the) (?:taxi|cab|uber))\b/i.test(t);
+    return /\b(?:she(?:'s| is) (?:back )?home|she (?:comes|came|gets|got|walks|walked) (?:back )?(?:home|in through the door|through the door)|welcome (?:back|home)|you(?:'re| are) (?:back )?home)\b/i.test(t);
+}
+/**
+ * The plan is used up while she is still with him: what comes later, from the deck's later table, each once. Staying the
+ * night is a first, asked before the night gets there; not agreed, she goes home, as her wish. false: nothing more
+ * (she is on her way home, or came home in a branch): the meeting ends.
+ */
+function extendLater(deck, card, state, rng) {
+    const p = state.plan;
+    const L = state.arc.ledger;
+    const table = deck.tables.later ?? [];
+    const used = new Set(p.beats.filter(b => b.kind === 'later').map(b => b.item?.id));
+    const add = (...ids) => { for (const id of ids) { const it = table.find(i => i.id === id); if (it && (!used.has(id) || id === 'l-still')) { p.beats.push({ kind: 'later', item: it, min: 1, done: null, tag: null }); used.add(id); } } };
+    if (p.beats.some(b => b.home)) return false;
+    if (used.has('l-way-home')) {
+        // the way home has had its turn: she is gone, unless the sheet says she is still with him
+        if (state.withHim !== 'with him') return false;
+        add('l-still');
+        return true;
+    }
+    if (p.laterStarted) return false;
+    p.laterStarted = true;
+    const branch = ['no', 'notyet', 'bf-first', 'stays-ours', 'stopped'].includes(p.how) || p.beats.some(b => b.kind === 'after' && b.branch);
+    const sexTonight = (p.seen ?? []).some(a => ['sex-condom', 'sex-bare'].includes(a)) || state.arc.yes?.['sex-condom'] === 'yes' || L['sex-condom'].agreed === true;
+    if (!branch && sexTonight && rng() < 0.3) add('l-second');
+    const stayOk = L.overnight.agreed === true || state.arc.yes?.overnight === 'yes' || (L.overnight.other && L.overnight.agreed !== false);
+    const morning = state.clock?.part === 'morning';
+    if (!branch && stayOk) add(...(morning ? [] : ['l-sleep']), 'l-wake', 'l-breakfast');
+    else if (!branch && !morning && L.overnight.agreed !== false && weightOf(L, 'overnight') > 0) {
+        const a = makeAsk(deck, L, 'overnight', { rng, bull: card.bull, memory: state.memory, place: state.place, card });
+        p.beats.push(a);
+        p.firsts.push('overnight');
+        add('l-sleep', 'l-wake', 'l-breakfast');
+    } else if (!morning) add('l-not-staying');
+    add('l-goodbye', 'l-way-home');
+    return true;
+}
+/** She is home: the meeting is over; what follows at home comes from the deck's home table, each once */
+function endMeeting(state, why = '') {
+    if (state.plan && !state.plan.over) state.plan.over = true;
+    if (state.home) return;
+    state.home = true;
+    state.homeTrack = { day: state.clock?.day ?? 0, part: state.clock?.part ?? null, done: [], why };
+}
+const HOME_STEPS = ['home', 'morning', 'days'];
+/** At home after a meeting: that night, the next morning, days later, each once, as the clock reaches it */
+function homeNote(deck, card, state, rng, alt = false) {
+    const h = state.homeTrack;
+    if (!obj(h) || !Array.isArray(h.done)) return '';
+    const c = state.clock ?? {};
+    const due = (c.day ?? 0) >= (h.day ?? 0) + 2 ? 'days' : (c.day ?? 0) >= (h.day ?? 0) + 1 ? 'morning' : 'home';
+    if (h.done.includes(due)) return '';
+    for (const s of HOME_STEPS.slice(0, HOME_STEPS.indexOf(due))) if (!h.done.includes(s)) h.done.push(s);
+    h.done.push(due);
+    const usedHome = Array.isArray(state.arc.homeUsed) ? state.arc.homeUsed : [];
+    const it = draw((deck.tables.home ?? []).filter(i => !usedHome.includes(i.id)), { rng, ctx: { home: due, mode: card.bull ? 'with' : 'away' } });
+    if (!it) return '';
+    state.arc.homeUsed = [...usedHome, it.id].slice(-30);
+    const v = { she: card.name, partner: card.partner || 'her boyfriend' };
+    const t = clean(fill(card.bull ? (it.with ?? it.text) : it.text, v), { normal: !card.bull });
+    const lead = due === 'days' ? 'Days later' : due === 'morning' ? 'The next morning' : (['night', 'evening'].includes(h.part) ? 'That night' : 'Back home that day');
+    const where = card.bull ? `${v.she} is home with ${v.partner}` : `${v.she} is home with you`;
+    const guard = card.bull ? GUARD.with[alt ? 1 : 0] : 'What you say, do and feel stays yours. If your message steers elsewhere, follow it.';
+    return `[For this reply only: ${lead}, ${where}; ${t}. ${guard} ${CLOSE[alt ? 1 : 0]}]`;
+}
+
 // ---------------------------------------------------------------------------------------------------- one turn
 const DATE_WORDS = /\b(?:date|tonight|his place|his flat|on my way|meet(?:ing)? (?:him|up)|see(?:ing)? him|dinner with|drinks? with|going over|go out with|out with him|with him tonight|your date|party|went out|goes out|going out)\b/i;
 /** On a Bull card, words that put the two of you together (only to start a meeting; nothing is read as done) */
@@ -1106,6 +1225,9 @@ export function repairState(deck, card, state, rng = Math.random) {
     if (!obj(state.men)) state.men = {};
     if (!obj(state.pins)) state.pins = {};
     if (!Number.isInteger(state.appliedReply)) state.appliedReply = -1;
+    if (!obj(state.clock) || !Number.isInteger(state.clock.day)) state.clock = { day: 0, part: 'evening', hour: null, weekday: null, from: 'start' };
+    if (state.homeTrack !== null && state.homeTrack !== undefined && (!obj(state.homeTrack) || !Array.isArray(state.homeTrack.done))) state.homeTrack = null;
+    if (state.home && !state.homeTrack) state.homeTrack = { day: state.clock.day, part: state.clock.part, done: ['home', 'morning', 'days'], why: 'repaired' };
     if (state.plan !== null && state.plan !== undefined && !validPlan(state.plan)) state.plan = null;
     if (state.man !== null && state.man !== undefined && !obj(state.man)) state.man = null;
     return state;
@@ -1113,7 +1235,8 @@ export function repairState(deck, card, state, rng = Math.random) {
 /** A fresh chat's state: the arc from the card and the greeting the chat began with */
 export function newState(deck, card, { rng, greeting = -1 }) {
     return { v: 3, arc: { ledger: seedLedger(deck, card, { rng, greeting }), yes: {}, declined: {}, conditions: [], lastLeft: null, bareRaised: false },
-        men: {}, man: null, plan: null, pins: {}, memory: { used: {}, meeting: 0, recent: [] }, log: [], reword: false, home: false, appliedReply: -1 };
+        men: {}, man: null, plan: null, pins: {}, memory: { used: {}, meeting: 0, recent: [] }, log: [], reword: false, home: false, homeTrack: null, appliedReply: -1,
+        clock: { day: 0, part: 'evening', hour: null, weekday: null, from: 'start' }, withHim: '' };
 }
 function startMeeting(deck, card, state, { user, lastReply, rng, messageId, midScene }) {
     const named = (card.men ?? []).find(m => new RegExp(`\\b${esc(m.name)}\\b`, 'i').test(`${user}\n${lastReply}`));
@@ -1136,7 +1259,7 @@ function applyPins(deck, card, state, rng) {
     const p = state.plan;
     const pins = state.pins ?? {};
     if (!p || p.over) return;
-    if (pins.end) { p.over = true; state.pins = {}; return; }
+    if (pins.end) { endMeeting(state, 'your note'); state.pins = {}; return; }
     if (pins.skip && p.beats[p.at] && p.beats[p.at].kind !== 'ask') { p.beats[p.at].done = 'skipped'; p.at++; p.turns = 0; }
     if (pins.noTwist) p.beats = p.beats.filter((b, i) => i < p.at || b.kind !== 'twist');
     if (pins.photos === false) p.photos = {};
@@ -1165,12 +1288,18 @@ function applyPins(deck, card, state, rng) {
  * One reply since the last note, with its sheet's Story part (part; null when there is none): the ledger takes what
  * actually happened, the plan moves, and she is still with him or not. Nothing is assumed without a sheet.
  */
-export function applyReply(deck, card, state, { id = null, user = '', part = null } = {}, rng = Math.random) {
+export function applyReply(deck, card, state, { id = null, user = '', part = null, hour = -1, time = '', elapsed = '', text = '' } = {}, rng = Math.random) {
     if (Number.isInteger(id)) state.appliedReply = id;
+    state.clock = tickClock(state.clock, { hour, time, elapsed, text });
     const plan = state.plan && !state.plan.over && !state.home ? state.plan : null;
     if (!plan) return null;
     const outcome = readOutcome(part, { user, bull: card.bull });
+    state.withHim = outcome?.withHim ?? '';
+    const yes = { ...state.arc.yes };
     const firsts = outcome ? noteHappened(state.arc.ledger, outcome) : [];
+    // a first that happened before she asked (normal card): she tells you honestly, in the next reply
+    const pendingAsk = plan.beats[plan.at]?.kind === 'ask' ? plan.beats[plan.at].first : null;
+    if (!card.bull) plan.tellNow = [...new Set([...(plan.tellNow ?? []), ...firsts.filter(k => (outcome?.happened ?? []).some(a => LEDGER_OF[a] === k) && yes[k] !== 'yes' && state.arc.ledger[k].agreed !== true && k !== pendingAsk && k !== 'photos')])];
     const beat = plan.beats[plan.at];
     const yesBefore = plan.yesFor;
     const res = advance(deck, plan, state.arc, { outcome, messageId: id, rng, bull: card.bull });
@@ -1178,7 +1307,8 @@ export function applyReply(deck, card, state, { id = null, user = '', part = nul
     if (beat?.kind === 'after' && beat.item?.id) state.arc.lastLeft = beat.item.id;
     if (outcome?.bareRaised) state.arc.bareRaised = true;
     if (outcome?.where) state.sheetWhere = outcome.where;
-    if (outcome?.withHim === 'left him' || plan.at >= plan.beats.length) plan.over = true;
+    // the meeting ends when the story has her leave him or come home, never because the beats ran out or midnight passed
+    if (outcome?.withHim === 'left him') endMeeting(state, 'the Scene sheet');
     const entry = [...state.log].reverse().find(e => e.messageId === id);
     const facts = { outcome: res.outcome, sheet: !!outcome, firsts, answer: outcome?.answer ? `${outcome.answer.about} ${outcome.answer.is}` : null };
     if (entry) Object.assign(entry, facts); else state.log.push({ messageId: id, beat: beat?.kind ?? null, first: beat?.first ?? null, note: '', echo: [], ...facts });
@@ -1198,6 +1328,7 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
     const seen = readPlace({ user, sheetPlace: state.sheetWhere || sheetPlace, picturePlace, replies: replies ?? [lastReply], greeting, bull: card.bull });
     if (seen.known || !state.place) state.place = seen;
     state.memory.recent = recent;
+    if (timeWords(user)) state.clock = tickClock(state.clock, { text: user, from: 'your message' });
     const pins = readPins(user);
     if (pins) state.pins = { ...state.pins, ...pins };
     if (card.bare === 'ask' && RAISES_BARE.test(user)) state.arc.bareRaised = true;
@@ -1215,20 +1346,23 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
         } else if (no === 'stop' && b && !['branch', 'after'].includes(b.kind)) stopNight(deck, live, state.arc, 'no', rng, card.bull);
         live.yesFor = null;
     }
-    if (state.home && meetingStarts(card, { user, reply: '', pins })) state.home = false;
-    if (state.home) return '';
-    const p = state.plan;
-    if (p && !p.over && p.at >= p.beats.length) p.over = true;
+    if (live && !live.over && (pins?.end || endsMeeting(card, user))) endMeeting(state, 'your message');
+    if (live && !live.over && live.at >= live.beats.length && !extendLater(deck, card, state, rng)) endMeeting(state, 'she went home');
+    if (state.home && meetingStarts(card, { user, reply: '', pins })) { state.home = false; state.homeTrack = null; }
+    if (state.home) return no ? '' : homeNote(deck, card, state, rng, !!state.reword);
     if (!state.plan || state.plan.over) {
         const mid = card.bull && BULL_TOUCH.test(user);
         if (!no && meetingStarts(card, { user, reply: lastReply, pins })) startMeeting(deck, card, state, { user, lastReply, rng, messageId, midScene: mid });
     } else applyPins(deck, card, state, rng);
     if (state.arc.bareRaised && askBare(deck, card, state, rng)) state.arc.bareRaised = false;
-    if (!state.plan || state.plan.over || state.plan.at >= state.plan.beats.length) {
-        if (state.plan) state.plan.over = true;
-        return '';
+    if (!state.plan || state.plan.over) return '';
+    if (state.plan.at >= state.plan.beats.length && !extendLater(deck, card, state, rng)) {
+        endMeeting(state, 'she went home');
+        return homeNote(deck, card, state, rng, !!state.reword);
     }
-    return composeNote(deck, card, state, { alt: !!state.reword, user });
+    const note = composeNote(deck, card, state, { alt: !!state.reword, user });
+    state.plan.tellNow = [];
+    return note;
 }
 /** After a reply: the echo is checked and the log grows (what happened is read from its sheet before the next reply) */
 export function afterReply({ deck, card, state, note, reply, messageId = null, rng = Math.random }) {
@@ -1272,7 +1406,7 @@ export function describe(deck, card, state) {
     const him = m && !m.persona ? ` · him: ${m.fromCard ? 'as his card says' : m.body}, ${m.bedStyle}, ${m.compare}, ${m.liking}` : (m ? ` · ${m.compare}, ${m.liking}` : '');
     return `Tonight: ${step}${him} · ${led}`;
 }
-const KINDS = ['arrive', 'foreplay', 'her-mouth', 'his-mouth', 'bare', 'inside', 'act', 'position', 'twist', 'redirect', 'finish', 'after', 'branch', 'ask'];
+const KINDS = ['arrive', 'foreplay', 'her-mouth', 'his-mouth', 'bare', 'inside', 'act', 'position', 'twist', 'redirect', 'finish', 'after', 'branch', 'ask', 'later'];
 const BAD_KEYS = /"(?:__proto__|constructor|prototype)"\s*:/;
 /** A plan of the right shape: every beat known, an asking beat complete, numbers in range */
 function validPlan(p) {
@@ -1321,7 +1455,7 @@ export function validState(s) {
 export function checkDeck(deck) {
     if (!obj(deck) || !obj(deck.tables)) return 'the story deck is not a deck';
     if (!(Number(deck.version) >= DECK_VERSION)) return `the story deck is an older version (${deck.version ?? 'none'}; this needs ${DECK_VERSION})`;
-    for (const t of ['mood', 'foreplay', 'act', 'position', 'twist', 'herNo', 'aftermath', 'body', 'cock', 'personality', 'bedStyle', 'stamina', 'skill', 'flaw', 'drawnTo', 'compare', 'liking', 'pace', 'whoFirst', 'askWay', 'nerves', 'partnerAnswer', 'answerBranch']) {
+    for (const t of ['mood', 'foreplay', 'act', 'position', 'twist', 'herNo', 'aftermath', 'body', 'cock', 'personality', 'bedStyle', 'stamina', 'skill', 'flaw', 'drawnTo', 'compare', 'liking', 'pace', 'whoFirst', 'askWay', 'nerves', 'partnerAnswer', 'answerBranch', 'later', 'home']) {
         if (!Array.isArray(deck.tables[t]) || !deck.tables[t].length || !deck.tables[t].every(i => obj(i) && typeof i.id === 'string')) return `the story deck's table ${t} is missing or broken`;
     }
     return '';

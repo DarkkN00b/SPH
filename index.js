@@ -6241,7 +6241,11 @@ function storyPending(chat, applied, last) {
                 break;
             }
         }
-        pending.push({ id: i, user, part: storyPartOf(message) });
+        // its time, from its Scene sheet (the extension's getPhotoHour reads a text stamp in the reply first)
+        const target = storySheetTarget();
+        const sheet = target ? getOwnNote(message, { id: target.id, importFrom: '' }) : null;
+        const text = String(message.mes ?? '');
+        pending.push({ id: i, user, part: storyPartOf(message), hour: getPhotoHour(text, sheet ? [{ value: sheet }] : []), time: String(sheet?.scene?.time ?? sheet?.time ?? ''), elapsed: String(sheet?.scene?.elapsed ?? ''), text });
     }
     return pending;
 }
