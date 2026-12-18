@@ -946,7 +946,7 @@ export function composeNote(deck, card, state, { alt = false, user = '' } = {}) 
         if (!card.bull && man) parts.push({ drop: manLine(deck, man, v) });
         if (man?.drawnTo) parts.push({ drop: `What draws her to ${card.bull ? 'you' : 'him'} is ${it(item(deck, 'drawnTo', man.drawnTo))}.` });
     } else if (beat.kind === 'after') {
-        const branch = beat.branch || ['no', 'notyet', 'bf-first', 'stays-ours', 'stopped'].includes(plan.how);
+        const branch = beat.branch || ['no', 'notyet', 'bf-first', 'stays-ours', 'stopped'].includes(plan.how) || (!!plan.capped && !(plan.seen ?? []).length);
         parts.push(`${branch || plan.setAside?.length || plan.capped ? 'Tonight goes no further than this. ' : ''}Afterwards, ${it(beat.item) || 'she takes a moment'}.`);
         if (plan.tellAfter?.length) parts.push(`She tells ${v.partner} honestly about ${plan.tellAfter.map(f => (FIRST_WORDS[f] ?? f).replace(/\bhis\b/g, 'your').replace(/\bhim\b/g, 'you')).join(' and ')}, which she never asked about first.`);
         if (branch) parts.push(card.bull ? 'Nothing more happened tonight; she says honestly how she feels about that.' : 'Nothing more happened tonight; she tells you honestly how she feels about that, and she is still yours.');
@@ -1025,7 +1025,8 @@ export function fitBeat(deck, beat, place, limits, mode, plan = {}) {
 }
 /** Where they are doesn't allow it: she keeps to what fits there and wants to go somewhere they can be alone */
 function holdLine(place, v, mode) {
-    const where = place?.known ? (place.facts.moving ? `on the way, in the ${place.words}` : `still at the ${place.words}`) : 'where they are now';
+    const at = /^(?:street|platform|dance ?floor|beach|stairwell)$/.test(place?.words ?? '') ? 'on' : /^(?:corridor|lift|elevator|lobby|booth|park|cinema|gallery|museum|shop|market|tesco|kitchen|hallway|car|back ?seat)$/.test(place?.words ?? '') ? 'in' : 'at';
+    const where = place?.known ? (place.facts.moving ? `on the way, in the ${place.words}` : `still ${at} the ${place.words}`) : 'where they are now';
     return mode === 'with'
         ? `${v.she} is ${where}; she keeps to what fits there, talk, looks, a hand, a kiss, and she wants somewhere the two of you can be alone. She hints at it or asks you, and whether you go is yours.`
         : `${v.she} is ${where} with ${v.him}; she keeps to what fits there, talk, looks, a hand, a kiss, and what she wants next is somewhere they can be alone. She says so to him.`;
@@ -1120,8 +1121,10 @@ export function tickClock(clock, { hour = -1, time = '', elapsed = '', text = ''
         else if (/\b(\d+) days?\b/i.test(String(elapsed))) days = Number(String(elapsed).match(/\b(\d+) days?\b/i)[1]);
         return { day: c.day + days, part: partOf(hour), hour, weekday: wd >= 0 ? wd : (c.weekday !== null ? (c.weekday + days) % 7 : null), from: from || 'the Scene sheet' };
     }
-    const w = timeWords(`${elapsed} ${text}`);
+    // a reply's own words count only where it sets its scene, at its start; "woke up" in a morning is no new day
+    const w = timeWords(`${elapsed} ${String(text).slice(0, 300)}`);
     if (!w) return c;
+    if (w.days === 1 && c.part === 'morning' && !/\bnext (?:morning|day)\b|\bthe (?:following|day after|morning after)\b|\bskip to\b/i.test(`${elapsed} ${String(text).slice(0, 300)}`)) return c;
     const out = { ...c, day: c.day + (w.days ?? 0), from: from || 'time words' };
     if (w.part) { out.part = w.part; out.hour = w.part === 'morning' ? 8 : 23; }
     if (w.hours && c.hour !== null) { const h = c.hour + w.hours; out.hour = h % 24; out.part = partOf(out.hour); if (h >= 24 + 5) out.day++; }
@@ -1149,12 +1152,15 @@ function extendLater(deck, card, state, rng) {
     if (used.has('l-way-home')) {
         // the way home has had its turn: she is gone, unless the sheet says she is still with him
         if (state.withHim !== 'with him') return false;
-        add('l-still');
+        // once in each part of the day; between them no note at all (never "it's over" while she is with him)
+        const now = `${state.clock?.day ?? 0}/${state.clock?.part ?? ''}`;
+        if (p.stillAt !== now || p.tellNow?.length) { add('l-still'); p.stillAt = now; }
         return true;
     }
     if (p.laterStarted) return false;
     p.laterStarted = true;
-    const branch = ['no', 'notyet', 'bf-first', 'stays-ours', 'stopped'].includes(p.how) || p.beats.some(b => b.kind === 'after' && b.branch);
+    // a night that stopped, was cut short or brought nothing: no second round, no night together
+    const branch = ['no', 'notyet', 'bf-first', 'stays-ours', 'stopped'].includes(p.how) || p.beats.some(b => b.kind === 'after' && b.branch) || (!!p.capped && !(p.seen ?? []).length);
     const sexTonight = (p.seen ?? []).some(a => ['sex-condom', 'sex-bare'].includes(a)) || state.arc.yes?.['sex-condom'] === 'yes' || L['sex-condom'].agreed === true;
     if (!branch && sexTonight && rng() < 0.3) add('l-second');
     const stayOk = L.overnight.agreed === true || state.arc.yes?.overnight === 'yes' || (L.overnight.other && L.overnight.agreed !== false);
@@ -1311,7 +1317,8 @@ export function applyReply(deck, card, state, { id = null, user = '', part = nul
     const plan = state.plan && !state.plan.over && !state.home ? state.plan : null;
     if (!plan) return null;
     const outcome = readOutcome(part, { user, bull: card.bull });
-    state.withHim = outcome?.withHim ?? '';
+    // whether she is still with him stays as the last sheet said it (a reply with no sheet changes nothing)
+    if (outcome?.withHim) state.withHim = outcome.withHim;
     const yes = { ...state.arc.yes };
     const firsts = outcome ? noteHappened(state.arc.ledger, outcome) : [];
     // a first that happened before she asked (normal card): she tells you honestly, in the next reply
