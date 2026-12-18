@@ -6194,15 +6194,76 @@ export function penisBesideFace(prompt, description = '') {
 
 /** The full condom instead: his finish is in it */
 const IN_THE_CONDOM = /^(?:used condom|used condom on penis|holding condom|holding used condom|filled condom)$/i;
+/** His cum on her in the description's words, there now */
+const CUM_SHOWN_SAID = /\b(?:cum|semen|jizz|spunk)\b|\b(?:his|the|with|of)\s+come\b|\bcome\s+(?:across|over|down)\b|\b(?:white|creamy|sticky|pearly)\s+(?:[\w-]+\s+)?(?:stripes?|ropes?|streaks?|strings?|globs?|splashes?)\b/i;
+/** ...and him coming now or about to, beyond FINISHING_SAID's words (not "after finishing") */
+const ABOUT_TO_SAID = /\b(?:about to|going to|gonna|close to|ready to|on the (?:edge|brink) of)\s+(?:come|cum|coming|cumming|finish\w*|blow)\b|\b(?:last|final|first)\s+(?:pulse|spurt|rope|jet|shot|throb)s?\b|\bpulsing\b|\bmake(?:s)?\s+(?:him|you|me)\s+(?:come|cum)\b|\b(?:coming|cumming|finishing|shooting|spurting)\s+(?:all\s+)?(?:on|over|across|onto|into|in)\s+(?:her|my|your)\b/i;
+const AFTER_IT = /\bafter\s+(?:he\s+)?(?:finish\w*|com\w*|came|cumm\w*|cums?)\b/gi;
+/** His cock in the description's words */
+const HIS_COCK_SAID = /\b(?:cock|penis|dick|shaft|erection|himself)\b/i;
+/** Where the words put his cum, as the tags the model draws: in the clause with "cum" and the list right after it */
+const CUM_PLACES = [
+    { tag: ['cum on face', 'facial'], re: /\b(?:face|cheekbones?|lips?|chin|nose|brow|forehead|eyelids?|eyelashes|lashes|mouth)\b|\bcheeks?\b(?!\s+of\s+her\s+(?:bum|ass|butt|backside|bottom))/i },
+    { tag: ['cum on tongue'], re: /\btongue\b/i },
+    { tag: ['cum on hair'], re: /\b(?:hair|bangs|fringe)\b/i },
+    { tag: ['cum on breasts'], re: /\b(?:breasts?|tits?|chest|cleavage|nipples?)\b/i, where: 'her breasts' },
+    { tag: ['cum on stomach'], re: /\b(?:stomach|belly|navel|abs)\b/i, where: 'her stomach' },
+    { tag: ['cum on ass'], re: /\b(?:ass|arse|bum|butt|buttocks|backside)\b|\bbottom\b(?!\s+lip)|\bcheeks?\s+of\s+her\s+(?:bum|ass|butt|backside|bottom)\b/i, where: 'her bottom' },
+    { tag: ['cum on back'], re: /\bsmall of her back\b|\bher\s+(?:[\w-]+\s+){0,2}back\b|\bspine\b/i, where: 'her back' },
+];
+/**
+ * The places the description puts his cum: the clause it's in up to "cum", and after it the list that goes on (a piece
+ * that doesn't open on a place ends it: "across her cheek, eyelashes and open mouth, mascara running")
+ * @param {string} said
+ * @returns {typeof CUM_PLACES}
+ */
+function cumPlacesSaid(said) {
+    const found = new Set();
+    for (const clause of String(said ?? '').split(/[.;]/)) {
+        const at = clause.search(CUM_SHOWN_SAID);
+        if (at < 0) {
+            continue;
+        }
+        const pieces = [clause.slice(clause.lastIndexOf(',', at) + 1, at)];
+        const after = clause.slice(at).split(',');
+        // (before it only when what follows names no place of its own, or points back to it: "tongue out with cum on it";
+        // after it a list only when it starts there: "cum dripping out of her pussy, flushed cheek on the sheets" isn't one)
+        const listed = CUM_PLACES.some(place => place.re.test(after[0]));
+        if (listed && !/\b(?:on|across|over) (?:it|them)\b/i.test(after[0])) {
+            pieces.length = 0;
+        }
+        pieces.push(after[0]);
+        for (const piece of listed ? after.slice(1) : []) {
+            const opening = piece.trim().split(/\s+/).slice(0, 3).join(' ');
+            if (/^(?:a|an|the|his|one)\b/i.test(opening) || !CUM_PLACES.some(place => place.re.test(opening))) {
+                break;
+            }
+            pieces.push(piece);
+        }
+        for (const place of CUM_PLACES) {
+            if (pieces.some(piece => place.re.test(piece))) {
+                found.add(place);
+            }
+        }
+    }
+    return CUM_PLACES.filter(place => found.has(place));
+}
 
 /**
  * His finish caught as it happens: with his cum on her and him in the picture (or his own view), his cock and the
  * ejaculation are in it, not her alone afterwards. The condom came off for it. Two of two showed him coming on her
  * stomach; without these, she lay there with it on her and him beside her (the user's picture).
+ * That stays for a description that has him coming now or about to. A description that shows only the result (his cum
+ * already across her face, his fist in her hair) is drawn as that result (the user's decision, 2026-12-18): 11 of 88 real
+ * pictures had her fist pumping a cock, her tongue out and one eye shut added to such a description, and in 3 the face
+ * the description gave her (a grin, a closed smile, shut eyes) was gone. Then no stroking, no cock he isn't described
+ * with, no face picked over hers: the cum where the words put it, in the tags the model draws, and how it looks.
  * @param {string} prompt
+ * @param {string} [description]
+ * @param {string} [doing] What he does, in his own view: his coming there is the live finish too
  * @returns {string}
  */
-export function addCumshot(prompt, description = '') {
+export function addCumshot(prompt, description = '', doing = '') {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
@@ -6227,6 +6288,28 @@ export function addCumshot(prompt, description = '') {
     const hers = tags.some(tag => /^female pov$/i.test(tag));
     if (!him || hers || !tags.some(tag => HIS_CUM_ON_HER.test(tag)) || tags.some(tag => IN_THE_CONDOM.test(tag))) {
         return String(prompt ?? '');
+    }
+    // Only the result described, his cum already on her (see above): as the words leave it
+    const asSaid = String(description ?? '');
+    const now = `${asSaid} ${doing ?? ''}`.replace(AFTER_IT, '');
+    if (!FINISHING_SAID.test(now) && !ABOUT_TO_SAID.test(now) && CUM_SHOWN_SAID.test(asSaid)) {
+        const cock = HIS_COCK_SAID.test(`${asSaid} ${doing ?? ''}`);
+        const places = cumPlacesSaid(asSaid);
+        const left = tags.filter(tag => !/^(?:ejaculation|projectile cum)$/i.test(tag)
+            && (cock || !(HIS_PENIS_TAG.test(tag) || /^(?:handjob|penis grab|holding penis|male masturbation|penis on (?:face|tongue|breasts|stomach|body)|cum on penis)$/i.test(tag))));
+        left.push(...['cum', ...places.flatMap(place => place.tag)].filter(tag => !left.some(own => own.toLowerCase() === tag)));
+        const sentence = start < 0 ? [] : all.slice(start);
+        if (places.some(place => place.tag.includes('cum on face'))) {
+            sentence.push(`Thick ropes and globs of cum cling across her face; the cum is ${FACE_CUM}.`);
+        }
+        if (left.some(tag => /^(?:cum in mouth|cum on tongue)$/i.test(tag))) {
+            sentence.push(MOUTH_CUM_AROUND);
+        }
+        const body = places.flatMap(place => (place.where ? [place.where] : []));
+        if (body.length) {
+            sentence.push(cumVolume(body.length > 1 ? `${body.slice(0, -1).join(', ')} and ${body.at(-1)}` : body[0]));
+        }
+        return [...left, ...sentence].join(', ');
     }
     // (the condom off for it: every tag of it, or a lone "transparent condom" stayed)
     const kept = sheathe(tags.filter(tag => !/^(?:after sex|flaccid|soft penis|half-erect penis)$/i.test(tag)), '');
