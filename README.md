@@ -262,7 +262,8 @@ Some LoRAs have their use built in, found by their name on Kyrune. Once you've u
 | [Rough Sex / Fucked Senseless](https://civitai.com/models/1332917) (a name with "Fsenseless" or "fucked senseless") | rough sex (`rough sex`: hair pull, pinned, spanking, or the description says hard), the rule's tag only with her face out of the picture (the trigger is a face) | `FSSV1, fucked senseless` | 0.8 |
 | [Vacuum Rimjob](https://civitai.com/models/2753299) (a name "Anning" or with "vacuum anilingus") | her mouth on his ass (`anilingus` with his cock or her hand on it in the picture) | `sucking anus, rimming, tongue` | 1 |
 | [Anilingus](https://civitai.com/models/1585875) (a name with "Anningulus" or "anilingus") | him licking her (`anilingus` without his cock in the picture) | `AnilingusSP` | 0.8 |
-| [Pussy grip and anal grip](https://civitai.com/models/2631313) (a name with "pussy grip", "anal grip" or "PA Grip") | him inside her where it shows (`pussy grip`; in her ass from behind, `anal grip`) | (its triggers are the tags) | 0.8 |
+| [Pussy grip and anal grip](https://civitai.com/models/2631313) (a name with "pussy grip", "anal grip" or "PA Grip") | him inside her where it shows (`pussy grip`; in her ass from behind, `anal grip`); not where the Deep Penetration Slider is used (together they drew him half in again) | (its triggers are the tags) | 0.8 |
+| [Imminent / Deep Penetration slider](https://civitai.com/models/2847803) (a name "Imminent to deep pen" or with "deep penetration slider") | sex where the description or the prompt's words have him all the way in (buried in her, to the hilt or the base, balls deep, all the way in, fully inside, his hips flush against her); never at the brink, nor with only the tip in. Without it he was about half in, with it his hips flush against her 2 of 2 | | 1.2 |
 | [Silhouette Sex](https://civitai.com/models/830722) (a name with "silhouette sex" or "silouhette") | the two of them as silhouettes in sex (`silhouette` with `sex`, `vaginal`, `standing sex`…), against a lit curtain or window | (its trigger is the tag) | 0.7 |
 | Cum bubbles (your upload, a name starting "Cbubble" or "Cum Bubbles") | cum in her mouth or on her face, or a creampie (`cum in mouth`, `facial`, `cum in pussy`, `cumdrip`…), never as he pulls out | `cum bubbles` | 1 |
 | [Footjob Male POV](https://civitai.com/models/1607171) | `footjob` in his view, never in her own | `footjob, male pov` (and `extra toes` in the negative prompt) | 1 |
@@ -325,6 +326,7 @@ How they did, each taken out of the full set in turn on 8 scenes, 2 seeds each (
 | Guided Grab Anima | [guided breast grab, v1.0 anima](https://civitai.com/models/853272) | |
 | OverEdgeBJ Anima | [Over The Edge Blowjob, anima](https://civitai.com/models/461245) | `OverTheEdgeBlowjobAnima.safetensors` |
 | DP Slider | [Deepthroat slider, version 3059807](https://civitai.com/models/2535814?modelVersionId=3059807) | `DP-Slider2.safetensors` |
+| Imminent to deep pen | [Imminent / Deep Penetration slider, v1.0](https://civitai.com/models/2847803?modelVersionId=3215707) | `pen_slider_v0.4_ANIMA_800.safetensors` |
 | Foreshortening-Anima | [Concept > Foreshortening, v0.0.1](https://civitai.com/models/2837463?modelVersionId=3238070) | `foreshortening_v0.0.1_0500_cosine_0200.safetensors` |
 - **Image Generation:** uses its current source, settings and model list. With **Use the model type's quality tags** on, those replace Image Generation's common prompt prefix and negative prompt for these pictures only.
 

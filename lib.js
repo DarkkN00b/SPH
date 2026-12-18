@@ -8607,7 +8607,8 @@ const IN_HER_CHEEK = /\bcheek\b[^.]{0,40}\b(?:bulg\w*|push\w* out|pok\w*|stretch
  * his side by the words), "frenulum lick" (her tongue on the underside below the head), "mouth full of cum" (cum in
  * her mouth and her cheeks full of it), "cock in cheek" (he is in her mouth and pushes a cheek out), "tongue kiss" (a
  * kiss the words make a deep one), "all the way down" (a blowjob as deep as allTheWayIn reads it: said so, or seen from
- * above or through his eyes with no hand of hers on him in the words and no "only the tip").
+ * above or through his eyes with no hand of hers on him in the words and no "only the tip"), "all the way in" (him all the
+ * way in her in sex by the words, allTheWayInHer).
  * @param {string} prompt
  * @param {string} [description]
  * @returns {string[]}
@@ -8636,7 +8637,28 @@ export function sceneForLoras(prompt, description = '') {
     if (allTheWayIn(tags, (start < 0 ? [] : all.slice(start)).join(' '), description)) {
         facts.push('all the way down');
     }
+    if (allTheWayInHer(prompt, description)) {
+        facts.push('all the way in');
+    }
     return facts;
+}
+
+/** All of him in her, in words: buried in her, to the hilt or the base, balls deep, all the way in, fully inside, his hips
+ * flush against her (the depth words of DEEP_SAID and IN_HER_SAID that fit sex; not his face buried in her hair) */
+const FULLY_IN_SAID = /\b(?:cock|dick|shaft|length|himself)\b[^.;,]{0,25}\bburied\b|\bburied\b[^.;,]{0,12}\b(?:in|inside|deep)\b(?!\s+(?:her|my|the)\s+(?:neck|hair|shoulders?|chest|breasts?|arms?|pillows?|face|sheets?))|\bto the (?:hilt|base|root)\b|\bballs[- ]deep\b|\ball the way (?:in|inside)\b|\bwhole (?:length|cock|shaft)\b[^.;,]{0,20}\b(?:in|inside)\b|\bfully (?:inside|in)\b|\b(?:hips|pelvis|groin|crotch)\b[^.;,]{0,30}\bflush\b|\bflush (?:against|with) (?:her|his)\b|\bhilt(?:ed)?\b|\bevery inch\b/i;
+
+/**
+ * Him all the way in her, by the description or the prompt's own words, in sex (sceneFacts' intercourse): not at the
+ * brink (imminent penetration), not with only the tip or just the head in her
+ * @param {string} prompt
+ * @param {string} [description]
+ * @returns {boolean}
+ */
+function allTheWayInHer(prompt, description = '') {
+    const facts = sceneFacts(prompt, description);
+    const said = `${facts.sentence} ${String(description ?? '')}`;
+    return facts.intercourse && !facts.tags.includes('imminent penetration') && FULLY_IN_SAID.test(said)
+        && !/\b(?:just|only)\s+(?:the\s+)?(?:tip|head)\b/i.test(said);
 }
 
 /**
@@ -8736,8 +8758,17 @@ export const LORA_PRESETS = [
     // round his cock as he's inside her, where it shows; its triggers are the tags (pussy grip, anal grip; "extremely"
     // for puffier). At 0.8 on the doggy test (2026-12-17) it gripped him where PS1 only wrapped. About 14 of its ~230
     // training images are tagged loli: the pictures came out as the same adult women, and the child negatives stay
+    // (it stands aside for the Deep Penetration Slider: together they drew him half in again, 2 of 2)
     { label: 'Pussy Grip', match: /pussy[\s_-]*grip|anal[\s_-]*grip|^pa[\s_-]*grip$/i, architecture: 'anima',
-        when: 'pussy grip, anal grip, extremely pussy grip, extremely anal grip', strength: 0.8 },
+        when: 'all the way in = 0; pussy grip, anal grip, extremely pussy grip, extremely anal grip', strength: 0.8,
+        wasWhen: ['pussy grip, anal grip, extremely pussy grip, extremely anal grip'] },
+    // Imminent / Deep Penetration slider (civitai.com/models/2847803, v1.0 Anima; the user's upload "Imminent to deep pen"):
+    // no trigger words. On Tash bent over the bed (2026-12-19, 2 seeds): nothing, or Pussy Grip alone, drew him about half
+    // in; at 1.2 (Kyrune's cap) his hips were flush against her 2 of 2; with Pussy Grip as well, half again 2 of 2, so Pussy
+    // Grip stands aside. Only where the words have him all the way in (sceneForLoras' "all the way in"). The negative end
+    // didn't hold him outside without the brink wording, so it isn't used
+    { label: 'Deep Penetration Slider', match: /imminent[\s_\/-]*(?:to[\s_-]*)?deep[\s_-]*pen|deep[\s_-]*penetration[\s_-]*slider/i, architecture: 'anima',
+        when: 'all the way in', add: '', strength: 1.2 },
     // Silhouette Sex (civitai.com/models/830722, v1.0 Anima; the user's upload "Silouhette s 2"): the two of them as dark
     // shapes against a lit curtain or window. The plain model already did the lamp-lit curtain; against a night window it
     // made the couple whole and clean where the plain one drew a giant man reaching in (2026-12-17). Its author: 0.6 to
