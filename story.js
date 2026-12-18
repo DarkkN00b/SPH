@@ -320,9 +320,9 @@ export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {} })
     const beats = [{ kind: 'arrive', item: dr('mood'), min: 1 }];
     const n = how === 'kiss' ? 2 : 1 + Math.floor(rng() * (pins.slow ? 3 : 2)) + (pins.slow ? 1 : 0);
     const seen = new Set();
-    for (let i = 0; i < n; i++) {
+    for (let i = 0, tries = 0; i < n && tries < 12; tries++) {
         const f = dr('foreplay');
-        if (f && !seen.has(f.id)) { seen.add(f.id); beats.push({ kind: 'foreplay', item: f, min: 1, tag: f.act ?? null }); }
+        if (f && !seen.has(f.id)) { seen.add(f.id); beats.push({ kind: 'foreplay', item: f, min: 1, tag: f.act ?? null }); i++; }
     }
     if (how === 'mouth') beats.push({ kind: 'her-mouth', item: dr('act', { act: 'oral_she' }), min: 1, tag: 'oral_she' });
     if (how === 'his-mouth') beats.push({ kind: 'his-mouth', item: dr('act', { act: 'oral_him' }), min: 1, tag: 'oral_him' });
@@ -367,7 +367,13 @@ export function insertAsks(deck, plan, arc, { rng, bull, memory = {} }) {
         if (f && (seen.has(f) || arc.yes?.[f])) f = null;
         if (f) {
             seen.add(f);
-            if (asks >= pace) { plan.capped = f; break; }
+            if (asks >= pace) {
+                // No new first tonight: a foreplay moment that crosses one is swapped for one that doesn't
+                const alt = b.kind === 'foreplay' ? draw(deck.tables.foreplay.filter(x => !x.act || weightOf(L, ledgerItemOf(x.act)) === 0), { rng, memory, ctx: { mode: bull ? 'with' : 'away' } }) : null;
+                if (alt) { out.push({ ...b, item: alt, tag: alt.act ?? null }); seen.delete(f); continue; }
+                plan.capped = f;
+                break;
+            }
             asks++;
             const w = weightOf(L, f);
             const who = L[f].bf ? 'may-i' : draw(deck.tables.whoFirst, { rng, memory, ctx: { mode: bull ? 'with' : 'away' } })?.id ?? 'may-i';
