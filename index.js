@@ -178,7 +178,7 @@ import {
     findLoraPreset,
     presetLoras,
     updatePresetLoras,
-    dropRetiredLoras,
+    dropRetiredLoras, RETIRED_AT_FIRST,
     relinkLoras,
     kyruneSampling,
     findSamplingPreset,
@@ -2531,12 +2531,14 @@ function addPresetLoras() {
         settings.loras = current;
         console.debug(LOG_PREFIX, 'LoRAs checked against their built-in values', updated);
     }
-    // Those no longer added by themselves go, once: one put back by hand afterwards stays
-    const first = !settings.retiredLorasOut;
+    // Those no longer added by themselves go, once each: one put back by hand afterwards stays
+    const done = Array.isArray(settings.retiredOut) ? settings.retiredOut : settings.retiredLorasOut ? RETIRED_AT_FIRST : [];
+    const { loras: kept, dropped, labels } = dropRetiredLoras(settings.loras, done);
+    const first = labels.some(label => !done.includes(label));
     if (first) {
-        const { loras: kept, dropped } = dropRetiredLoras(settings.loras);
         settings.loras = kept;
         settings.retiredLorasOut = true;
+        settings.retiredOut = labels;
         if (dropped.length) {
             console.debug(LOG_PREFIX, 'LoRAs no longer used, taken out', dropped);
         }

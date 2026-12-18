@@ -8721,7 +8721,10 @@ export const LORA_PRESETS = [
     { label: 'Anilingus', match: /ann?ing?ulus|anilingus|rim[\s_-]*job/i, architecture: 'anima',
         when: 'handjob, fellatio, penis, testicles, licking penis = 0; anilingus', add: 'AnilingusSP', strength: 0.8 },
     // (its author says it can garble limbs in sex, so with him inside her Pussy Grip takes over)
-    { label: 'Better Pussy', match: /^ps1$|better[\s_-]*pussy|pussy[\s_-]*(?:and|&)[\s_-]*anus/i, architecture: 'anima',
+    // No longer added by itself (2026-12-18, the user: "the pussy looks so weird on the girls… get rid of PS1"): it was on
+    // 15 of 24 real pictures that show her pussy, drawing it swollen and wide open. Added by hand, it still comes with
+    // its fields
+    { label: 'Better Pussy', match: /^ps1$|better[\s_-]*pussy|pussy[\s_-]*(?:and|&)[\s_-]*anus/i, architecture: 'anima', retired: true,
         when: 'pussy grip, anal grip = 0; pussy, spread pussy, pussy focus, vulva, cum in pussy, cumdrip, anus, spread anus, presenting', add: 'vulva', strength: 0.7,
         wasWhen: ['pussy, spread pussy, pussy focus, vulva, pussy juice on penis, cum in pussy, cumdrip, anus, presenting',
             'pussy grip, anal grip = 0; pussy, spread pussy, pussy focus, vulva, cum in pussy, cumdrip, anus, presenting'] },
@@ -8939,23 +8942,29 @@ function isRetired(label) {
     return LORA_PRESETS.some(preset => preset.label === label && preset.retired);
 }
 
+/** The built-in LoRAs that stopped being added in 0.16.4, the first to go: a list they were taken out of only knows that it was done */
+export const RETIRED_AT_FIRST = ['Ass Grab', 'Pubic hair slider', 'Breast size slider', 'Butt slider', 'Nipple', 'Ass Ripple'];
+
 /**
  * The list without the built-in LoRAs that aren't added any more, when they still are as they were put in: one whose
- * fields someone changed stays.
+ * fields someone changed stays, and so does one put back by hand after it was taken out (done).
  * @param {any[]} added The LoRAs in the list
- * @returns {{ loras: any[], dropped: string[] }} dropped: the names of those taken out
+ * @param {string[]} [done] Labels of those already taken out of this list once, which are left alone
+ * @returns {{ loras: any[], dropped: string[], labels: string[] }} dropped: the names of those taken out; labels: every
+ *   built-in LoRA that isn't added any more, to keep as done
  */
-export function dropRetiredLoras(added) {
+export function dropRetiredLoras(added, done = []) {
     const dropped = [];
+    const before = new Set(Array.isArray(done) ? done : []);
     const loras = (Array.isArray(added) ? added : []).filter((lora) => {
         const preset = findLoraPreset(lora?.name, lora?.architecture);
-        const untouched = preset && isRetired(preset.label) && lora.when === preset.when && lora.add === preset.add && Number(lora.strength) === preset.strength;
+        const untouched = preset && isRetired(preset.label) && !before.has(preset.label) && lora.when === preset.when && lora.add === preset.add && Number(lora.strength) === preset.strength;
         if (untouched) {
             dropped.push(lora.name);
         }
         return !untouched;
     });
-    return { loras, dropped };
+    return { loras, dropped, labels: LORA_PRESETS.filter(preset => preset.retired).map(preset => preset.label) };
 }
 
 /**
