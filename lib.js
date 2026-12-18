@@ -7822,7 +7822,7 @@ const SEND_KINDS = {
 
 /**
  * The request for a picture a character sends now, from the 👁 menu or /sendphoto: a photo or selfie as the model
- * judges (kind ''), or the kind asked for; a frame is a wide still from a phone set down (free upscale, Fixed View).
+ * judges (kind ''), or the kind asked for; a frame is a wide still from a phone set down (free upscale).
  * @param {{ kind?: string, characterName: string, tracker?: string, recent?: string }} options
  * @returns {{ systemPrompt: string, prompt: string }}
  */
@@ -8585,9 +8585,9 @@ const SQUISHY_PARTS = [
     ['grabbing another\'s thigh, grabbing own thigh, hand on another\'s thigh, hands on another\'s thighs, thigh grab', 'thigh grab, fingers_sinking_in_thigh, thigh_grab_skindentation'],
 ];
 
-/** A phone lying flat (on the floor, the bed), not standing up: Fixed View takes it from low down */
+/** A phone lying flat (on the floor, the bed), not standing up (Fixed View took it from low down; retired 2026-12-19) */
 const PHONE_LYING = /\b(?:lying|laid|lies|flat|face up)\b[^.]{0,40}\b(?:floor|ground|bed|mattress|carpet|rug)\b/i;
-/** A phone set down right by them: Fixed View takes them close, not the room */
+/** A phone set down right by them (Fixed View took them close, not the room; retired 2026-12-19) */
 const PHONE_NEAR = /\b(?:night ?stand|bedside(?: table)?|foot of the bed|end of the bed|on the bed|coffee table|armrest|(?:beside|next to) (?:us|them|the bed|the couch|the sofa))\b/i;
 
 /**
@@ -8600,19 +8600,27 @@ function phoneWords(description) {
     return String(description ?? '').split(/[,;.]|\s[—–-]\s/).filter(part => /\b(?:phone|camera|cellphone|smartphone|tripod)\b/i.test(part)).join('. ');
 }
 
+/** The words asking for the whole scene from a phone set down: the whole room or bed, a wide shot, both full length, from
+ * across the room */
+const WIDE_SAID = /\b(?:whole|entire) (?:room|bedroom|bed|scene)\b|\bwide(?:[- ]angle)? (?:shot|view|frame)\b|\bfull[- ](?:length|body)\b|\bhead to toe\b|\b(?:from )?across the (?:room|bedroom)\b/i;
+
 /**
- * What the extension knows of a phone set down, for the LoRAs that read it (Fixed View): set down, and lying flat
- * (from low down) or right by them (close).
+ * What the extension knows of a phone set down, for the LoRAs that read it (the Camera Distance Slider; a LoRA's own tags):
+ * set down, and lying flat (from low down) or right by them (close); and "wide room shot" when the words ask for the
+ * whole scene.
  * @param {string} description
  * @returns {string[]}
  */
 export function phoneSetDown(description) {
     const phone = phoneWords(description);
-    return ['phone set down', ...(PHONE_LYING.test(phone) ? ['phone on floor'] : PHONE_NEAR.test(phone) ? ['phone near'] : [])];
+    return ['phone set down', ...(PHONE_LYING.test(phone) ? ['phone on floor'] : PHONE_NEAR.test(phone) ? ['phone near'] : []),
+        ...(WIDE_SAID.test(String(description ?? '')) ? ['wide room shot'] : [])];
 }
 
 /** He is at her opening, about to: the head pressed there, lined up, held there in her hand */
 const AT_THE_BRINK = /\b(?:at|against|to) (?:her|my) (?:[\w'’-]+,?\s+){0,5}?(?:opening|entrance|slit)\b|\babout to (?:push|slide|sink|enter|thrust|press|go)\b|\bnot (?:yet )?in(?:side)?(?: (?:her|me))?\b|\bjust the tip press\w*|\blin(?:ed|es|ing) (?:him|you|it|himself|his cock) up\b|\bpoised\b/i;
+/** Her hand, or his, guiding or holding him there */
+const HAND_AT_HER_OPENING = /\b(?:her|his|one|my|your)\s+(?:own\s+)?(?:(?:shaking|trembling|small|left|right|free)\s+)*(?:hand|fingers|fist)\b[^.;]{0,50}?\b(?:guid\w*|hold\w*|held|wrapped|wrapping|press\w*|lin(?:es|ed|ing)\b|rubb\w*|steer\w*|position\w*)|\bguid(?:es|ed|ing)\s+(?:him|his cock|it|the (?:tip|head))\b/i;
 /** ...unless he is in her by the same words */
 const IN_HER_SAID = /\binside (?:her|me)\b|\bburied\b|\b(?:thrust|push|sink|slid|slide|pound|drive)\w* (?:deep )?in(?:to)? (?:her|me)\b|\bfuck(?:s|ing|ed)?\b|\b(?:riding|rides)\b|\bballs[- ]deep\b|\b(?:halfway|all the way) in\b/i;
 
@@ -8621,6 +8629,10 @@ const IN_HER_SAID = /\binside (?:her|me)\b|\bburied\b|\b(?:thrust|push|sink|slid
  * picture has him inside her with white streaks round him, three of three (Ayla's "just the tip pressing, not in",
  * 2026-12-18). Tagged imminent penetration with the sex tags out and kept out, the head of his cock sat at her
  * opening, three of three, with or without the Guided Pen LoRA. Her hand holding him there wasn't drawn either way.
+ * Her hand (or his) guiding or holding him at her opening keeps guided penetration (or puts it in), which brings the
+ * Guided Pen LoRA: on Ayla's (2026-12-19, 2 seeds) the brink wording alone drew him outside 2 of 2 but the condom
+ * stretched up into her hand 2 of 2; with Guided Pen, its trigger guided penetration too, the tip at her opening,
+ * outside, the condom right 2 of 2, her hand near his shaft 1 of 2. The sentence that he is outside her stays.
  * @param {string} prompt
  * @param {string} [description]
  * @returns {{ prompt: string, negative: string[] } | null}
@@ -8631,14 +8643,16 @@ export function atTheBrink(prompt, description = '') {
     const tags = start < 0 ? all : all.slice(0, start);
     const rest = start < 0 ? [] : all.slice(start);
     const said = `${rest.join(', ')} ${String(description ?? '')}`;
-    const SEX = /^(?:sex|vaginal|missionary|penetration|penis in pussy|guided penetration|hetero sex)$/i;
+    const guided = HAND_AT_HER_OPENING.test(String(description ?? ''));
+    const SEX = guided ? /^(?:sex|vaginal|missionary|penetration|penis in pussy|hetero sex)$/i : /^(?:sex|vaginal|missionary|penetration|penis in pussy|guided penetration|hetero sex)$/i;
     if (!tags.some(tag => /^(?:sex|vaginal|penis in pussy|guided penetration)$/i.test(tag)) || !AT_THE_BRINK.test(said) || IN_HER_SAID.test(said)
         || tags.some(tag => /^(?:anal|imminent penetration|imminent vaginal|after sex|cum in pussy|creampie)$/i.test(tag))) {
         return null;
     }
     const at = tags.findIndex(tag => SEX.test(tag));
     const kept = tags.filter(tag => !SEX.test(tag));
-    kept.splice(Math.min(at, kept.length), 0, 'imminent penetration', ...(kept.some(tag => /^erection$/i.test(tag)) ? [] : ['erection']));
+    kept.splice(Math.min(at, kept.length), 0, 'imminent penetration', ...(guided && !kept.some(tag => /^guided penetration$/i.test(tag)) ? ['guided penetration'] : []),
+        ...(kept.some(tag => /^erection$/i.test(tag)) ? [] : ['erection']));
     return { prompt: [...kept, ...rest, 'His whole cock is outside her, its tip just touching her pussy.'].join(', '), negative: ['sex', 'vaginal', 'penis in pussy'] };
 }
 
@@ -8705,7 +8719,9 @@ const IN_HER_CHEEK = /\bcheek\b[^.]{0,40}\b(?:bulg\w*|push\w* out|pok\w*|stretch
  * his side by the words), "frenulum lick" (her tongue on the underside below the head), "mouth full of cum" (cum in
  * her mouth and her cheeks full of it), "cock in cheek" (he is in her mouth and pushes a cheek out), "tongue kiss" (a
  * kiss the words make a deep one), "all the way down" (a blowjob as deep as allTheWayIn reads it: said so, or seen from
- * above or through his eyes with no hand of hers on him in the words and no "only the tip").
+ * above or through his eyes with no hand of hers on him in the words and no "only the tip"), "all the way in" (him all the
+ * way in her in sex by the words, allTheWayInHer), "lots of cum" or "a little cum" (the description's words, on a picture
+ * with cum in it).
  * @param {string} prompt
  * @param {string} [description]
  * @returns {string[]}
@@ -8734,7 +8750,41 @@ export function sceneForLoras(prompt, description = '') {
     if (allTheWayIn(tags, (start < 0 ? [] : all.slice(start)).join(' '), description)) {
         facts.push('all the way down');
     }
+    if (allTheWayInHer(prompt, description)) {
+        facts.push('all the way in');
+    }
+    // (how much cum by the description alone: the steps' own sentences say thick ropes on every finish)
+    if (has(/\bcum\b|^(?:bukkake|facial|cumdrip|creampie)$/)) {
+        const told = String(description ?? '');
+        if (LOTS_OF_CUM_SAID.test(told)) {
+            facts.push('lots of cum');
+        } else if (LITTLE_CUM_SAID.test(told)) {
+            facts.push('a little cum');
+        }
+    }
     return facts;
+}
+
+/** A lot of cum, in words: covered, drenched, soaked, dripping with it, thick ropes, a huge load, bukkake */
+const LOTS_OF_CUM_SAID = /\b(?:covered|drenched|soaked|plastered|glazed|coated|dripping|smothered|caked)\b[^.;]{0,25}\b(?:cum|come|load|semen|jizz)\b|\b(?:cum|come|semen|jizz)\b[^.;]{0,25}\b(?:dripping|drenching|soaking|covering|all over|everywhere)\b|\bthick ropes?\b|\b(?:huge|massive|big|enormous|heavy) load\b|\bbukkake\b|\b(?:so much|a lot of|lots of|loads of) (?:cum|come)\b/i;
+/** ...or a little: a drop, a dab, a thin line, barely any */
+const LITTLE_CUM_SAID = /\b(?:a|one) (?:single |tiny |small |last )?(?:drop|dab|bead|dot|trace)\b|\ba little (?:cum|come|of (?:it|his cum))\b|\ba thin (?:line|string|trail|streak|smear) of (?:cum|come)\b|\bbarely any\b|\bjust a (?:little|drop)\b/i;
+/** All of him in her, in words: buried in her, to the hilt or the base, balls deep, all the way in, fully inside, his hips
+ * flush against her (the depth words of DEEP_SAID and IN_HER_SAID that fit sex; not his face buried in her hair) */
+const FULLY_IN_SAID = /\b(?:cock|dick|shaft|length|himself)\b[^.;,]{0,25}\bburied\b|\bburied\b[^.;,]{0,12}\b(?:in|inside|deep)\b(?!\s+(?:her|my|the)\s+(?:neck|hair|shoulders?|chest|breasts?|arms?|pillows?|face|sheets?))|\bto the (?:hilt|base|root)\b|\bballs[- ]deep\b|\ball the way (?:in|inside)\b|\bwhole (?:length|cock|shaft)\b[^.;,]{0,20}\b(?:in|inside)\b|\bfully (?:inside|in)\b|\b(?:hips|pelvis|groin|crotch)\b[^.;,]{0,30}\bflush\b|\bflush (?:against|with) (?:her|his)\b|\bhilt(?:ed)?\b|\bevery inch\b/i;
+
+/**
+ * Him all the way in her, by the description or the prompt's own words, in sex (sceneFacts' intercourse): not at the
+ * brink (imminent penetration), not with only the tip or just the head in her
+ * @param {string} prompt
+ * @param {string} [description]
+ * @returns {boolean}
+ */
+function allTheWayInHer(prompt, description = '') {
+    const facts = sceneFacts(prompt, description);
+    const said = `${facts.sentence} ${String(description ?? '')}`;
+    return facts.intercourse && !facts.tags.includes('imminent penetration') && FULLY_IN_SAID.test(said)
+        && !/\b(?:just|only)\s+(?:the\s+)?(?:tip|head)\b/i.test(said);
 }
 
 /**
@@ -8798,8 +8848,18 @@ export const LORA_PRESETS = [
     // phone lying flat on the floor its low angle. Its strength is the distance: 0.3 close to them (the nightstand, the
     // foot of the bed, the coffee table), 0.5 the room, 0.8 far; framing tags hardly moved it. "phone set down", "phone
     // near" and "phone on floor" aren't prompt tags: they're what the extension knows of the camera
-    { label: 'Fixed View', match: /fixed[\s_-]*(?:perspective|view)|\bfpv\b/i, architecture: 'anima',
+    // No longer added by itself (2026-12-19): with it bodies broke in 2 of 6 pairs (2026-12-18, both beside Thrust Ripple);
+    // on Ingrid under him the man vanished 2 of 2 with it alone and 1 of 2 beside the Camera Distance Slider (there 2 of 2
+    // without it), and Ayla's wide frame came out wide 0 of 2. The Camera Distance Slider widens the frame instead
+    { label: 'Fixed View', match: /fixed[\s_-]*(?:perspective|view)|\bfpv\b/i, architecture: 'anima', retired: true,
         when: 'phone on floor = 0.8; phone near = 0.3; phone set down', add: 'fixed perspective view; from side = side perspective view', strength: 0.5 },
+    // POV slider (civitai.com/models/2696899, anima-V0.1; the user's upload "POV Slid"), a camera-distance slider with no
+    // trigger: farther at 1.2 (Kyrune's cap). From a phone set down (2026-12-19, 2 seeds each): Ayla on the bed with John at
+    // its edge came out wide with both full length 2 of 2 with it, 0 of 2 without (Fixed View: 0 of 2); Ingrid under him on
+    // her back kept the man in the picture 2 of 2. Only where the words ask for the whole scene (phoneSetDown's "wide room
+    // shot"), never a close shot. Its negative end drew closer 1 of 2 and wider 1 of 2, so it isn't used
+    { label: 'Camera Distance Slider', match: /^pov[\s_-]*slid(?:er)?\b/i, architecture: 'anima',
+        when: 'close-up, upper body, portrait, cowboy shot, face focus, selfie, pov, female pov = 0; phone set down + wide room shot', add: '', strength: 1.2 },
     // Pulling out right after he came inside her (civitai.com/models/467896, AnimaV5): a string of cum from her to his tip;
     // without it cum only dripped out of her (2 seeds of 2). Its triggers as its page gives them: ctrail_a, pulling out
     // penis, cum string for all, then vtp_a from her pussy, atp_a from her ass, mtp_a from her mouth; 0.8 to 1
@@ -8834,8 +8894,17 @@ export const LORA_PRESETS = [
     // round his cock as he's inside her, where it shows; its triggers are the tags (pussy grip, anal grip; "extremely"
     // for puffier). At 0.8 on the doggy test (2026-12-17) it gripped him where PS1 only wrapped. About 14 of its ~230
     // training images are tagged loli: the pictures came out as the same adult women, and the child negatives stay
+    // (it stands aside for the Deep Penetration Slider: together they drew him half in again, 2 of 2)
     { label: 'Pussy Grip', match: /pussy[\s_-]*grip|anal[\s_-]*grip|^pa[\s_-]*grip$/i, architecture: 'anima',
-        when: 'pussy grip, anal grip, extremely pussy grip, extremely anal grip', strength: 0.8 },
+        when: 'all the way in = 0; pussy grip, anal grip, extremely pussy grip, extremely anal grip', strength: 0.8,
+        wasWhen: ['pussy grip, anal grip, extremely pussy grip, extremely anal grip'] },
+    // Imminent / Deep Penetration slider (civitai.com/models/2847803, v1.0 Anima; the user's upload "Imminent to deep pen"):
+    // no trigger words. On Tash bent over the bed (2026-12-19, 2 seeds): nothing, or Pussy Grip alone, drew him about half
+    // in; at 1.2 (Kyrune's cap) his hips were flush against her 2 of 2; with Pussy Grip as well, half again 2 of 2, so Pussy
+    // Grip stands aside. Only where the words have him all the way in (sceneForLoras' "all the way in"). The negative end
+    // didn't hold him outside without the brink wording, so it isn't used
+    { label: 'Deep Penetration Slider', match: /imminent[\s_\/-]*(?:to[\s_-]*)?deep[\s_-]*pen|deep[\s_-]*penetration[\s_-]*slider/i, architecture: 'anima',
+        when: 'all the way in', add: '', strength: 1.2 },
     // Silhouette Sex (civitai.com/models/830722, v1.0 Anima; the user's upload "Silouhette s 2"): the two of them as dark
     // shapes against a lit curtain or window. The plain model already did the lamp-lit curtain; against a night window it
     // made the couple whole and clean where the plain one drew a giant man reaching in (2026-12-17). Its author: 0.6 to
@@ -8876,6 +8945,13 @@ export const LORA_PRESETS = [
         when: 'pulling out, pulling out penis, mouth full of cum, cheeks puffed, puffed cheeks = 0; cum in mouth, cum on tongue, facial, cum on face, cum in pussy, creampie, cumdrip, cum overflow',
         add: 'cum bubbles', strength: 1,
         wasWhen: ['pulling out, pulling out penis = 0; cum in mouth, cum on tongue, facial, cum on face, cum in pussy, creampie, cumdrip, cum overflow'] },
+    // Cum slider (civitai.com/models/2708727, Anima-v2.0; the user's upload "Cum Slid"; its words cum, bukkake, cum on body,
+    // and a picture with cum tagged needs none added): the amount of cum. On Tash's face and Valentina's creampie
+    // (2026-12-19, 2 seeds each) more cum 4 of 4 at 1.2 (Kyrune's cap), less 2 of 2 at -1.2. Cum Bubbles changes its look,
+    // not the amount, and comes with it. With it her smudged lipstick came out as a red drip down her chin 1 of 2, 2 of 2
+    // beside Cum Bubbles. Only where the description asks for a lot or a little
+    { label: 'Cum Slider', match: /^cum[\s_-]*slid(?:er)?\b/i, architecture: 'anima',
+        when: 'lots of cum = 1.2; a little cum = -1.2', add: '', strength: 1.2 },
     // Footjob in his view (civitai.com/models/1607171): without it his cock rose from between her thighs, her legs impossible
     { label: 'Footjob POV', match: /footjob/i, architecture: 'anima', when: 'female pov = 0; pov + footjob', add: 'footjob, male pov', strength: 1 },
     // His hand up under her top on her breast (civitai.com/models/1452533): without it his hand stayed on the sweater
@@ -9016,8 +9092,8 @@ const HERS_ONLY = new Set(['Breast Gravity', 'Sagging Breasts', 'Hanging Breasts
 
 /**
  * What each built-in LoRA does: sets the scene (an act, a moment), or shapes a body detail; with a scene LoRA in it,
- * the body ones run at half strength (see chooseLoras). Fixed View (the camera) and Pussy Grip (tuned at 0.8 beside
- * the act LoRAs) are neither, so neither halves nor is halved.
+ * the body ones run at half strength (see chooseLoras). The camera ones and Pussy Grip (tuned at 0.8 beside the act
+ * LoRAs) are neither, so neither halves nor is halved.
  */
 const LORA_ROLES = {
     'Cum Trail': 'scene', 'Used Condom': 'scene', 'Footjob POV': 'scene', 'Hand Under': 'scene', 'Facesit POV': 'scene', 'Guided Grab': 'scene',
