@@ -3622,6 +3622,14 @@ function depthSaid(said, tags = [], own = '') {
         : FIST_SAID.test(text) ? 'fist' : TIP_SAID.test(text) ? 'tip' : '';
 }
 
+/** A sentence that already says all of him is in her mouth */
+const DEEP_SHOWN = /\bhis whole length\b|\bpressed flat against his crotch\b/i;
+/** Tags that show his head out of her mouth */
+const HEAD_SHOWN = /^(?:foreskin pulled back|foreskin|glans|cum on penis|precum)$/i;
+/** The tip or head of him in her lips or mouth, in the writer's words: "her lips around [the head of] his cock" */
+const TIP_OF_HIM = /\b((?:lips?|mouth)\b[^.;,]{0,25}?\b(?:around|round|on|over)\s+)(?:just\s+)?the\s+(?:[\w-]+\s+){0,2}?(?:tip|head)\s+of\s+(?=(?:his|the|a|an|your)\b)/gi;
+const TIP_IN_MOUTH = /\bthe\s+(?:[\w-]+\s+){0,2}?(?:tip|head)\s+of\s+(?=(?:his|the|a)\s+(?:[\w'’-]+\s+){0,3}?(?:cock|penis|dick)\s+(?:is\s+)?in(?:side)?\s+her\s+mouth\b)/gi;
+
 /**
  * How much of him is in her mouth, by what the story says (depthSaid): the model draws a blowjob as the tip alone
  * (Sofia's frame, 2026-12-17). The tip when she teases, licks or kisses it (no deepthroat then, the writer's or
@@ -3649,13 +3657,26 @@ export function oralDepth(prompt, description = '') {
         const kept = has(/^(?:fellatio|irrumatio|penis in mouth)$/i) ? tags.filter(tag => !/^deepthroat$/i.test(tag)) : tags.map(tag => (/^deepthroat$/i.test(tag) ? 'fellatio' : tag));
         return deepthroat ? [...kept, ...rest].join(', ') : String(prompt ?? '');
     }
-    if (rest.some(piece => DEPTH_SHOWN.test(piece)) || (deepthroat && depth !== 'deep')) {
+    // (the writer's own "only the head", or her licking or kissing it, is the tip from the side too: a depth beside it
+    // said both, round 3)
+    const shown = rest.some(piece => DEPTH_SHOWN.test(piece));
+    if ((!shown && deepthroat && depth !== 'deep') || (depth !== 'deep' && ONLY_TIP_NAMED.test(rest.join(' ')))) {
         return String(prompt ?? '');
     }
-    if (depth === 'deep') {
-        return [...tags, ...(deepthroat ? [] : ['deepthroat']), ...rest, 'His whole length is down her throat, her lips pressed to the base of his cock.'].join(', ');
+    // With a depth said, the writer's tip or head of him in her lips goes ("her lips around the head of his cock" beside
+    // "half his length is in her mouth", Ayla's photo from above); all the way down, so do the tags that show his head
+    // out of her mouth (round 3, the user's call: what has to be seen can't be in her mouth)
+    const deep = depth === 'deep' || rest.some(piece => DEEP_SHOWN.test(piece));
+    const kept = deep ? tags.filter(tag => !HEAD_SHOWN.test(tag)) : tags;
+    const words = rest.join(', ').replace(TIP_OF_HIM, '$1').replace(TIP_IN_MOUTH, '');
+    const sentences = words ? [words] : [];
+    if (shown) {
+        return kept.length === tags.length && words === rest.join(', ') ? String(prompt ?? '') : [...kept, ...sentences].join(', ');
     }
-    return [...tags, ...rest, 'Half his length is in her mouth, her lips stretched around his shaft and her cheeks hollowed as she sucks.'].join(', ');
+    if (depth === 'deep') {
+        return [...kept, ...(deepthroat ? [] : ['deepthroat']), ...sentences, 'His whole length is down her throat, her lips pressed to the base of his cock.'].join(', ');
+    }
+    return [...kept, ...sentences, 'Half his length is in her mouth, her lips stretched around his shaft and her cheeks hollowed as she sucks.'].join(', ');
 }
 
 /**
@@ -5717,7 +5738,8 @@ export function fixPovScene(prompt, { doing = '', description = '', looks = '' }
         // all the way down (it still shows some of him; the balls-deep LoRA, if uploaded, does the rest)
         // (not with her fist round the base: her lips meet her fist, the rest in her mouth; the face in his crotch left only
         // the tip in her mouth above her fist, Ayla's 2026-12-17)
-        const fist = has(/^(?:fist at base|hand at base|hand on base)$/i) || depth === 'fist';
+        // (all the way down, by the story or seen from above, no fist of hers on him: strokesTheBase takes it out, round 3)
+        const fist = depth !== 'deep' && (has(/^(?:fist at base|hand at base|hand on base)$/i) || depth === 'fist');
         if (has(/^deepthroat$/i) && fist && !has(HIS_CUM_ON_HER)) {
             tags = tags.filter(tag => !/^(?:face in crotch|fist at base|hand at base|hand on base)$/i.test(tag));
             sentence = [...sentence, 'Her lips are stretched down his shaft to meet her own fist wrapped round the base of his cock, everything above her fist inside her mouth.'];
@@ -5848,6 +5870,12 @@ export function wetCock(prompt, description = '', story = '') {
     if (!shown || rest.some(piece => /\bvisible layer of\b|\bhis skin showing through it\b|\bglistens wet where it shows\b/i.test(piece))) {
         return { prompt: String(prompt ?? ''), negative: [] };
     }
+    // All the way down in her mouth, no shaft shows to be wet: its layer and "saliva on penis" asked for it in view beside
+    // it in her mouth (round 3, the user's call)
+    if (!facts.intercourse && herMouthOnHim(facts) && allTheWayIn(tags, rest.join(' '), description)) {
+        const dry = tags.filter(tag => !/^saliva on penis$/i.test(tag));
+        return { prompt: dry.length === tags.length ? String(prompt ?? '') : [...dry, ...rest].join(', '), negative: [] };
+    }
     const byWords = (/** @type {string} */ text) => (INSIDE_SAID.test(text) ? 'juices' : MOUTH_SAID.test(text) ? 'spit' : '');
     // (in a condom, the story only from when it went on: a fresh one rolled on after the last round was "her juices")
     const told = String(story ?? '');
@@ -5946,6 +5974,34 @@ function steadyPick(text, n, seed) {
     return [...String(text ?? '')].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) >>> 0, seed) % n;
 }
 
+/** Her hand on his shaft or at its base, as tags (the writer's own words for it too) */
+const HAND_ON_SHAFT = /^(?:hand on penis|holding penis|penis grab|handjob|double handjob|grabbing penis|stroking penis|fist at base|hand at base|hand on base|fist around penis|hand around penis|hand on shaft|(?:one |her )?hands? (?:on|around|wrapped around) (?:another's |his )?(?:cock|penis|shaft))$/i;
+/** ...and in words: her hand or fist round, at or on the base of him, or on his cock */
+const SHAFT_HAND = String.raw`(?:one|her)\s+(?:own\s+)?(?:(?:right|left)\s+)?(?:hand|fist)\s+(?:is\s+)?(?:(?:wrapped|curled|closed|clamped|tight|tightly|firmly)\s+)*(?:round|around|at|on|holding|gripping)\s+`;
+const SHAFT_BASE = String.raw`(?:the\s+)?(?:base|root)\b`;
+const SHAFT_HIS = String.raw`(?:his|the)\s+(?:[\w'’-]+\s+){0,3}?(?:cock|penis|dick|shaft)\b`;
+/** "one hand round the base and the other on his thigh": the other stays */
+const SHAFT_HAND_AND_OTHER = new RegExp(String.raw`\b${SHAFT_HAND}${SHAFT_BASE}(?:\s+of\s+${SHAFT_HIS})?\s+and\s+the\s+other(?:\s+hand)?\b`, 'gi');
+/** "with her fist round the base of his cock and her lips stretched round it": her lips stay, round his cock */
+const SHAFT_HAND_AND_LIPS = new RegExp(String.raw`\bwith\s+${SHAFT_HAND}${SHAFT_BASE}\s+of\s+(${SHAFT_HIS})\s+and\s+(her\s+(?:lips|mouth)\b[^,.;]*?\b(?:round|around))\s+it\b`, 'gi');
+const SHAFT_HAND_CLAUSE = new RegExp(String.raw`,?\s*(?:and\s+)?(?:with\s+)?${SHAFT_HAND}(?:${SHAFT_BASE}(?:\s+of\s+${SHAFT_HIS})?|${SHAFT_HIS})`, 'gi');
+
+/**
+ * All the way down in her mouth, by the story's words or seen from above (depthSaid), and nothing of him shown out of it
+ * (no lick, tongue out or finish in her mouth): there's no shaft left out of her mouth to hold or to see wet (round 3)
+ * @param {string[]} tags
+ * @param {string} said The prompt's sentences
+ * @param {string} description
+ * @returns {boolean}
+ */
+function allTheWayIn(tags, said, description) {
+    if (!tags.some(tag => /^(?:fellatio|blowjob|deepthroat|irrumatio|penis in mouth)$/i.test(tag))
+        || tags.some(tag => /^(?:licking penis|kissing penis|penis on tongue|tongue out|cum on tongue|cum in mouth|after fellatio)$/i.test(tag))) {
+        return false;
+    }
+    return depthSaid(description, tags, said) === 'deep';
+}
+
 /**
  * In a blowjob with her hands free, half the time her fist is wrapped round the base of his shaft, stroking what doesn't
  * fit in her mouth (the user's call: read right in his standing view, two of two). Picked from the picture's own words,
@@ -5959,13 +6015,29 @@ export function strokesTheBase(prompt, description = '') {
     const all = splitTags(prompt);
     // (the sentence starts at "Seen through his eyes" or the first long piece)
     const start = sentenceStart(all);
-    const tags = start < 0 ? all : all.slice(0, start);
-    const sentence = start < 0 ? [] : all.slice(start);
-    const said = sentence.join(' ');
+    let tags = start < 0 ? all : all.slice(0, start);
+    let sentence = start < 0 ? [] : all.slice(start);
+    let said = sentence.join(' ');
     // (a real deepthroat leaves nothing to stroke; the deepthroat tag that only sinks half of it into her mouth does)
     const depth = depthSaid(description, tags, said);
     const deep = depth === 'deep' || (!depth && tags.some(tag => /^deepthroat$/i.test(tag)) && !/\bhalf of his cock\b/i.test(said));
-    if (!tags.some(tag => /^(?:fellatio|blowjob|deepthroat)$/i.test(tag)) || tags.some(tag => HER_HANDS_GIVEN.test(tag) || HIS_CUM_ON_HER.test(tag))) {
+    if (!tags.some(tag => /^(?:fellatio|blowjob|deepthroat)$/i.test(tag)) || tags.some(tag => HIS_CUM_ON_HER.test(tag))) {
+        return String(prompt ?? '');
+    }
+    // All the way down, nothing of hers on his shaft, tags or words: a shaft she holds is one in view, which can't be in
+    // her mouth (round 3, the user's call). Her hands stay where else the words put them, or brace on his thighs below
+    if (allTheWayIn(tags, said, description)) {
+        const kept = tags.filter(tag => !HAND_ON_SHAFT.test(tag));
+        const words = sentence.join(', ').replace(SHAFT_HAND_AND_OTHER, 'one hand').replace(SHAFT_HAND_AND_LIPS, 'with $2 $1').replace(SHAFT_HAND_CLAUSE, '')
+            .replace(/\s+(?:right\s+)?(?:up|down)\s+to\s+(?:meet\s+)?her\s+(?:own\s+)?fist\b/gi, '').replace(/\s+,/g, ',').replace(/,\s*,/g, ',');
+        if (kept.length !== tags.length || words !== sentence.join(', ')) {
+            tags = kept;
+            sentence = words ? [words] : [];
+            said = sentence.join(' ');
+            prompt = [...tags, ...sentence].join(', ');
+        }
+    }
+    if (tags.some(tag => HER_HANDS_GIVEN.test(tag))) {
         return String(prompt ?? '');
     }
     // All the way down, her hands brace on his thighs, and big breasts press against them (the user's call; four of four)
