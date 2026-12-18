@@ -52,7 +52,6 @@ import {
     fixPovScene,
     looseHair,
     showsCharacter,
-    glassesOff,
     takeSentenceLine,
     endWithSentence,
     getPhotoHour,
@@ -2192,9 +2191,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // The colours the message gives a garment win over her saved outfit's (a red stiletto, not the outfit's black heels)
             // (not his: his own clothes carry no "male", and her red jacket turned his black one red)
             ['colorsFromMessage', prompt => colorsFromMessage(prompt, marker.description, { his: bases.filter(base => guessGender(base.prompt) === 'male').flatMap(base => [wearing[base.avatar] ?? '', base.outfit ?? '']).join(', ') })],
-            // Her hair down when the description says so, over the style her looks give; her glasses off likewise
+            // Her hair down when the description says so, over the style her looks give
             ['looseHair', prompt => looseHair(prompt, marker.description)],
-            ['glassesOff', prompt => glassesOff(prompt, marker.description)],
             // ...without eyes on the camera when hers are closed or on him in a kiss (in the negative then)
             // (a selfie's own tags only when it's taken as one: someone else's photo, a set-down phone or her own eyes took
             // them out again)

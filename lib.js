@@ -6581,26 +6581,6 @@ export function breastsFromBehind(prompt, description = '') {
 /** Her head down on the bed, in the description ("on her forearms and cheek", "face down in the pillow") */
 const FOREARMS = /\b(?:on (?:her|my) (?:forearms|elbows)|(?:cheek|face|chest)\b[^.;]{0,25}?\b(?:on|in|into|against|to) (?:the|his|her|a) (?:bed|pillow|sheets?|mattress|duvet)|face(?:-| )down (?:in|on|into)|head down (?:on|in))\b/i;
 
-/** Glasses taken off, in the description */
-// (hers: "he takes his glasses off" took her glasses off)
-const GLASSES_OFF = /(?<!\b(?:his|he|he's|man's)\s+)\b(?:glasses (?:off|gone|removed|taken off|discarded|on the (?:nightstand|table|floor|dresser|bedside))|(?<!\bhe\s+)(?:took|takes|taking|pulled|pulls) (?:her |my )?glasses off|(?:without|no) (?:her |my )?glasses)\b/i;
-
-/**
- * Glasses off when the description says so ("glasses off, dark eyes wide"): the looks kept them on (Mina's test).
- * @param {string} prompt
- * @param {string} [description]
- * @returns {{ prompt: string, negative: string[] }}
- */
-export function glassesOff(prompt, description = '') {
-    if (!GLASSES_OFF.test(String(description ?? ''))) {
-        return { prompt: String(prompt ?? ''), negative: [] };
-    }
-    const tags = splitTags(prompt);
-    const start = sentenceStart(tags);
-    const kept = tags.filter((tag, index) => (start >= 0 && index >= start) || !EYEWEAR.test(tag));
-    return { prompt: kept.join(', '), negative: ['glasses'] };
-}
-
 /** Sex she can't photograph from her own eyes or at arm's length, unless she's on top */
 const SEX_SHE_CANT_SHOOT = /^(?:sex|vaginal|anal|standing sex|suspended congress|doggystyle|prone bone|sex from behind|missionary|mating press|spooning|leg lock|legs around waist|full nelson)$/i;
 const ON_TOP = /^(?:cowgirl position|reverse cowgirl position|girl on top|straddling|upright straddle|riding)$/i;
