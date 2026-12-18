@@ -2725,14 +2725,26 @@ const FACE_SAID = [
     [/\b(?:calm\w*|relaxed|peaceful\w*|serene\w*|content(?:ed)?)\b/i, ['light smile', 'closed mouth']],
 ];
 
+/** Her mood in words FACE_SAID has no tag for, and a strained face the description gives her itself */
+const MOOD_SAID = /\b(?:happ(?:y|ily)|playful\w*|teas(?:e|es|ing)|smug\w*|bored|annoy\w*|angr(?:y|ily)|sad(?:ly)?|worried|scared|afraid|pout\w*|dazed|bliss\w*|ecsta\w*|dreamy|proud\w*|defiant\w*|cocky|embarrass\w*|flustered|sultry|seductive\w*|sly\w*|mischiev\w*|moan\w*|whimper\w*|groan\w*|scream\w*|frown\w*|furrow\w*|glar(?:es|ed|ing)|scowl\w*|grimac\w*|clench\w* (?:her )?(?:teeth|jaw)|teeth (?:clenched|gritted)|gritt\w* (?:her )?teeth|eyes (?:\w+ )?squeezed|squeez\w* (?:her |both )?eyes)\b/i;
+
 /**
- * The face the description gives her (FACE_SAID), hers and not his: "he grins down at her" is his face.
+ * Her face as the description words it, hers and not his ("he grins down at her" is his face): the one reading of it,
+ * for herExpression, sexFace and addCumshot. tags: her mood in FACE_SAID's tags; said: whether it gives her a face at
+ * all (those, one that takes none, NO_FACE_SAID, or MOOD_SAID's); eyes and mouth: what it says of them (one eye shut,
+ * both, or open on him; a closed smile, or open).
  * @param {string} description
- * @returns {string[]}
+ * @returns {{ tags: string[], said: boolean, eyes: '' | 'one' | 'shut' | 'open', mouth: '' | 'closed' | 'open' }}
  */
 function faceSaid(description) {
-    const hers = String(description ?? '').replace(/\b(?:he|his)\s+(?:\w+\s+)?(?:grin\w*|smirk\w*|smil\w*|laugh\w*|nervous\w*|eager\w*|hungr\w*|calm\w*|relaxed)\b/gi, '');
-    return FACE_SAID.filter(([test]) => test.test(hers)).flatMap(([, face]) => face);
+    const hers = String(description ?? '').replace(/\b(?:he|his)\s+(?:\w+\s+)?(?:grin\w*|smirk\w*|smil\w*|laugh\w*|nervous\w*|eager\w*|hungr\w*|calm\w*|relaxed|moan\w*|groan\w*|frown\w*|glar\w*|scowl\w*|grimac\w*|clench\w*|gritt\w*)\b/gi, '');
+    const tags = FACE_SAID.filter(([test]) => test.test(hers)).flatMap(([, face]) => face);
+    const eyes = /\bone eye\b|\bwink/i.test(hers) ? 'one'
+        : /\beyes?\b[^.,]{0,25}\b(?:shut|closed)\b|\b(?:shuts?|closes?|closing|squeez\w*) (?:her|both) eyes\b/i.test(hers) ? 'shut'
+            : /\beyes?\b[^.,]{0,25}\b(?:open|on (?:him|the (?:camera|lens|phone))|up at)\b|\blooking up\b/i.test(hers) ? 'open' : '';
+    const mouth = /\btongue\b|\bmouth (?:wide )?open\b|\bopen mouth\b|\bopen-mouthed\b/i.test(hers) ? 'open'
+        : /\b(?:smil\w*|smirk\w*|grin\w*|lips? (?:closed|pressed|together|sealed)|closed mouth|mouth closed)\b/i.test(hers) ? 'closed' : '';
+    return { tags, said: tags.length > 0 || NO_FACE_SAID.test(hers) || MOOD_SAID.test(hers), eyes, mouth };
 }
 
 /** A picture that's sexual: an act, or her bare or in underwear for him */
@@ -2758,7 +2770,7 @@ export function herExpression(prompt, description = '') {
     if (!facts.woman || facts.herFaceOut || facts.silhouette || facts.mouthFull || tags.some(tag => EXPRESSION.test(tag)) || NO_FACE_SAID.test(said)) {
         return String(prompt ?? '');
     }
-    const found = faceSaid(said);
+    const found = faceSaid(said).tags;
     const face = found.length ? [...new Set(found)].filter((tag, _, list) => !(tag === 'smile' && list.some(other => /^(?:grin|smirk|nervous smile|light smile)$/.test(other))))
         : facts.act || tags.some(tag => SEXUAL_TAG.test(tag)) ? ['blush', 'parted lips', 'light smile'] : ['light smile'];
     const add = face.filter(tag => !tags.some(own => own.toLowerCase() === tag));
@@ -3193,14 +3205,12 @@ function roughSaid(text) {
 /**
  * Rough sex that looks it: the writer's "pinned" with her laughing into the pillow came out as a gentle lie-down (the
  * user's call, 2026-12-17). Taken hard and deep, her body jolting with each thrust, her fingers twisting in the sheets
- * (or his hands gripping her hips from behind), her face strained; the abstract happy and playful tags go, a grin and a
- * smile with them. Only for him inside her (a blowjob with a rough word got his hips slamming into her): a blowjob made
- * rough by his hand in her hair is her head held down, her eyes watering and drool, with no thrusting. Her face only
- * where it's in the picture and free: one mouth (open, or her teeth clenched as she watches the camera), none with her
- * mouth full; none of it, nor sweat, on two dark silhouettes. A face the description gives her wins (the user's call,
- * 2026-12-18): "laughing into the pillow" was drawn in tears and strain, three of three, and with the step skipped she
- * laughed as described. Then her face stays as it is, with no face of its own, nor the rough sex tag, which brings
- * Fucked Senseless, whose trigger is a face; the act stays rough.
+ * (or his hands gripping her hips from behind). Only for him inside her (a blowjob with a rough word got his hips
+ * slamming into her): a blowjob made rough by his hand in her hair is her head held down, her eyes watering and drool,
+ * with no thrusting. No sweat on two dark silhouettes. Her face is sexFace's, rough or not (the user's calls,
+ * 2026-12-18): the face the description gives her wins ("laughing into the pillow" was drawn in tears and strain, three
+ * of three, and with the step skipped she laughed as described), and with none she enjoys it. So nothing of her face
+ * here, nor the rough sex tag where her face is in the picture: it brings Fucked Senseless, whose trigger is a face.
  * @param {string} prompt
  * @param {string} [description]
  * @returns {string}
@@ -3222,26 +3232,17 @@ export function roughSex(prompt, description = '') {
     const behind = tags.some(tag => /^(?:doggystyle|sex from behind|all fours|on all fours|bent over|prone bone)$/i.test(tag));
     const held = tags.some(tag => WRISTS_HELD.test(tag));
     const pov = tags.some(tag => POV_TAG.test(tag));
-    // (a grin or a laugh the writer gave led even with the rest added: rough sex shows on her face, unless the description
-    // gives her that face)
     // (him on her seen from the side with his head cut off came out as a headless torso across her: his head in it, his
     // face turned away, held one of two)
     const onHer = tags.some(tag => /^(?:lying on person|prone bone)$/i.test(tag)) && !pov;
     const dark = facts.silhouette;
-    const told = faceSaid(description).length > 0;
-    const kept = tags.filter(tag => (told || !/^(?:happy|playful|laughing|cheerful|relaxed|peaceful|smile|light smile|grin|wide grin|smirk|closed mouth)$/i.test(tag)) && !(onHer && /^head out of frame$/i.test(tag)));
+    const kept = tags.filter(tag => !(onHer && /^head out of frame$/i.test(tag)));
     if (onHer && !kept.some(tag => /^face turned away$/i.test(tag))) {
         kept.push('face turned away');
     }
-    const watching = kept.some(tag => /^looking at viewer$/i.test(tag));
-    const face = !facts.herFaceOut && !dark && !told;
-    const mouth = face && !facts.mouthFull;
     // (his hand in her hair is one of his two: with both on her hips too, a third hand appeared in her hair)
     const hairPull = tags.some(tag => /^(?:hair pull|hair pulling|grabbing another's hair|ponytail pull|ponytail pulled|hand in another's hair)$/i.test(tag));
-    // (one mouth: her mouth wide open beside her teeth clenched drew neither; open mouth and closed eyes are the tags
-    // the model knows, "wide open" and "squeezed shut" go in the sentence)
-    const add = [...(told ? [] : ['rough sex']), 'deep penetration', ...(lying && !held ? ['sheet grab'] : []), ...(behind && !lying && !held ? [hairPull ? "hand on another's hip" : "hands on another's hips"] : []),
-        ...(mouth ? (watching ? ['clenched teeth'] : ['moaning', 'open mouth']) : []), ...(face && !watching ? ['closed eyes'] : []), ...(face && !kept.some(tag => /^(?:teary eyes|crying|streaming tears)$/i.test(tag)) ? ['tears'] : []),
+    const add = [...(herFaceShown(kept, facts) ? [] : ['rough sex']), 'deep penetration', ...(lying && !held ? ['sheet grab'] : []), ...(behind && !lying && !held ? [hairPull ? "hand on another's hip" : "hands on another's hips"] : []),
         ...(dark ? [] : ['very sweaty']), 'motion lines'];
     // (no "ass ripple" and its view's trigger any more: the Thrust Ripple LoRA they called is retired, 2026-12-18)
     // (in his own view the fist in her hair is on his arm, reaching up from the bottom of the frame, not from a corner)
@@ -3253,8 +3254,7 @@ export function roughSex(prompt, description = '') {
         : held ? '' : lying ? ', her fingers twisting in the sheets' : behind ? ', his hands gripping her hips' : '';
     // (him lying on her seen from the side came out as a headless torso across her: his body said where it is)
     const body = onHer ? ', his body pressed down along her back, his chest against her shoulders and his arms braced either side of her' : '';
-    const strain = !face ? '' : mouth ? (watching ? ', her teeth clenched' : ', her eyes squeezed shut and her mouth wide open') : watching ? '' : ', her eyes squeezed shut';
-    const line = `He takes her hard and deep, his hips slamming into her, her whole body jolting and her flesh rippling with the impact of each thrust${strain}${body}${grip}.`;
+    const line = `He takes her hard and deep, his hips slamming into her, her whole body jolting and her flesh rippling with the impact of each thrust${body}${grip}.`;
     return [...kept, ...add.filter(tag => !kept.some(own => own.toLowerCase() === tag)), ...sentence, line].join(', ');
 }
 
@@ -3927,6 +3927,10 @@ const FACE_POOLS = {
     peak: ['eyes rolled back', 'open mouth', 'tongue out', 'drooling', 'closed eyes', 'head back', 'clenched teeth', 'tears'],
 };
 const CLOSED_EYES = /^(?:eyes closed|closed eyes|eyes squeezed shut|eyes rolled back)$/i;
+/** A strained face, which she has no more of when nothing says how she feels (sexFace) */
+const STRAINED_FACE = /^(?:moaning|furrowed brow|tears|teardrop|teary eyes|streaming tears|crying|sobbing|clenched teeth|gritted teeth|grimace|wince|wincing|pained|eyes squeezed shut|frown|frowning|worried|scared|afraid|v-shaped eyebrows|wavy mouth)$/i;
+/** ...and the line on how she feels instead */
+const ENJOYING_SAID = 'She is enjoying it, her face flushed and soft with pleasure.';
 /** A pick for her eyes, and one for her mouth: one of each at most, none where the prompt already gives that part */
 const EYES_PICK = /^(?:half-closed eyes|closed eyes|eyes rolled back)$/i;
 const MOUTH_PICK = /^(?:parted lips|biting own lip|panting|open mouth|tongue out|drooling|clenched teeth)$/i;
@@ -3951,11 +3955,17 @@ function promptRandom(text) {
 /** Not hers in sex: her mouth on him, or his on her */
 const NOT_HER_FACE_ACT = /^(?:cunnilingus|anilingus|paizuri)$/i;
 
+/** Her face in the picture: not cropped out, a silhouette, or turned from the camera with nothing turning it back */
+function herFaceShown(/** @type {string[]} */ tags, /** @type {{ herFaceOut: boolean, silhouette: boolean }} */ facts) {
+    const back = tags.some(tag => /^(?:from behind|back|facing away|top-down bottom-up)$/i.test(tag)) && !tags.some(tag => /^(?:looking back|looking at viewer|from side|profile)$/i.test(tag));
+    return !back && !facts.herFaceOut && !facts.silhouette;
+}
+
 /**
  * Her eyes on the camera in sex as the view has them: from a phone set down or someone else's camera she isn't posing,
  * so looking at viewer goes, unless the description has her eyes on this picture's camera or an earlier step turned
  * them to it (eyesToLens' sideways glance). Frames had her staring into the lens mid-sex (the user's call,
- * 2026-12-17). Settled before roughSex, which picks her clenched teeth for eyes on the camera.
+ * 2026-12-17). Settled before sexFace gives her a face for it.
  * @param {string} prompt
  * @param {{ posing?: boolean, description?: string }} [how] posing: her own selfie or mirror selfie, or his view, where
  *   looking at the camera is looking at him
@@ -3974,12 +3984,16 @@ export function sexGaze(prompt, { posing = false, description = '' } = {}) {
 }
 
 /**
- * Her face in sex with some range, as hot as the moment: a slow or shy time parted lips or a bitten lip, most sex
- * moaning with her eyes half-closed or her head back, the peak or rough sex her eyes rolled back or shut, her mouth open,
- * her tongue out. Only where her face is a bland one; what the writer gave her mood stays. Picked by the prompt's own
- * text, so a redraw keeps it. Her eyes on the camera as sexGaze settles them. Nothing where her face isn't in the
- * picture (cropped, turned away, two silhouettes) or her mouth is full (a gag, his cock, a kiss), and no eyes shut, or
- * half-closed, that an earlier step opened for the camera (looking up into it, half-closed eyes looked down).
+ * Her face in sex, its one owner. With none described (faceSaid) she enjoys it, rough or not (the user's call,
+ * 2026-12-18): 46 of 72 stored sex pictures with her face in view and no mood said had a strained face from this step,
+ * roughSex or the writer, and drawn so she looked worried, 3 of 3; a smile and a line on it gave a happy face, 3 of 3.
+ * So the strain goes, whoever put it there; a smile, parted lips, a blush and half-closed eyes where that part isn't
+ * given (her eyes as the words have them, or opened for the camera), and the line. With a face described it has range,
+ * as hot as the moment: a slow or shy time parted lips or a bitten lip, most sex moaning with her eyes half-closed or her
+ * head back, the peak her eyes rolled back or shut, her mouth open, her tongue out; none where two are given. Picked by
+ * the prompt's own text, so a redraw keeps it. Her eyes on the camera as sexGaze settles them. Nothing where her face
+ * isn't in the picture (herFaceShown) or her mouth is full (a gag, his cock, a kiss), and no eyes shut, or half-closed,
+ * that an earlier step opened for the camera (looking up into it, half-closed eyes looked down).
  * @param {string} prompt
  * @param {{ posing?: boolean, description?: string, rand?: () => number }} [how] posing: as sexGaze has it
  * @returns {{ prompt: string, negative: string[] } | null}
@@ -3995,10 +4009,9 @@ export function sexFace(prompt, { posing = false, description = '', rand = promp
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
     const settled = () => (negative.length ? { prompt: all.join(', '), negative } : null);
-    // (her face away from the camera with nothing turning it: nothing to give it)
-    const back = tags.some(tag => /^(?:from behind|back|facing away|top-down bottom-up)$/i.test(tag)) && !tags.some(tag => /^(?:looking back|looking at viewer|from side|profile)$/i.test(tag));
+    const told = faceSaid(description);
     const strong = tags.filter(tag => STRONG_FACE.test(tag));
-    if (back || facts.herFaceOut || facts.silhouette || facts.mouthFull || strong.length >= 2) {
+    if (!herFaceShown(tags, facts) || facts.mouthFull || (told.said && strong.length >= 2)) {
         return settled();
     }
     const level = tags.some(tag => HEAT_PEAK.test(tag)) ? 'peak' : tags.some(tag => HEAT_SOFT.test(tag) || SHY_FACE.test(tag)) ? 'soft' : 'hot';
@@ -4006,6 +4019,13 @@ export function sexFace(prompt, { posing = false, description = '', rand = promp
     // (fixCamera and fixPovEyes take half-closed eyes out when she looks up into the camera, eyesToLens when she glances
     // into it: put back, the lint found them re-added on 9 pictures)
     const opened = watching && tags.some(tag => /^(?:looking up|from above|sideways glance)$/i.test(tag));
+    if (!told.said) {
+        const kept = tags.filter(tag => !STRAINED_FACE.test(tag));
+        const has = (/** @type {RegExp} */ re) => kept.some(tag => re.test(tag));
+        const add = [...(has(/^(?:(?:[\w-]+ )*(?:smile|grin|smirk)|laughing|:d)$/i) ? [] : ['smile']), ...(has(MOUTH_GIVEN) ? [] : ['parted lips']), ...(has(/\bblush$|^flushed$/i) ? [] : ['blush']),
+            ...(told.eyes || opened || has(EYES_GIVEN) ? [] : ['half-closed eyes'])];
+        return { prompt: [...kept, ...add, ...(start < 0 ? [] : all.slice(start)), ENJOYING_SAID].join(', '), negative };
+    }
     // (in his view of her on her back her head back is toward the headboard: fixPovBody takes it out, or her face came
     // out upside down)
     const onBackForHim = tags.some(tag => /^pov$/i.test(tag)) && !tags.some(tag => /^female pov$/i.test(tag))
@@ -6260,17 +6280,13 @@ export function addCumshot(prompt, description = '', doing = '') {
         { tags: ['closed eyes', 'squinting'], said: 'both eyes squeezed shut as it hits' },
         { tags: ['looking up'], said: 'her eyes open, looking up at him through it' },
     ];
-    // ...but what the description gives her face wins: "eyes squeezed shut, a stubborn little smile" drew a wink and her
-    // tongue out under his cock (Paula, 2026-12-17)
-    const told = String(description ?? '');
+    // ...but what the description gives her face wins (faceSaid): "eyes squeezed shut, a stubborn little smile" drew a
+    // wink and her tongue out under his cock (Paula, 2026-12-17)
+    const told = faceSaid(description);
     // (both shut is shut: "squinting" and "looking up" left one eye open on all four test pictures)
     const SHUT = { tags: ['closed eyes'], said: 'both eyes squeezed shut as it hits' };
-    const toldEyes = /\bone eye\b|\bwink/i.test(told) ? EYES[0]
-        : /\beyes?\b[^.,]{0,25}\b(?:shut|closed)\b|\b(?:shuts?|closes?|closing|squeez\w*) (?:her|both) eyes\b/i.test(told) ? SHUT
-            : /\beyes?\b[^.,]{0,25}\b(?:open|on (?:him|the (?:camera|lens|phone))|up at)\b|\blooking up\b/i.test(told) ? EYES[2] : null;
-    const toldMouth = !/\btongue\b|\bmouth (?:wide )?open\b|\bopen mouth\b|\bopen-mouthed\b/i.test(told)
-        && /\b(?:smil\w*|smirk\w*|grin\w*|lips? (?:closed|pressed|together|sealed)|closed mouth|mouth closed)\b/i.test(told)
-        ? { tags: [], said: 'her lips closed in a little smile' } : null;
+    const toldEyes = { one: EYES[0], shut: SHUT, open: EYES[2] }[told.eyes] ?? null;
+    const toldMouth = told.mouth === 'closed' ? { tags: [], said: 'her lips closed in a little smile' } : null;
     const tongue = toldMouth ?? TONGUES[pick(TONGUES.length)];
     const eyes = toldEyes ?? EYES[pick(EYES.length * TONGUES.length) % EYES.length];
     const FACES = {
