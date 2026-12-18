@@ -4019,6 +4019,9 @@ const CLOSED_EYES = /^(?:eyes closed|closed eyes|eyes squeezed shut|eyes rolled 
 const STRAINED_FACE = /^(?:moaning|furrowed brow|tears|teardrop|teary eyes|streaming tears|crying|sobbing|clenched teeth|gritted teeth|grimace|wince|wincing|pained|eyes squeezed shut|frown|frowning|worried|scared|afraid|v-shaped eyebrows|wavy mouth)$/i;
 /** ...and the line on how she feels instead */
 const ENJOYING_SAID = 'She is enjoying it, her face flushed and soft with pleasure.';
+/** ...with his own face beside it where his is in the picture: the smile went onto him too, 6 of 6 drawn (a wide grin in
+ * rough sex), and with these words 0 of 6, hers unchanged (2026-12-19) */
+const ENJOYING_HIS_FACE = 'She is enjoying it, her face flushed and soft with pleasure, smiling; his own face is serious and concentrating, his mouth closed.';
 /** A pick for her eyes, and one for her mouth: one of each at most, none where the prompt already gives that part */
 const EYES_PICK = /^(?:half-closed eyes|closed eyes|eyes rolled back)$/i;
 const MOUTH_PICK = /^(?:parted lips|biting own lip|panting|open mouth|tongue out|drooling|clenched teeth)$/i;
@@ -4076,7 +4079,8 @@ export function sexGaze(prompt, { posing = false, description = '' } = {}) {
  * 2026-12-18): 46 of 72 stored sex pictures with her face in view and no mood said had a strained face from this step,
  * roughSex or the writer, and drawn so she looked worried, 3 of 3; a smile and a line on it gave a happy face, 3 of 3.
  * So the strain goes, whoever put it there; a smile, parted lips, a blush and half-closed eyes where that part isn't
- * given (her eyes as the words have them, or opened for the camera), and the line. With a face described it has range,
+ * given (her eyes as the words have them, or opened for the camera), and the line, his face in it where his shows (or
+ * the smile went onto him too, ENJOYING_HIS_FACE). With a face described it has range,
  * as hot as the moment: a slow or shy time parted lips or a bitten lip, most sex moaning with her eyes half-closed or her
  * head back, the peak her eyes rolled back or shut, her mouth open, her tongue out; none where two are given. Picked by
  * the prompt's own text, so a redraw keeps it. Her eyes on the camera as sexGaze settles them. Nothing where her face
@@ -4112,7 +4116,8 @@ export function sexFace(prompt, { posing = false, description = '', rand = promp
         const has = (/** @type {RegExp} */ re) => kept.some(tag => re.test(tag));
         const add = [...(has(/^(?:(?:[\w-]+ )*(?:smile|grin|smirk)|laughing|:d)$/i) ? [] : ['smile']), ...(has(MOUTH_GIVEN) ? [] : ['parted lips']), ...(has(/\bblush$|^flushed$/i) ? [] : ['blush']),
             ...(told.eyes || opened || has(EYES_GIVEN) ? [] : ['half-closed eyes'])];
-        return { prompt: [...kept, ...add, ...(start < 0 ? [] : all.slice(start)), ENJOYING_SAID].join(', '), negative };
+        const hisFace = tags.some(tag => /^(?:\d\+?boys?|multiple boys)$/i.test(tag)) && !tags.some(tag => /^(?:faceless male|pov|male pov)$/i.test(tag) || SHADOW_MAN_TAG.test(tag));
+        return { prompt: [...kept, ...add, ...(start < 0 ? [] : all.slice(start)), hisFace ? ENJOYING_HIS_FACE : ENJOYING_SAID].join(', '), negative };
     }
     // (in his view of her on her back her head back is toward the headboard: fixPovBody takes it out, or her face came
     // out upside down)
