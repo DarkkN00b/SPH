@@ -8608,7 +8608,8 @@ const IN_HER_CHEEK = /\bcheek\b[^.]{0,40}\b(?:bulg\w*|push\w* out|pok\w*|stretch
  * her mouth and her cheeks full of it), "cock in cheek" (he is in her mouth and pushes a cheek out), "tongue kiss" (a
  * kiss the words make a deep one), "all the way down" (a blowjob as deep as allTheWayIn reads it: said so, or seen from
  * above or through his eyes with no hand of hers on him in the words and no "only the tip"), "all the way in" (him all the
- * way in her in sex by the words, allTheWayInHer).
+ * way in her in sex by the words, allTheWayInHer), "lots of cum" or "a little cum" (the description's words, on a picture
+ * with cum in it).
  * @param {string} prompt
  * @param {string} [description]
  * @returns {string[]}
@@ -8640,9 +8641,22 @@ export function sceneForLoras(prompt, description = '') {
     if (allTheWayInHer(prompt, description)) {
         facts.push('all the way in');
     }
+    // (how much cum by the description alone: the steps' own sentences say thick ropes on every finish)
+    if (has(/\bcum\b|^(?:bukkake|facial|cumdrip|creampie)$/)) {
+        const told = String(description ?? '');
+        if (LOTS_OF_CUM_SAID.test(told)) {
+            facts.push('lots of cum');
+        } else if (LITTLE_CUM_SAID.test(told)) {
+            facts.push('a little cum');
+        }
+    }
     return facts;
 }
 
+/** A lot of cum, in words: covered, drenched, soaked, dripping with it, thick ropes, a huge load, bukkake */
+const LOTS_OF_CUM_SAID = /\b(?:covered|drenched|soaked|plastered|glazed|coated|dripping|smothered|caked)\b[^.;]{0,25}\b(?:cum|come|load|semen|jizz)\b|\b(?:cum|come|semen|jizz)\b[^.;]{0,25}\b(?:dripping|drenching|soaking|covering|all over|everywhere)\b|\bthick ropes?\b|\b(?:huge|massive|big|enormous|heavy) load\b|\bbukkake\b|\b(?:so much|a lot of|lots of|loads of) (?:cum|come)\b/i;
+/** ...or a little: a drop, a dab, a thin line, barely any */
+const LITTLE_CUM_SAID = /\b(?:a|one) (?:single |tiny |small |last )?(?:drop|dab|bead|dot|trace)\b|\ba little (?:cum|come|of (?:it|his cum))\b|\ba thin (?:line|string|trail|streak|smear) of (?:cum|come)\b|\bbarely any\b|\bjust a (?:little|drop)\b/i;
 /** All of him in her, in words: buried in her, to the hilt or the base, balls deep, all the way in, fully inside, his hips
  * flush against her (the depth words of DEEP_SAID and IN_HER_SAID that fit sex; not his face buried in her hair) */
 const FULLY_IN_SAID = /\b(?:cock|dick|shaft|length|himself)\b[^.;,]{0,25}\bburied\b|\bburied\b[^.;,]{0,12}\b(?:in|inside|deep)\b(?!\s+(?:her|my|the)\s+(?:neck|hair|shoulders?|chest|breasts?|arms?|pillows?|face|sheets?))|\bto the (?:hilt|base|root)\b|\bballs[- ]deep\b|\ball the way (?:in|inside)\b|\bwhole (?:length|cock|shaft)\b[^.;,]{0,20}\b(?:in|inside)\b|\bfully (?:inside|in)\b|\b(?:hips|pelvis|groin|crotch)\b[^.;,]{0,30}\bflush\b|\bflush (?:against|with) (?:her|his)\b|\bhilt(?:ed)?\b|\bevery inch\b/i;
@@ -8809,6 +8823,13 @@ export const LORA_PRESETS = [
         when: 'pulling out, pulling out penis, mouth full of cum, cheeks puffed, puffed cheeks = 0; cum in mouth, cum on tongue, facial, cum on face, cum in pussy, creampie, cumdrip, cum overflow',
         add: 'cum bubbles', strength: 1,
         wasWhen: ['pulling out, pulling out penis = 0; cum in mouth, cum on tongue, facial, cum on face, cum in pussy, creampie, cumdrip, cum overflow'] },
+    // Cum slider (civitai.com/models/2708727, Anima-v2.0; the user's upload "Cum Slid"; its words cum, bukkake, cum on body,
+    // and a picture with cum tagged needs none added): the amount of cum. On Tash's face and Valentina's creampie
+    // (2026-12-19, 2 seeds each) more cum 4 of 4 at 1.2 (Kyrune's cap), less 2 of 2 at -1.2. Cum Bubbles changes its look,
+    // not the amount, and comes with it. With it her smudged lipstick came out as a red drip down her chin 1 of 2, 2 of 2
+    // beside Cum Bubbles. Only where the description asks for a lot or a little
+    { label: 'Cum Slider', match: /^cum[\s_-]*slid(?:er)?\b/i, architecture: 'anima',
+        when: 'lots of cum = 1.2; a little cum = -1.2', add: '', strength: 1.2 },
     // Footjob in his view (civitai.com/models/1607171): without it his cock rose from between her thighs, her legs impossible
     { label: 'Footjob POV', match: /footjob/i, architecture: 'anima', when: 'female pov = 0; pov + footjob', add: 'footjob, male pov', strength: 1 },
     // His hand up under her top on her breast (civitai.com/models/1452533): without it his hand stayed on the sweater

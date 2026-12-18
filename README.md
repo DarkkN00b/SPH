@@ -266,6 +266,7 @@ Some LoRAs have their use built in, found by their name on Kyrune. Once you've u
 | [Imminent / Deep Penetration slider](https://civitai.com/models/2847803) (a name "Imminent to deep pen" or with "deep penetration slider") | sex where the description or the prompt's words have him all the way in (buried in her, to the hilt or the base, balls deep, all the way in, fully inside, his hips flush against her); never at the brink, nor with only the tip in. Without it he was about half in, with it his hips flush against her 2 of 2 | | 1.2 |
 | [Silhouette Sex](https://civitai.com/models/830722) (a name with "silhouette sex" or "silouhette") | the two of them as silhouettes in sex (`silhouette` with `sex`, `vaginal`, `standing sex`…), against a lit curtain or window | (its trigger is the tag) | 0.7 |
 | Cum bubbles (your upload, a name starting "Cbubble" or "Cum Bubbles") | cum in her mouth or on her face, or a creampie (`cum in mouth`, `facial`, `cum in pussy`, `cumdrip`…), never as he pulls out | `cum bubbles` | 1 |
+| [Cum slider](https://civitai.com/models/2708727) (Anima-v2.0; a name "Cum Slid" or "Cum slider") | a picture with cum in it whose description asks for a lot (covered, drenched, dripping, thick ropes, a huge load, bukkake) at 1.2, or for a little (a drop, a thin line, barely any) at -1.2. More cum 4 of 4 with it, less 2 of 2 at -1.2; her smudged lipstick sometimes ran down her chin with it | | 1.2 or -1.2 |
 | [Footjob Male POV](https://civitai.com/models/1607171) | `footjob` in his view, never in her own | `footjob, male pov` (and `extra toes` in the negative prompt) | 1 |
 | [Breast Grab Under Clothes](https://civitai.com/models/1452533) (Hand Under) | `hand under clothes` | `breast grab, hand under clothes` | 1 |
 | [Facesitting POV](https://civitai.com/models/1392895) | `facesitting` in his view | `@facesittingpov, from below, looking down at viewer` | 1 |
@@ -327,6 +328,7 @@ How they did, each taken out of the full set in turn on 8 scenes, 2 seeds each (
 | OverEdgeBJ Anima | [Over The Edge Blowjob, anima](https://civitai.com/models/461245) | `OverTheEdgeBlowjobAnima.safetensors` |
 | DP Slider | [Deepthroat slider, version 3059807](https://civitai.com/models/2535814?modelVersionId=3059807) | `DP-Slider2.safetensors` |
 | Imminent to deep pen | [Imminent / Deep Penetration slider, v1.0](https://civitai.com/models/2847803?modelVersionId=3215707) | `pen_slider_v0.4_ANIMA_800.safetensors` |
+| Cum Slid | [Cum Slider LoRA, Anima-v2.0](https://civitai.com/models/2708727?modelVersionId=3152255) | `cumSliderV2.safetensors` |
 | Foreshortening-Anima | [Concept > Foreshortening, v0.0.1](https://civitai.com/models/2837463?modelVersionId=3238070) | `foreshortening_v0.0.1_0500_cosine_0200.safetensors` |
 - **Image Generation:** uses its current source, settings and model list. With **Use the model type's quality tags** on, those replace Image Generation's common prompt prefix and negative prompt for these pictures only.
 
