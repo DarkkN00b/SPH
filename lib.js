@@ -3596,6 +3596,8 @@ const ORAL_FROM_ABOVE = /^(?:from above|high angle|pov|male pov)$/i;
 const ORAL_FROM_SIDE = /^(?:from side|side view|profile|in profile|from below)$/i;
 /** Only the tip or head in so many words, or her teasing, licking or kissing it: the first halves of ONLY_TIP_SAID and TIP_SAID */
 const ONLY_TIP_NAMED = /\b(?:just|only)\s+(?:the\s+)?(?:tip|head)\b|\b(?:teas|lick|kiss|flick|swirl)\w*\s+(?:(?:his|the|your|its)\s+(?:[\w-]+\s+)?)?(?:tip|head|cock|dick|penis|shaft|length|balls|him|it)\b/i;
+/** Her hand or fist on his shaft or at its base, in the story's words ("her hand round the pale shaft", "one hand around the base") */
+const HAND_ON_HIM_SAID = /\b(?:her|one|both)\s+(?:own\s+)?(?:(?:right|left)\s+)?(?:hands?|fist|fingers)\b(?:\s+(?:is|are|still|now))*\s+(?:(?:wrapped|curled|closed|clamped|tight|tightly|firmly|locked)\s+)*(?:round|around|on|at|gripping|holding|stroking|pumping)\s+(?:(?:the|his|your|the man's)\s+)?(?:(?:pale|thick|hard|wet|slick|veiny|uncut)\s+)*(?:base|root|shaft|cock|penis|dick|length)\b|\bholding\s+(?:his|the)\s+(?:[\w'’-]+\s+){0,3}?(?:cock|penis|dick|shaft)\s+(?:at the base\s+)?(?:in|with)\s+(?:one|her|both)\b/i;
 
 /**
  * How deep he is in her mouth by the story's own words, the one reading of it that fixPovScene, strokesTheBase and
@@ -3606,6 +3608,9 @@ const ONLY_TIP_NAMED = /\b(?:just|only)\s+(?:the\s+)?(?:tip|head)\b|\b(?:teas|li
  * above "half his length" drew her lips on the tip, 3 of 3, and the deep wording the head inside her mouth, 3 of 3;
  * nothing got past the head from above in 24 pictures (Ayla's photo from above, the user's call, 2026-12-18). Her lips
  * "around the head of his cock" is no limit there: the deep wording is what draws that much. From the side, the words.
+ * Her hand or fist on his shaft in the story's own words keeps it as the words read, from above too, unless they say deep
+ * as well: from above the deep wording took the hand the description asked for off him (Ayla's photo, "her hand round
+ * the pale shaft") and drew no deeper in 4 of 5 (round 3's check, 2026-12-18).
  * @param {string} said The description
  * @param {string[]} [tags] The picture's tags, for the view
  * @param {string} [own] The prompt's own sentences: "only the head" there is the tip from above too (his view's "just
@@ -3614,7 +3619,8 @@ const ONLY_TIP_NAMED = /\b(?:just|only)\s+(?:the\s+)?(?:tip|head)\b|\b(?:teas|li
  */
 function depthSaid(said, tags = [], own = '') {
     const text = String(said ?? '');
-    if (tags.some(tag => ORAL_FROM_ABOVE.test(tag)) && !tags.some(tag => ORAL_FROM_SIDE.test(tag) || OVER_EDGE.test(tag))) {
+    const hand = TO_FIST_SAID.test(text) || FIST_SAID.test(text) || HAND_ON_HIM_SAID.test(text);
+    if (tags.some(tag => ORAL_FROM_ABOVE.test(tag)) && !tags.some(tag => ORAL_FROM_SIDE.test(tag) || OVER_EDGE.test(tag)) && (!hand || DEEP_SAID.test(text))) {
         return ONLY_TIP_NAMED.test(text) || ONLY_TIP_NAMED.test(String(own ?? '')) ? 'tip' : 'deep';
     }
     // (in that order: "her fist around the base of his cock… only the head is in her mouth" is the tip, ayla-replay2 #16)
