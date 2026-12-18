@@ -150,7 +150,6 @@ import {
     penisBesideFace,
     phoneSetDown,
     sceneForLoras,
-    selfieWithHim,
     atTheBrink,
     onTheBedAsSaid,
     buildSendPhotoRequest,
@@ -2044,9 +2043,11 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     // Her own shot in sex she can't take from her own eyes or at arm's length (under him, held against the wall): it's
     // drawn from the side, both of them in it, his face out of it. Decided here, so the camera's steps follow it: they
     // made it her selfie or her view, then herShotInSex took that out again; her looks are whole, his face goes
+    // (not her own Selfie: drawn from the side, it was someone else's photo, 2 of the user's 25 real ones, none right in
+    // 8 redraws; it's her arm's-length shot, as she says)
     const sideShot = !!body && tagModel && marker.kind !== 'pov'
         && herShotSide(body, marker.description, {
-            hers: cameraMode === 'selfie' || (cameraMode === 'pov' && !!holder && guessGender(holder.prompt) === 'female'),
+            hers: (cameraMode === 'selfie' && marker.kind !== 'selfie') || (cameraMode === 'pov' && !!holder && guessGender(holder.prompt) === 'female'),
             man: bases.some(base => guessGender(base.prompt) === 'male' && framing[base.avatar] !== 'out'),
         });
     if (sideShot) {
@@ -2308,8 +2309,6 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['restingFront', prompt => restingFront(prompt)],
             ['seatedRide', prompt => seatedRide(prompt)],
             ['strokesTheBase', prompt => strokesTheBase(prompt, marker.description)],
-            // Her own arm's-length shot with her mouth or hand on him: her arm to the camera, or it's drawn through his eyes
-            ['selfieWithHim', prompt => (cameraMode === 'selfie' && !sideShot ? selfieWithHim(prompt, marker.description) : null)],
             // His mouth on her breast: sucking hard, his face buried in it, not a lick at the tip
             ['suckingHard', prompt => suckingHard(prompt)],
             // A condom he's wearing in any picture with his cock in it, sex or not (a used one once he's finished in it), and

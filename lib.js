@@ -944,6 +944,11 @@ const NAMED_POV = /\b(\p{Lu}[\p{L}-]*)['’]s (?:view|POV|pov|perspective|point 
 
 /** Words for the photographer themself, in place of their name */
 const SELF_WORDS = /^(?:(?:her|him|them|my|your)sel(?:f|ves)|themself|self|me|i)$/i;
+/** A photo the description has someone else take: with her phone, at her request, by someone (not her own arm's length) */
+const OTHER_TOOK = /\btaken (?:[\w-]+ ){0,3}?(?:with|on) (?:her|his|my|their) (?:own )?phone\b|\bat (?:her|his|my|their) request\b|\btaken by (?!(?:her|him|my|them)sel)\S/i;
+const OWN_SHOT = /\b(?:arm'?s'? length|selfie|held (?:out|up|above)(?: \w+)? by (?:her|him|my|them)sel|(?:her|his|my) own hand|(?:by|from) (?:her|his|my)(?:self| hand)|over (?:her|his|my) own shoulder)\b/i;
+/** The camera line's holder who isn't the one named first: "Daria's phone, held by John", "in John's hand" */
+const HELD_BY = /\b(?:held|taken|shot|filmed) by (\p{Lu}[\p{L}'’-]+)|\bin (\p{Lu}[\p{L}'’-]+)['’]s hands?\b|\b(\p{Lu}[\p{L}'’-]+) holds (?:it|the phone|her phone)\b/u;
 
 /**
  * @typedef {'' | 'selfie' | 'mirror' | 'propped' | 'pov' | 'other'} CameraMode
@@ -973,6 +978,13 @@ export function readCamera(camera, { kind, description = '', prompt = '', photog
         return { mode: '', holder: '', self: false };
     }
     const line = String(camera ?? '').trim();
+    // A photo someone else takes, by the description or the line ("Daria's phone, held by John"), is no selfie of hers:
+    // the selfie tag drew her arm to the camera in a photo he took (the user's chats, 2026-12-18)
+    const heldBy = (line.match(HELD_BY) ?? []).slice(1).find(Boolean) ?? '';
+    const notHers = kind === 'photo' && !OWN_SHOT.test(description) && ((!!heldBy && !getNameVariants(photographer).some(variant => mentionsName(heldBy, variant))) || OTHER_TOOK.test(description));
+    const taker = people.find(item => !!heldBy && getNameVariants(item.name).some(variant => mentionsName(heldBy, variant)))?.name ?? '';
+    /** @type {(mode: CameraMode, holder: string, self: boolean) => { mode: CameraMode, holder: string, self: boolean }} */
+    const hers = (mode, holder, self) => (mode === 'selfie' && notHers ? { mode: 'other', holder: taker, self: false } : { mode, holder, self });
     const comma = line.search(/[,(;:]|\s[—–-]\s/);
     const who = (comma < 0 ? line : line.slice(0, comma)).trim();
     const how = comma < 0 ? '' : line.slice(comma);
@@ -985,8 +997,12 @@ export function readCamera(camera, { kind, description = '', prompt = '', photog
     // read as a name, 12 of the replayed set-down phones became someone else's photo)
     const howFirst = !person && !self ? CAMERA_HOW.find(([, words]) => words.test(who)) : undefined;
     const said = CAMERA_HOW.find(([, words]) => words.test(how) || (!how && words.test(who.replace(/^\S+\s*/, '')))) ?? howFirst;
-    if (said?.[0] === 'mirror' || said?.[0] === 'propped') {
+    // (her own Selfie the writer set down though its description doesn't: at arm's length, as she says)
+    if (said?.[0] === 'mirror' || (said?.[0] === 'propped' && !(kind === 'selfie' && !CAMERA_HOW[1][1].test(description) && !PROPPED_HINTS.test(description)))) {
         return { mode: /** @type {CameraMode} */ (said[0]), holder, self: self || !who || !!howFirst };
+    }
+    if (said?.[0] === 'propped') {
+        return { mode: /\bmirror\b/i.test(description) ? 'mirror' : 'selfie', holder, self: true };
     }
     // Someone's own view, by the description: theirs, whatever the line says
     const povName = String(description).match(NAMED_POV)?.[1] ?? '';
@@ -998,20 +1014,20 @@ export function readCamera(camera, { kind, description = '', prompt = '', photog
         return { mode: 'pov', holder: own?.name ?? (holder || (!who && !povName ? sender()?.name ?? '' : '')), self: senderPov };
     }
     if (said) {
-        return { mode: /** @type {CameraMode} */ (said[0]), holder, self: self || !who || !!howFirst };
+        return hers(/** @type {CameraMode} */ (said[0]), holder, self || !who || !!howFirst);
     }
     const looksLike = /\bmirror\b/i.test(`${description} ${prompt}`) ? 'mirror' : 'selfie';
     if (!who) {
         // No line: a selfie is the sender's own, a photo someone else's, unless the description says otherwise
         if (kind === 'selfie' || /\b(?:selfie|arm'?s length)\b/i.test(description)) {
-            return { mode: looksLike, holder: '', self: true };
+            return hers(looksLike, '', true);
         }
         return { mode: /\bmirror\b/i.test(description) ? 'mirror' : 'other', holder: '', self: false };
     }
     // Only a name: someone else took it; the sender, in a selfie or a photo they're in, took it of themself
     const inPicture = !!person && (person.framing === '' || person.framing === 'body' || person.framing === undefined);
     if (self && (kind === 'selfie' || inPicture)) {
-        return { mode: looksLike, holder, self };
+        return hers(looksLike, holder, self);
     }
     return { mode: 'other', holder, self };
 }
@@ -1352,12 +1368,21 @@ export function fixCamera(prompt, mode, { female = false, hands = false, own = f
         if (!legsShown) {
             kept.splice(0, kept.length, ...kept.filter(tag => !LEG_LOOK.test(tag)));
         }
-        // With a glass in one hand, no arm of hers was left for the phone: the sentence says where the other one is
+        // Her arm reaching to the camera, in the tags and the sentence, every time: 17 of the user's 25 real arm's-length
+        // selfies had none and some were drawn as someone else's photo; with it, Ayla's photo for Emre with her mouth on
+        // him was her own shot 3 of 3, where it had been his view. A hand given something else to do (a glass, him) leaves
+        // the other one for the phone, and her spare hand on his thigh or hip goes: that hand holds the phone
         const start = sentenceStart(kept);
-        if (alone && start >= 0 && kept.slice(0, start).some(tag => /^holding (?!phone\b)/i.test(tag)) && !FREE_ARM.test(kept.slice(start).join(', '))) {
-            kept.push(`${String(kept.pop()).replace(/[.!\s]+$/, '')}, the other arm stretched out toward the viewer.`);
-        }
-        return { prompt: (kept.some(tag => /\bselfie\b/i.test(tag)) ? kept : ensure(kept, ['selfie'])).join(', '), negative: ['holding phone', 'cellphone', 'smartphone'] };
+        const facts = sceneFacts(kept.join(', '));
+        const onHim = facts.man && facts.woman && !facts.intercourse && (facts.oral || kept.some(tag => /^(?:handjob|holding penis|penis grab|hand on penis|licking penis|kissing penis|paizuri)$/i.test(tag)));
+        const own = (start < 0 ? kept : kept.slice(0, start)).filter(tag => !(onHim && HER_SPARE_HAND.test(tag)));
+        const said = start < 0 ? '' : kept.slice(start).join(', ').replace(onHim ? SPARE_HAND_SAID : /$^/, '').replace(/\s{2,}/g, ' ').trim();
+        const other = onHim || (alone && own.some(tag => /^holding (?!phone\b)/i.test(tag)));
+        const arm = FREE_ARM.test(said) ? said : said ? `${said.replace(/[.!\s]+$/, '')}, ${other ? 'the other' : 'one'} arm stretched out toward the viewer.` : `Her ${other ? 'other ' : ''}arm is stretched out toward the viewer.`;
+        const at = own.findIndex(tag => /^selfie$/i.test(tag));
+        own.splice(at < 0 ? own.length : at + 1, 0, ...[...(at < 0 && !own.some(tag => /\bselfie\b/i.test(tag)) ? ['selfie'] : []), 'reaching towards viewer'].filter(tag => !own.some(mine => mine.toLowerCase() === tag)));
+        // (with him in it, not through his eyes)
+        return { prompt: [...own, arm].join(', '), negative: ['holding phone', 'cellphone', 'smartphone', ...(facts.man ? ['pov', 'pov hands'] : [])] };
     }
     if (mode === 'pov') {
         // Through her own eyes, looking at herself, she can't look at the viewer: that would draw her face
@@ -8562,37 +8587,10 @@ export function onTheBedAsSaid(prompt, description = '') {
     return next === [...tags, ...rest].join(', ') ? String(prompt ?? '') : next;
 }
 
-/** What her second hand does on him: in her own arm's-length shot that hand holds the phone */
+/** What her second hand does on him: in her own arm's-length shot that hand holds the phone (fixCamera) */
 const HER_SPARE_HAND = /^(?:hands? on another's (?:thighs?|hips?|knees?|legs?|stomach|waist)|(?:thigh|hip) grab|grabbing another's (?:thigh|hip)s?)$/i;
 /** ...and the words for it in the sentences */
 const SPARE_HAND_SAID = /,?\s*(?:and\s+)?(?:the|her)\s+other(?:\s+hand)?\s+(?:resting|rests|braced|planted|pressed|flat|gripping|grips|holding|holds|on)\b[^,.]*\b(?:thighs?|hips?|knees?|legs?|stomach|waist)\b|\s*Her hands are braced on his thighs[^.]*\./gi;
-
-/**
- * Her own arm's-length shot with her mouth or hand on him ("with my other hand I found the phone and held it up"): the
- * model drew it through his eyes, his chest and both his hands at the bottom of the picture, 3 of 3 (Ayla's photo for
- * Emre, 2026-12-18). With her arm reaching to the camera it was her own shot, 3 of 3: her face and body, him beside her,
- * her arm running out of the corner of the picture. The hand the writer gave something else to do holds the phone.
- * Not in sex (herShotInSex turns that into a side shot) nor in a mirror.
- * @param {string} prompt
- * @param {string} [description]
- * @returns {{ prompt: string, negative: string[] } | null}
- */
-export function selfieWithHim(prompt, description = '') {
-    const all = splitTags(prompt);
-    const start = sentenceStart(all);
-    const tags = start < 0 ? all : all.slice(0, start);
-    const has = (/** @type {RegExp} */ wanted) => tags.some(tag => wanted.test(tag));
-    const facts = sceneFacts(prompt, description);
-    const onHim = facts.oral || has(/^(?:handjob|holding penis|penis grab|hand on penis|licking penis|kissing penis|paizuri)$/i);
-    if (!facts.man || !facts.woman || facts.intercourse || !onHim || has(/^(?:mirror selfie|mirror|reaching towards viewer|outstretched arm|female pov)$/i)) {
-        return null;
-    }
-    const kept = tags.filter(tag => !HER_SPARE_HAND.test(tag) && !/^(?:pov|pov hands)$/i.test(tag));
-    const at = kept.findIndex(tag => /^selfie$/i.test(tag));
-    kept.splice(at < 0 ? kept.length : at + 1, 0, ...(at < 0 ? ['selfie'] : []), 'reaching towards viewer', 'foreshortening');
-    const rest = (start < 0 ? [] : all.slice(start)).join(', ').replace(SPARE_HAND_SAID, '').replace(/\s{2,}/g, ' ').trim();
-    return { prompt: [...kept, ...(rest ? [rest] : []), 'Her other arm reaches up toward the camera, which she holds herself at arm\'s length.'].join(', '), negative: ['pov', 'pov hands'] };
-}
 
 /** She is at his side, not in front of him: against his side, beside him, leaning on him, her head on his shoulder */
 const AT_HIS_SIDE = /\b(?:against|at|by|to|into) (?:his|your|my) side\b|\bagainst the side of\b|\b(?:beside|next to) (?:him|you|me)\b|\b(?:lean(?:s|ed|ing)?|cuddl(?:es|ed|ing)|curl(?:s|ed|ing)|press(?:es|ed|ing)|snuggl(?:es|ed|ing)|tuck(?:s|ed|ing)|nestl(?:es|ed|ing)) (?:up )?(?:on|against|into) (?:him|you|me|his|your|my)\b|\bhead (?:on|against) (?:his|your|my) shoulder\b|\bside by side\b/i;
