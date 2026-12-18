@@ -4552,27 +4552,6 @@ export function hisLooks(prompt, looks) {
     return { prompt: [...kept, ...(start < 0 ? [] : all.slice(start))].join(', '), negative };
 }
 
-/** Framings close enough for a phone camera's soft background, and those that take everything in */
-const CLOSE_SHOT =/^(?:selfie|mirror selfie|close-up|portrait|upper body|cowboy shot|pov|female pov|face focus|breast focus|ass focus|food focus)$/i;
-const WIDE_SHOT = /^(?:wide shot|very wide shot|full body|scenery|landscape|cityscape|panorama|no humans)$/i;
-
-/**
- * Depth of field for a close phone shot (a selfie, a close-up, someone's own view): the background falls soft, as
- * a phone camera makes it. A wide shot, or a phone propped up to take the room in, stays sharp throughout.
- * @param {string} prompt
- * @param {{ propped?: boolean }} [options]
- * @returns {string}
- */
-export function addDepthOfField(prompt, { propped = false } = {}) {
-    const tags = splitTags(prompt);
-    if (propped || !tags.some(tag => CLOSE_SHOT.test(tag)) || tags.some(tag => WIDE_SHOT.test(tag) || /^(?:depth of field|blurry background)$/i.test(tag))) {
-        return String(prompt ?? '');
-    }
-    const at = sentenceStart(tags);
-    tags.splice(at < 0 ? tags.length : at, 0, 'depth of field');
-    return tags.join(', ');
-}
-
 /** A first-person view's camera angle, and the poses that give it when the writer names none */
 const POV_ANGLE = /^(?:from (?:above|below|side|behind)|straight-on|high angle|low angle|dutch angle|from the side)$/i;
 const SEEN_FROM_BELOW = /^(?:girl on top|cowgirl position|reverse cowgirl position|straddling|upright straddle|facesitting|standing over)$/i;

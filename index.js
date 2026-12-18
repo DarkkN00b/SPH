@@ -163,7 +163,6 @@ import {
     handsAtWork,
     withoutViewerFace,
     withoutComicEffects,
-    addDepthOfField,
     withoutCumRope,
     fixFlaccid,
     addBreastWeight,
@@ -2378,7 +2377,6 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['strayCondoms', prompt => strayCondoms(prompt)],
             // The room tells what happened, in a picture that takes it in
             ['roomTellsStory', prompt => roomTellsStory(prompt, { outfitBefore: hers[0]?.outfit ?? '', message: String(message?.mes ?? ''), propped: cameraMode === 'propped', sameRoom })],
-            ['addDepthOfField', prompt => addDepthOfField(prompt, { propped: cameraMode === 'propped' })],
             ['ratePicture', (prompt) => {
                 if (!settings.ratingTags) {
                     return null;
