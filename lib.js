@@ -8475,15 +8475,21 @@ function phoneWords(description) {
     return String(description ?? '').split(/[,;.]|\s[—–-]\s/).filter(part => /\b(?:phone|camera|cellphone|smartphone|tripod)\b/i.test(part)).join('. ');
 }
 
+/** The words asking for the whole scene from a phone set down: the whole room or bed, a wide shot, both full length, from
+ * across the room */
+const WIDE_SAID = /\b(?:whole|entire) (?:room|bedroom|bed|scene)\b|\bwide(?:[- ]angle)? (?:shot|view|frame)\b|\bfull[- ](?:length|body)\b|\bhead to toe\b|\b(?:from )?across the (?:room|bedroom)\b/i;
+
 /**
- * What the extension knows of a phone set down, for the LoRAs that read it (Fixed View): set down, and lying flat
- * (from low down) or right by them (close).
+ * What the extension knows of a phone set down, for the LoRAs that read it (Fixed View; the Camera Distance Slider):
+ * set down, and lying flat (from low down) or right by them (close); and "wide room shot" when the words ask for the
+ * whole scene.
  * @param {string} description
  * @returns {string[]}
  */
 export function phoneSetDown(description) {
     const phone = phoneWords(description);
-    return ['phone set down', ...(PHONE_LYING.test(phone) ? ['phone on floor'] : PHONE_NEAR.test(phone) ? ['phone near'] : [])];
+    return ['phone set down', ...(PHONE_LYING.test(phone) ? ['phone on floor'] : PHONE_NEAR.test(phone) ? ['phone near'] : []),
+        ...(WIDE_SAID.test(String(description ?? '')) ? ['wide room shot'] : [])];
 }
 
 /** He is at her opening, about to: the head pressed there, lined up, held there in her hand */
@@ -8738,6 +8744,13 @@ export const LORA_PRESETS = [
     // near" and "phone on floor" aren't prompt tags: they're what the extension knows of the camera
     { label: 'Fixed View', match: /fixed[\s_-]*(?:perspective|view)|\bfpv\b/i, architecture: 'anima',
         when: 'phone on floor = 0.8; phone near = 0.3; phone set down', add: 'fixed perspective view; from side = side perspective view', strength: 0.5 },
+    // POV slider (civitai.com/models/2696899, anima-V0.1; the user's upload "POV Slid"), a camera-distance slider with no
+    // trigger: farther at 1.2 (Kyrune's cap). From a phone set down (2026-12-19, 2 seeds each): Ayla on the bed with John at
+    // its edge came out wide with both full length 2 of 2 with it, 0 of 2 without (Fixed View: 0 of 2); Ingrid under him on
+    // her back kept the man in the picture 2 of 2. Only where the words ask for the whole scene (phoneSetDown's "wide room
+    // shot"), never a close shot. Its negative end drew closer 1 of 2 and wider 1 of 2, so it isn't used
+    { label: 'Camera Distance Slider', match: /^pov[\s_-]*slid(?:er)?\b/i, architecture: 'anima',
+        when: 'close-up, upper body, portrait, cowboy shot, face focus, selfie, pov, female pov = 0; phone set down + wide room shot', add: '', strength: 1.2 },
     // Pulling out right after he came inside her (civitai.com/models/467896, AnimaV5): a string of cum from her to his tip;
     // without it cum only dripped out of her (2 seeds of 2). Its triggers as its page gives them: ctrail_a, pulling out
     // penis, cum string for all, then vtp_a from her pussy, atp_a from her ass, mtp_a from her mouth; 0.8 to 1

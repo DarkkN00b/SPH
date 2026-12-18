@@ -257,6 +257,7 @@ Some LoRAs have their use built in, found by their name on Kyrune. Once you've u
 | [Female POV](https://civitai.com/models/427349) (a name starting "Female POV" or "FemPOV") | `female pov` (her own view down her body; not her hand or mouth on him) | `female pov looking down her breasts` | 0.7 |
 | [Squishy breast, ass, and thighs](https://civitai.com/models/894348) (a name with "squish") | a grab of her breast, ass or thigh (`grabbing another's breast`, `hands on another's ass`, `hand on another's thigh`…) | that part's triggers only (`fingers_sinking_in_breast`…) | 0.6 (at 0.8 the hair drifted greenish) |
 | [Fixed Perspective View](https://civitai.com/models/2923342) (named Fixed View) | a phone set down (propped up, on a timer): the room from where it stands, the act whole | `fixed perspective view` (and `side perspective view` from the side) | 0.3 right by them (nightstand, foot of the bed, coffee table); 0.5 across the room; 0.8 lying flat on the floor or the bed |
+| [POV slider](https://civitai.com/models/2696899) (named Camera Distance Slider; a name "POV Slid" or "POV slider") | a phone set down whose description asks for the whole scene (the whole room or bed, a wide shot, both full length, from across the room); never a close shot. With it the room and both of them full length 2 of 2, 0 of 2 without | | 1.2 |
 | [Pull out Penis Cumtrail](https://civitai.com/models/467896) (Cum Trail) | `pulling out` right after he came in her pussy, ass or mouth | `ctrail_a, pulling out penis, penis, cum string` and `vtp_a`, `atp_a` or `mtp_a` | 0.9 |
 | [Used condom on penis](https://civitai.com/models/2238596) | `used condom on penis` | `used condom on penis` | 0.8 |
 | [Rough Sex / Fucked Senseless](https://civitai.com/models/1332917) (a name with "Fsenseless" or "fucked senseless") | rough sex (`rough sex`: hair pull, pinned, spanking, or the description says hard), the rule's tag only with her face out of the picture (the trigger is a face) | `FSSV1, fucked senseless` | 0.8 |
@@ -329,6 +330,7 @@ How they did, each taken out of the full set in turn on 8 scenes, 2 seeds each (
 | DP Slider | [Deepthroat slider, version 3059807](https://civitai.com/models/2535814?modelVersionId=3059807) | `DP-Slider2.safetensors` |
 | Imminent to deep pen | [Imminent / Deep Penetration slider, v1.0](https://civitai.com/models/2847803?modelVersionId=3215707) | `pen_slider_v0.4_ANIMA_800.safetensors` |
 | Cum Slid | [Cum Slider LoRA, Anima-v2.0](https://civitai.com/models/2708727?modelVersionId=3152255) | `cumSliderV2.safetensors` |
+| POV Slid | [POV Slider, anima-V0.1](https://civitai.com/models/2696899?modelVersionId=3028390) | `POV_Slider.safetensors` |
 | Foreshortening-Anima | [Concept > Foreshortening, v0.0.1](https://civitai.com/models/2837463?modelVersionId=3238070) | `foreshortening_v0.0.1_0500_cosine_0200.safetensors` |
 - **Image Generation:** uses its current source, settings and model list. With **Use the model type's quality tags** on, those replace Image Generation's common prompt prefix and negative prompt for these pictures only.
 
