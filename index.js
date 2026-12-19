@@ -4164,7 +4164,9 @@ async function writeSheet(job) {
         if (controller.signal.aborted) {
             return { ok: false, cancelled: true, error: 'stopped' };
         }
-        const parsed = parseSheetReply(reply, { schema: sheet.schema, previous });
+        let parsed = parseSheetReply(reply, { schema: sheet.schema, previous });
+        // Story: a broken Story part never breaks the sheet: without it, the rest is read as it is
+        if ('error' in parsed && storyAsk) parsed = storyRescue(reply, sheet, previous) ?? parsed;
         if ('value' in parsed) {
             const now = getContext();
             if (now.getCurrentChatId() !== chatId) {
@@ -6229,6 +6231,26 @@ function storyTakeSheet(ask, message, swipeId, value) {
         }
     } catch (error) {
         console.error(LOG_PREFIX, 'Story', error);
+    }
+}
+/** A sheet reply the Story part broke: the "story" member is cut out (by its braces) and the rest read; null when that fails too */
+function storyRescue(reply, sheet, previous) {
+    try {
+        const text = String(reply ?? '');
+        const at = text.search(/"story"\s*:\s*\{/);
+        if (at < 0) return null;
+        let i = text.indexOf('{', at);
+        let depth = 0;
+        for (; i < text.length; i++) {
+            if (text[i] === '{') depth++;
+            else if (text[i] === '}' && --depth === 0) break;
+        }
+        if (depth !== 0) return null;
+        const cut = `${text.slice(0, at).replace(/,\s*$/, '')}${text.slice(i + 1).replace(/^\s*,/, text.slice(0, at).trim().endsWith('{') ? '' : ',')}`;
+        const parsed = parseSheetReply(cut, { schema: sheet.schema, previous });
+        return 'error' in parsed ? null : parsed;
+    } catch {
+        return null;
     }
 }
 /** A reply's Story part, when it was written for the swipe shown and for the words it has now; else null */
