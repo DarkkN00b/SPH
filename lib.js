@@ -9158,6 +9158,50 @@ function isRetired(label) {
 /** The built-in LoRAs that stopped being added in 0.16.4, the first to go: a list they were taken out of only knows that it was done */
 export const RETIRED_AT_FIRST = ['Ass Grab', 'Pubic hair slider', 'Breast size slider', 'Butt slider', 'Nipple', 'Ass Ripple'];
 
+/** Wording taken out of the Kinks sheet (the user's rule: no hand at her throat, nothing chokes her); each exact text becomes its replacement */
+export const KINKS_SHEET_FIXES = [
+    { old: 'Biting, spanking, hair, grip, a hand on her throat: which she likes, how hard, and where it stops', now: 'Biting, spanking, hair, grip: which she likes, how hard, and where it stops' },
+];
+
+/** The name this one-time fix is recorded under in settings.sheetFixes */
+export const KINKS_SHEET_FIX_NAME = 'kinks-no-throat-2026-12-19';
+
+/**
+ * A copy of a Kinks sheet (id or importFrom 'gf-kinks') with the wording of KINKS_SHEET_FIXES replaced where the exact old
+ * text stands: a description anywhere in its schema, or in its instructions. Reworded text is left alone, and so is any
+ * other sheet.
+ * @param {any} sheet A saved sheet
+ * @returns {{ sheet: any, changed: boolean }} the same sheet when nothing changed
+ */
+export function fixKinksSheet(sheet) {
+    if (!sheet || typeof sheet !== 'object' || (sheet.id !== 'gf-kinks' && sheet.importFrom !== 'gf-kinks')) {
+        return { sheet, changed: false };
+    }
+    let changed = false;
+    const swap = (/** @type {string} */ text) => KINKS_SHEET_FIXES.reduce((out, fix) => {
+        const next = out.split(fix.old).join(fix.now);
+        changed ||= next !== out;
+        return next;
+    }, text);
+    const walk = (/** @type {any} */ node) => {
+        if (typeof node === 'string') {
+            return node;
+        }
+        if (Array.isArray(node)) {
+            return node.map(walk);
+        }
+        if (node && typeof node === 'object') {
+            return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, key === 'description' && typeof value === 'string' ? swap(value) : walk(value)]));
+        }
+        return node;
+    };
+    const fixed = { ...sheet, schema: walk(sheet.schema) };
+    if (typeof sheet.instructions === 'string') {
+        fixed.instructions = swap(sheet.instructions);
+    }
+    return changed ? { sheet: fixed, changed } : { sheet, changed };
+}
+
 /**
  * The list without the built-in LoRAs that aren't added any more, when they still are as they were put in: one whose
  * fields someone changed stays, and so does one put back by hand after it was taken out (done). An older default of
