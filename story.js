@@ -2036,7 +2036,7 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     if (hold && plan.holdCount <= 3) {
         // what fits meanwhile names a kiss or a hand only where that is fine with him now (never what only happened, nor
         // what you said no to)
-        parts.push(waits === 'closer' ? closerLine(v, mode, nearOf(card, state, false)) : holdLine(place, v, mode, nearOf(card, state, true)));
+        parts.push(waits === 'closer' ? closerLine(v, mode, nearOf(card, state, false)) : { must: holdLine(place, v, mode, nearOf(card, state, true)), short: holdLine(place, v, mode, '', true) });
         if (waitLine) parts.push({ must: waitLine });
         // your message still wins: her question's own line for that
         if (waits && card.bull && !beat.toUser) parts.push({ steer: `If your message already goes further, she goes with you${beat.again ? '' : ` and tells ${v.partner} afterwards`}.` });
@@ -2089,9 +2089,9 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
         if (beat.kind === 'foreplay' && !card.bull) parts.push('Nothing past that yet.');
         if (['act', 'position'].includes(beat.kind)) {
             // (how it is done tonight is never cut under the word cap)
-            if (!plan.bare) parts.push({ must: 'With a condom.' });
+            if (!plan.bare) parts.push({ must: 'With a condom.', rank: 1 });
             else parts.push({ must: plan.bareCondition ? `Nothing between them only if her own condition is met, ${condShort(plan.bareCondition)}; otherwise with a condom.` : plan.bareMet ? 'Nothing between them, as she and you arranged with a man who met her condition.'
-                : plan.bareStanding ? (card.bull ? `Nothing between them, as ${v.partner} said is fine from now on.` : 'Nothing between them, as you said is fine with him from now on.') : 'Nothing between them, as was asked and answered.' });
+                : plan.bareStanding ? (card.bull ? `Nothing between them, as ${v.partner} said is fine from now on.` : 'Nothing between them, as you said is fine with him from now on.') : 'Nothing between them, as was asked and answered.', rank: 1 });
         }
         if (beat.kind === 'act' && !card.bull && man?.cock === 'thicker') parts.push({ drop: 'He is thicker than she is used to, not longer, so the first push is slow.' });
     }
@@ -2112,7 +2112,7 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     plan.tellUsed = !!tellable;
     // you raised going without a condom (the sheet saw it): where her rule says no, or he hasn't met her condition, she holds to it
     if (state.arc?.bareRaisedNow && (card.bare === 'no' || (card.bare === 'agreed-if' && !card.bull && !plan.bareMet))) {
-        parts.push({ must: card.bare === 'no' ? 'Going without a condom is not on for her; she holds to her own rule, in her own way.' : `Going without a condom only with a man who met her condition, ${condShort(card.bareCondition)}; with him, a condom.` });
+        parts.push({ must: card.bare === 'no' ? 'Going without a condom is not on for her; she holds to her own rule.' : `Going without a condom only with a man who met her condition, ${condShort(card.bareCondition)}; with him, a condom.` });
     }
     if (!hold) {
         for (const h of herLines(deck, card, state, beat, v, mode, place, limits, beatLine !== null)) {
@@ -2127,18 +2127,27 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     const refused = refusedRx(state);
     if (refused) for (let i = parts.length - 1; i >= 1; i--) if (parts[i]?.drop !== undefined && refused.test(parts[i].drop)) parts.splice(i, 1);
     // under the word cap, what goes first: the colour lines (nerves, favourites, him; last first), then tonight's plain lines,
-    // then the kept lines (the wait, what is no answer, what she tells). Never cut: the first line (the beat or her question),
-    // what must stay (his answer, her own condition, how it is done tonight), the line that keeps your steering, and the guard
+    // then the kept lines (the wait, what is no answer, what she tells). Kept in full: the first line (the beat or her
+    // question), what must stay (his answer, her own condition, how it is done tonight), the line that keeps your steering,
+    // and the guard (in either of its full wordings); only a note holding more than fits gives way, as below
     let guard = GUARD[mode][k];
     const text = () => [...parts.map(x => (typeof x === 'string' ? x : x?.drop ?? x?.keep ?? x?.must ?? x?.steer)), guard, CLOSE[k]].filter(Boolean).join(' ');
     let note = text();
+    // first what loses nothing: the guard's other full wording when it is the shorter (only her side, never you, your steering)
+    if (words(note) > 94 && words(GUARD[mode][1 - k]) < words(guard)) { guard = GUARD[mode][1 - k]; note = text(); }
     for (let i = parts.length - 1; words(note) > 94 && i >= 1; i--) if (parts[i]?.drop !== undefined) { parts.splice(i, 1); note = text(); }
     for (let i = parts.length - 1; words(note) > 94 && i >= 1; i--) if (typeof parts[i] === 'string') { parts.splice(i, 1); note = text(); }
-    // the guard's other full wording when it is the shorter (it loses nothing: only her side, never you, your steering)
-    if (words(note) > 94 && words(GUARD[mode][1 - k]) < words(guard)) { guard = GUARD[mode][1 - k]; note = text(); }
     for (let i = parts.length - 1; words(note) > 94 && i >= 1; i--) if (parts[i]?.keep !== undefined) { parts.splice(i, 1); note = text(); }
-    // only past all that (no note known to need it): the Bull guard in its shortest form, still only her side, still your steering
+    // a note that must hold more than usual (his answer, her condition, her rule, your steering), in this order: a condition
+    // his no makes moot tonight; the first line without how she asks or what fits meanwhile; her telling a yes; only then the
+    // Bull guard in its shortest form (still only her side, still your steering); last, the lines that must stay, from the end
+    // (her telling a no, her rule, the wait; then his answer and how it is done tonight). Never the first line or your steering
+    const cut = (r) => { for (let i = parts.length - 1; words(note) > 94 && i >= 1; i--) if (parts[i]?.must !== undefined && (parts[i].rank ?? 2) === r) { parts.splice(i, 1); note = text(); } };
+    cut(4);
+    if (words(note) > 94 && typeof parts[0]?.short === 'string') { parts[0] = { must: parts[0].short }; note = text(); }
+    cut(3);
     if (words(note) > 94 && mode === 'with') { guard = 'Write only her side. If your message steers elsewhere, follow it.'; note = text(); }
+    cut(2); cut(1);
     return `[For this reply only: ${note}]`;
 }
 /** A favourite of hers said right after the beat's own line, which already names it (chosen by the beat, no roll) */
@@ -2285,9 +2294,11 @@ function closerLine(v, mode, near = 'talk, looks, a kiss') {
         : `${v.she} is with ${v.him}; for now it builds slowly between them, ${near}, and she takes her time before anything more.`;
 }
 /** Where they are doesn't allow it: she keeps to what fits there and wants to go somewhere they can be alone */
-function holdLine(place, v, mode, near = 'talk, looks, a hand, a kiss') {
+function holdLine(place, v, mode, near = 'talk, looks, a hand, a kiss', short = false) {
     const at = /^(?:street|platform|dance ?floor|beach|stairwell)$/.test(place?.words ?? '') ? 'on' : /^(?:corridor|lift|elevator|lobby|booth|park|cinema|gallery|museum|shop|market|tesco|kitchen|hallway|car|back ?seat)$/.test(place?.words ?? '') ? 'in' : 'at';
     const where = place?.known ? (place.facts.moving ? `on the way, in the ${place.words}` : `still ${at} the ${place.words}`) : 'where they are now';
+    // (short: when a note must hold more than usual; whether you go stays yours)
+    if (short) return mode === 'with' ? `${v.she} is ${where} and wants somewhere the two of you can be alone; whether you go is yours.` : `${v.she} is ${where} with ${v.him}; what she wants next is somewhere they can be alone.`;
     return mode === 'with'
         ? `${v.she} is ${where}; she keeps to what fits there, ${near}, and she wants somewhere the two of you can be alone. She hints at it or asks you, and whether you go is yours.`
         : `${v.she} is ${where} with ${v.him}; she keeps to what fits there, ${near}, and what she wants next is somewhere they can be alone. She says so to him.`;
@@ -2369,6 +2380,13 @@ function arrivalTell(deck, card, state, v) {
 }
 /** What her question is about, in the note's words (on a Bull card his is yours) */
 const askWhat = (card, beat) => { const w = String(FIRST_WORDS[beat?.first] ?? beat?.first ?? 'that'); return card.bull ? w.replace(/\bhis\b/g, 'your').replace(/\bhim\b/g, 'you') : w; };
+/**
+ * His answer and her telling, as the note's lines that must stay: his answer above all; her telling a no (always told) next;
+ * her telling a yes after that (see composeNote's last cut, by rank)
+ */
+function answerParts(deck, card, state, beat, v, ans) {
+    return [{ must: `${v.partner}'s answer, in this reply, is ${ans}.`, rank: 1 }, { must: tellLine(deck, card, state, beat, v), rank: tellNo(beat) ? 2 : 3 }];
+}
 function askLines(deck, card, state, beat, v) {
     const what0 = String(FIRST_WORDS[beat.first] ?? beat.first ?? 'that');
     const what = card.bull ? what0.replace(/\bhis\b/g, 'your').replace(/\bhim\b/g, 'you') : what0;
@@ -2397,7 +2415,7 @@ function askLines(deck, card, state, beat, v) {
         // her own question, some meetings after it went well with him: whether it should just be fine from now on
         if (card.bull) {
             const ans = answerWords(deck, beat, v, 'not yet');
-            return [`She asks, ${way}, whether ${what}${/\byou\b/.test(what) ? '' : ' with you'} could just be fine from now on, without asking each time.`, { must: `${v.partner}'s answer, in this reply, is ${ans}. ${tellLine(deck, card, state, beat, v)}` }];
+            return [{ must: `She asks, ${way}, whether ${what}${/\byou\b/.test(what) ? '' : ' with you'} could just be fine from now on, without asking each time.`, short: `She asks whether ${what}${/\byou\b/.test(what) ? '' : ' with you'} could just be fine from now on.` }, ...answerParts(deck, card, state, beat, v, ans)];
         }
         if (beat.turns >= 1 && beat.asked !== false) return [`She has asked you whether ${what} with ${v.him} should just be fine from now on, without asking you each time.`, { must: 'Only a clear yes in your own words counts; anything else and she keeps asking each time.' }, { keep: 'Then she waits.' }];
         return [`Since ${what} with ${v.him} went well, she asks you, ${way}, whether it should just be fine from now on, without asking you each time.`, cond ? { keep: cond } : '', { keep: 'It is a real question, and no is a real answer. Then she waits.' }].filter(Boolean);
@@ -2406,7 +2424,7 @@ function askLines(deck, card, state, beat, v) {
         // an act done with him before, no standing yes: one light check, one clear yes
         if (card.bull) {
             const ans = answerWords(deck, beat, v, 'not this time');
-            return [`Before ${what} again, not new with you, she checks, lightly, ${way}.`, cond ? { must: cond } : '', { must: `${v.partner}'s answer, in this reply, is ${ans}. ${tellLine(deck, card, state, beat, v)}` }, { steer: 'If your message already went there, she goes with you.' }].filter(Boolean);
+            return [{ must: `Before ${what} again, not new with you, she checks, lightly, ${way}.`, short: `Before ${what} again, not new with you, she checks, lightly.` }, cond ? { must: cond, rank: tellNo(beat) ? 4 : 2 } : '', ...answerParts(deck, card, state, beat, v, ans), { steer: 'If your message already went there, she goes with you.' }].filter(Boolean);
         }
         if (beat.turns >= 1 && beat.asked !== false) return [`She has checked with you about ${what} with ${v.him} again tonight.`, cond ? { keep: cond } : '', { must: 'One clear yes in your own words is enough; a no or not yet she takes at once, and tonight it does not happen.' }, { keep: 'Anything else is no answer; she waits or asks once more.' }].filter(Boolean);
         return [`Before ${what} with ${v.him} again tonight, she checks with you, lightly, ${way}; it is not new with him.`, cond ? { keep: cond } : '', { keep: 'One clear yes is enough; a no or not yet she takes at once. Then she waits.' }].filter(Boolean);
@@ -2415,8 +2433,10 @@ function askLines(deck, card, state, beat, v) {
         const ans = answerWords(deck, beat, v, 'not this time');
         const decided = ['bf-first', 'stays-ours'].includes(beat.who);
         const priorB = priorOf(state, beat);
-        return [`${priorB && withMan(state.arc?.ledger ?? {}, beat.first, 'you')?.done ? `Before ${what} with you again,` : `Before ${what}, a first with you,`} ${who || `she checks with ${v.partner} first, since it was never agreed`}${decided ? '' : `, ${way}`}.`, priorB ? { keep: PRIOR_BULL[priorB] } : '', cond ? { must: cond } : '', { drop: `She is ${nerves}.` },
-            decided ? '' : { must: `${v.partner}'s answer, in this reply, is ${ans}. ${tellLine(deck, card, state, beat, v)}` }, { steer: `If your message already went there, she goes with you and tells ${v.partner} afterwards.` }].filter(Boolean);
+        const lead = `${priorB && withMan(state.arc?.ledger ?? {}, beat.first, 'you')?.done ? `Before ${what} with you again,` : `Before ${what}, a first with you,`} ${who || `she checks with ${v.partner} first, since it was never agreed`}`;
+        // (how she asks him is the first thing that goes when a note must hold more than usual)
+        return [{ must: `${lead}${decided ? '' : `, ${way}`}.`, short: `${lead}.` }, priorB ? { keep: PRIOR_BULL[priorB] } : '', cond ? { must: cond, rank: tellNo(beat) ? 4 : 2 } : '', { drop: `She is ${nerves}.` },
+            ...(decided ? [] : answerParts(deck, card, state, beat, v, ans)), { steer: `If your message already went there, she goes with you and tells ${v.partner} afterwards.` }].filter(Boolean);
     }
     if (beat.happened && !beat.answer) {
         // it happened before she asked: told once, honestly, as her question; it stays open until your own answer
