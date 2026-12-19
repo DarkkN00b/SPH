@@ -6817,7 +6817,7 @@ function storyPanelHtml(model) {
     // her own preferences: one row per trait, each value a button (it cycles), where it comes from, Undo for yours
     const her = model.her;
     const herRow = (row) => `<div class="pp-story-herrow" role="group" aria-label="${e(row.words)}"><div class="pp-story-item">${e(row.words)}</div>`
-        + `<div class="pp-story-buttons pp-story-hervalues">${row.values.map(v => `<button type="button" class="menu_button pp-story-her" data-slot="${e(v.slot)}" title="${e(`${row.words}: ${v.text}. Tap to change.`)}" aria-label="${e(`${row.words}: ${v.text}. Tap to change.`)}">${e(v.text)}</button>`).join('')}</div>`
+        + `<div class="pp-story-buttons pp-story-hervalues">${row.values.map(v => `<button type="button" class="menu_button pp-story-her" data-slot="${e(v.slot)}" data-v="${e(v.id ?? '')}" title="${e(`${row.words}: ${v.text}. Tap to change.`)}" aria-label="${e(`${row.words}: ${v.text}. Tap to change.`)}">${e(v.text)}</button>`).join('')}</div>`
         + `<div class="pp-story-sourcecell"><small class="pp-story-source">${e(row.source)}</small>${row.yours ? `<button type="button" class="menu_button pp-story-undo pp-story-herundo" data-trait="${e(row.key)}" title="Undo your change of ${e(row.words.toLowerCase())}">Undo</button>` : ''}</div></div>`;
     const herHtml = her
         ? `<h4>Her</h4><div class="pp-story-line">${e(her.card)}</div><small>Tap a value to change it; what you set is kept and marked. ${e(her.note)}</small>`
@@ -6910,10 +6910,13 @@ async function storyOpenPanel() {
                 if (target.classList.contains('pp-story-back')) {
                     // nothing to do but draw the panel again from the kept state
                 } else if (target.classList.contains('pp-story-her') || target.classList.contains('pp-story-herundo')) {
-                    // her block: kept with the chat's rolls; it counts from her next meeting, so nothing is replayed
-                    if (target.classList.contains('pp-story-her')) story().cycleHer(storyDeck, card, state, target.dataset.slot);
-                    else story().undoHer(storyDeck, card, state, target.dataset.trait);
-                    saveStory();
+                    // her block: kept with the chat's rolls; it counts from her next meeting, so nothing is replayed. A value her
+                    // card's answer changed under the finger (it came mid-tap) is not changed: it is only drawn again as it is now
+                    const value = target.classList.contains('pp-story-her');
+                    const stale = value && target.dataset.v !== undefined && (state.rolls?.her?.slots?.[target.dataset.slot]?.v ?? '') !== target.dataset.v;
+                    if (value && !stale) story().cycleHer(storyDeck, card, state, target.dataset.slot);
+                    else if (!value) story().undoHer(storyDeck, card, state, target.dataset.trait);
+                    if (!stale) saveStory();
                 } else if (target.classList.contains('pp-story-verb') && target.dataset.verb === 'readher') {
                     // the panel says it will be read; the answer is drawn in when it comes (if the panel is still open)
                     storyHerAgain(card, state);

@@ -3499,7 +3499,7 @@ export function herModel(deck, card, state) {
     const said = obj(her.card?.said) ? her.card.said : {};
     const label = (t, id) => (id ? item(deck, t.table, id)?.label ?? '' : '');
     const rows = HER_TRAITS.map((t) => {
-        const values = t.slots.map(s => ({ slot: s, text: label(t, her.slots[s].v) || 'nothing set', from: her.slots[s].from }));
+        const values = t.slots.map(s => ({ slot: s, id: her.slots[s].v ?? '', text: label(t, her.slots[s].v) || 'nothing set', from: her.slots[s].from }));
         const src = [...new Set(t.slots.map(s => W.her[her.slots[s].from]))];
         const has = new Set(t.slots.map(s => her.slots[s].v));
         const differs = [...new Set(t.slots.map(s => said[s]).filter(x => typeof x === 'string' && !has.has(x)))];
