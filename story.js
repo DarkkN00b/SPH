@@ -2732,7 +2732,11 @@ function openingNote(deck, card, state, { greeting = '', alt = false, between = 
 function runOnNote(card, state, alt = false) {
     const k = alt ? 1 : 0;
     const v = { him: card.bull ? 'you' : (state.man?.name || 'him'), partner: card.partner || 'her boyfriend' };
-    const ask = card.bull ? `nothing new with you starts unless she asks ${v.partner} first, and if your message already went there, she goes with you and tells ${v.partner} afterwards`
+    // a night that turned on your no or stop, or on her own no: nothing new starts tonight, and nothing invites a new question
+    const p = state.plan;
+    const stopped = !!p && (p.noLater === true || ['no', 'notyet', 'stop', 'stopped', 'bf-first', 'stays-ours'].includes(p.how) || (p.beats ?? []).some(b => b.kind === 'ask' && ['no', 'notyet'].includes(b.answer)));
+    const ask = stopped ? (card.bull ? `nothing new starts tonight, and if your message already went there, she goes with you and tells ${v.partner} afterwards` : `nothing new with ${v.him} starts tonight`)
+        : card.bull ? `nothing new with you starts unless she asks ${v.partner} first, and if your message already went there, she goes with you and tells ${v.partner} afterwards`
         : `nothing new with ${v.him} starts unless she asks you first, and only a clear yes in your own words counts`;
     return `[For this reply only: The reply carries on from your message; ${ask}. ${GUARD[card.bull ? 'with' : 'away'][k]} ${CLOSE[k]}]`;
 }
