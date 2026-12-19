@@ -24,7 +24,7 @@
 export const STORY_KEY = 'phone_photos_story';
 export const LOG_CAP = 200;
 /** The deck this code reads: an older one (cached or left over) is refused */
-export const DECK_VERSION = 4;
+export const DECK_VERSION = 5;
 /** The per-card facts, in the extension's folder, never in the public repository */
 export const CARDS_FILE = 'story-cards.local.json';
 
@@ -327,9 +327,10 @@ export function fitsNow(item, ctx = {}) {
 /**
  * A weighted draw from a deck table. Left out: items that don't fit the moment (when, fits), were used too recently
  * (cooldown, in meetings of this chat), are unsafe, or name an act that isn't agreed or done (needs); items used in
- * the card's recent chats weigh a quarter.
+ * the card's recent chats weigh a quarter. prefer (her block): her favourites, her aftermath and her curiosity weigh more; what she
+ * avoids is left out while anything else fits.
  */
-export function draw(items, { rng, ctx = {}, memory = {}, boost = {} }) {
+export function draw(items, { rng, ctx = {}, memory = {}, boost = {}, prefer = null }) {
     const used = memory.used ?? {};
     const meeting = memory.meeting ?? 0;
     const recent = new Set(memory.recent ?? []);
@@ -345,10 +346,25 @@ export function draw(items, { rng, ctx = {}, memory = {}, boost = {} }) {
         return true;
     };
     const cool = (item) => used[item.id] === undefined || meeting - used[item.id] >= (item.cooldown ?? 0);
-    let pool = (items ?? []).filter(i => fits(i) && cool(i));
-    if (!pool.length) pool = (items ?? []).filter(fits);
+    let pool;
+    if (prefer) {
+        const all = (items ?? []).filter(fits);
+        const ok = all.filter(i => !prefer.avoid?.has(i.id));
+        // what would go against her lead-in, her tone or what she needs afterwards gives way first; what she avoids last
+        const best = ok.filter(i => !prefer.clash?.has(i.id));
+        pool = best.filter(cool);
+        if (!pool.length) pool = best;
+        if (!pool.length) pool = ok.filter(cool);
+        if (!pool.length) pool = ok;
+        if (!pool.length) pool = all.filter(cool);
+        if (!pool.length) pool = all;
+    } else {
+        pool = (items ?? []).filter(i => fits(i) && cool(i));
+        if (!pool.length) pool = (items ?? []).filter(fits);
+    }
     if (!pool.length) return null;
-    const weight = (i) => (i.weight ?? 1) * (recent.has(i.id) ? 0.25 : 1) * (i.tags ?? []).reduce((m, t) => m * (boost[t] ?? 1), 1);
+    const her = (i) => (prefer.fav?.has(i.id) ? HER_WEIGHT.fav : 1) * (prefer.after?.has(i.id) ? HER_WEIGHT.after : 1) * (prefer.curious && i.act && ledgerItemOf(i.act) === prefer.curious ? HER_WEIGHT.curious : 1);
+    const weight = (i) => (i.weight ?? 1) * (recent.has(i.id) ? 0.25 : 1) * (i.tags ?? []).reduce((m, t) => m * (boost[t] ?? 1), 1) * (prefer ? her(i) : 1);
     const total = pool.reduce((s, i) => s + weight(i), 0);
     let r = rng() * total;
     for (const i of pool) {
@@ -541,11 +557,18 @@ export function firstOf(beat, L, bare, key = null) {
 /**
  * Four independent pieces, set once per man per chat: who he is, what she is drawn to, how he compares with her
  * boyfriend for her (per aspect), and how much she likes him. On a Bull card he is you: nothing of yours is rolled.
+ * her (the block's values): after all of that, what draws her and her liking lean toward what she likes (herOnMan).
  */
-export function rollMan(deck, { rng, bull = false, name = '', cardLooks = '', memory = {}, herAge = 0 }) {
+export function rollMan(deck, { rng, bull = false, name = '', cardLooks = '', memory = {}, herAge = 0, her = null }) {
+    const man = rollManBase(deck, { rng, bull, name, cardLooks, memory, herAge });
+    if (!herValuesOk(her) || (!her.likes.length && !herClashes(deck, 'herLead', her.lead, 'drawnTo', man.drawnTo))) return man;
+    return herOnMan(deck, man, her, seededRandom(Math.floor(rng() * 4294967296)), { bull, memory, ctx: { mode: bull ? 'with' : 'away', herAge: herAge >= 30 ? 'thirty plus' : 'under thirty' } });
+}
+function rollManBase(deck, { rng, bull = false, name = '', cardLooks = '', memory = {}, herAge = 0 }) {
     const ctx = { mode: bull ? 'with' : 'away', herAge: herAge >= 30 ? 'thirty plus' : 'under thirty' };
     const d = (table) => draw(deck.tables[table], { rng, memory, ctx });
-    const drawnTo = d('drawnTo');
+    // (an item only for her block, herOnly, is never drawn blind: a man rolled without it comes out as he always did)
+    const drawnTo = draw(deck.tables.drawnTo.filter(i => !i.herOnly), { rng, memory, ctx });
     const compare = d('compare');
     const liking = d('liking');
     const aspects = deck.aspects ?? ['in bed', 'as company'];
@@ -567,6 +590,356 @@ export function manBoost(deck, man) {
         for (const [tag, f] of Object.entries(item(deck, k, man?.[k])?.boost ?? {})) boost[tag] = (boost[tag] ?? 1) * f;
     }
     return boost;
+}
+
+// ---------------------------------------------------------------------------------------------------- her own preferences
+/**
+ * Her block: what she likes, per chat, as slots of the deck's her tables. Each slot keeps where it came from: rolled (the
+ * chat's seed), her card (a fixed form a model filled, checked strictly) or you (the panel). Kept with the chat's rolls,
+ * outside the replay; each meeting keeps a copy as it was when the meeting was first planned, so nothing already planned
+ * or played changes when the block does, and a chat from before the block replays as it did.
+ */
+export const HER_TRAITS = [
+    { key: 'likes', table: 'herLikes', slots: ['like1', 'like2'], words: 'What she likes in a man' },
+    { key: 'leadIn', table: 'herLeadIn', slots: ['leadIn'], words: 'How much lead-in she needs' },
+    { key: 'lead', table: 'herLead', slots: ['lead'], words: 'Who leads' },
+    { key: 'tone', table: 'herTone', slots: ['tone'], words: 'How she likes it' },
+    { key: 'favourites', table: 'herFavourite', slots: ['fav1', 'fav2', 'fav3'], words: 'Her favourites' },
+    { key: 'notForHer', table: 'herFavourite', slots: ['favNot'], words: 'What she does not care for', avoid: true },
+    { key: 'positions', table: 'herPosition', slots: ['pos1', 'pos2'], words: 'Her favourite positions' },
+    { key: 'avoidsPosition', table: 'herPosition', slots: ['posNot'], words: 'The position she avoids', avoid: true },
+    { key: 'finish', table: 'herFinish', slots: ['finish'], words: 'How she likes it to end' },
+    { key: 'voice', table: 'herVoice', slots: ['voice'], words: 'How she sounds' },
+    { key: 'afterwards', table: 'herAfter', slots: ['after'], words: 'What she needs afterwards' },
+    { key: 'curious', table: 'herCurious', slots: ['curious'], words: 'Curious about, not tried yet' },
+];
+export const HER_TABLES = ['herLikes', 'herLeadIn', 'herLead', 'herTone', 'herFavourite', 'herPosition', 'herFinish', 'herVoice', 'herAfter', 'herCurious'];
+export const HER_SLOTS = HER_TRAITS.flatMap(t => t.slots);
+/** How much likelier a favourite, her aftermath, and the act she is curious about (while untried) are in a rolled plan */
+export const HER_WEIGHT = { fav: 2.5, after: 2, curious: 1.6 };
+const HER_FROM = ['rolled', 'card', 'you'];
+const traitOf = (slot) => HER_TRAITS.find(t => t.slots.includes(slot)) ?? null;
+/** Slots whose values must differ: her two likes; her favourites and what she does not care for; the positions */
+const familyOf = (slot) => HER_TRAITS.filter(t => t.table === traitOf(slot)?.table).flatMap(t => t.slots);
+function wpick(items, rng, w) {
+    const total = items.reduce((s, i) => s + w(i), 0);
+    if (!(total > 0)) return null;
+    let r = rng() * total;
+    for (const i of items) {
+        r -= w(i);
+        if (r < 0) return i;
+    }
+    return items[items.length - 1];
+}
+/**
+ * The choices for one slot. With base (her history as the chat began), what may be rolled: a favourite only of something
+ * she has done, curious only about something she has done with nobody. You and her card may choose any.
+ */
+export function herOptions(deck, slot, { base = null } = {}) {
+    const t = traitOf(slot);
+    if (!t) return [];
+    let items = (deck?.tables?.[t.table] ?? []).filter(i => obj(i) && typeof i.id === 'string');
+    if (t.avoid) items = items.filter(i => i.avoid === true);
+    if (t.table === 'herFavourite' || t.table === 'herPosition') items = items.filter(i => item(deck, i.table, i.id));
+    if (t.table === 'herCurious') items = items.filter(i => i.id === 'nothing' || LEDGER.includes(i.id));
+    if (obj(base)) {
+        const did = (k) => !!(base[k]?.bf || base[k]?.other);
+        if (t.table === 'herFavourite' && !t.avoid) items = items.filter(i => { const k = ledgerItemOf(item(deck, i.table, i.id)?.act); return !k || did(k); });
+        if (t.table === 'herCurious') items = items.filter(i => i.id === 'nothing' || !did(i.id));
+    }
+    return items;
+}
+/** The block as plain values (what a meeting keeps): ids, or null where nothing is set */
+export function herValues(her) {
+    const v = (s) => (obj(her?.slots?.[s]) && typeof her.slots[s].v === 'string' ? her.slots[s].v : null);
+    return { likes: [v('like1'), v('like2')].filter(Boolean), leadIn: v('leadIn'), lead: v('lead'), tone: v('tone'), fav: [v('fav1'), v('fav2'), v('fav3')].filter(Boolean),
+        favNot: v('favNot'), pos: [v('pos1'), v('pos2')].filter(Boolean), posNot: v('posNot'), finish: v('finish'), voice: v('voice'), after: v('after'), curious: v('curious') };
+}
+/** Is a meeting's copy of her block of the right shape: three lists of text, the rest text or null */
+export function herValuesOk(v) {
+    if (!obj(v)) return false;
+    const list = (x) => Array.isArray(x) && x.length <= 3 && x.every(y => typeof y === 'string');
+    const one = (x) => x === null || typeof x === 'string';
+    return list(v.likes) && list(v.fav) && list(v.pos) && ['leadIn', 'lead', 'tone', 'favNot', 'posNot', 'finish', 'voice', 'after', 'curious'].every(k => one(v[k]));
+}
+/** Her lead-in, lead and tone as tag weights for a night's draws */
+export function herBoost(deck, her) {
+    const boost = {};
+    for (const [t, id] of [['herLeadIn', her?.leadIn], ['herLead', her?.lead], ['herTone', her?.tone]]) {
+        for (const [tag, f] of Object.entries(item(deck, t, id)?.boost ?? {})) if (typeof f === 'number' && f > 0) boost[tag] = (boost[tag] ?? 1) * f;
+    }
+    return boost;
+}
+/** What her block does to a draw: favourites likelier, what she avoids left out, her aftermath likelier, her curiosity a little likelier while she has done it with nobody */
+function herPrefer(deck, her, L = {}) {
+    const k = her.curious && her.curious !== 'nothing' && !(L?.[her.curious]?.bf || L?.[her.curious]?.other) ? her.curious : null;
+    const fav = new Set([...(her.fav ?? []), ...(her.pos ?? [])]);
+    // what goes against her lead-in (a hungry mood), her tone (a slow position) or what she needs afterwards: left out of a
+    // night planned with her block (a favourite of hers stays in: then the note leaves out the line it goes against)
+    const clash = new Set();
+    for (const [t, id, kinds] of [['herLeadIn', her.leadIn, ['mood']], ['herTone', her.tone, ['position', 'act']], ['herAfter', her.after, ['aftermath']]]) {
+        const c = item(deck, t, id)?.clash;
+        for (const kind of kinds) for (const x of (Array.isArray(c?.[kind]) ? c[kind] : [])) if (typeof x === 'string' && !fav.has(x)) clash.add(x);
+    }
+    return { fav, avoid: new Set([her.favNot, her.posNot].filter(Boolean)), clash, after: new Set(item(deck, 'herAfter', her.after)?.aftermath ?? []), curious: k };
+}
+/** Her history as the chat began (what she has done decides what may be rolled as a favourite or a curiosity) */
+function herBase(deck, card, seed, greeting) {
+    try {
+        return seedLedger(deck, card, { rng: seededRandom(hash32(`${seed >>> 0}|ledger`)), greeting: Number.isInteger(greeting) ? greeting : -1 });
+    } catch {
+        return null;
+    }
+}
+/** Rolls the given slots, the others kept: in slot order (her lead and tone before her favourites, which lean their way) */
+function rollSlots(deck, her, slots, rng, base) {
+    const order = HER_SLOTS.filter(s => slots.includes(s));
+    for (const s of order) her.slots[s] = { v: null, from: 'rolled' };
+    for (const s of order) {
+        const t = traitOf(s);
+        const taken = new Set(familyOf(s).filter(x => x !== s).map(x => her.slots[x]?.v).filter(Boolean));
+        const lean = herBoost(deck, herValues(her));
+        const w = (i) => (i.weight ?? 1) * (!t.avoid && (t.table === 'herFavourite' || t.table === 'herPosition') ? (item(deck, i.table, i.id)?.tags ?? []).reduce((m, g) => m * (lean[g] ?? 1), 1) : 1);
+        her.slots[s] = { v: wpick(herOptions(deck, s, { base }).filter(i => !taken.has(i.id)), rng, w)?.id ?? null, from: 'rolled' };
+    }
+}
+/** A chat's block, rolled from its seed */
+export function rollHer(deck, card, { seed, greeting = -1, rerolls = 0 } = {}) {
+    const her = { v: 1, rerolls, slots: {}, used: {}, card: { status: 'none' } };
+    rollSlots(deck, her, HER_SLOTS, seededRandom(hash32(`${seed >>> 0}|her|${rerolls}`)), herBase(deck, card, seed, greeting));
+    return her;
+}
+/** Is a kept block sound: every slot there, values text or null, sources known. Anything else and it is made again */
+export function validHer(h) {
+    if (!obj(h) || h.v !== 1 || !obj(h.slots) || !obj(h.used) || !obj(h.card) || !Number.isInteger(h.rerolls)) return false;
+    if (BAD_KEYS.test(JSON.stringify(h))) return false;
+    if (!Object.keys(h.slots).every(s => HER_SLOTS.includes(s)) || !Object.values(h.used).every(x => typeof x === 'boolean')) return false;
+    const good = (x) => obj(x) && (x.v === null || typeof x.v === 'string') && HER_FROM.includes(x.from);
+    return HER_SLOTS.every(s => good(h.slots[s]) && (h.slots[s].prev === undefined || good(h.slots[s].prev)));
+}
+/**
+ * The chat's block: made when missing or broken (a chat from before the block: on its first load; no meeting already
+ * planned uses it). A value the deck no longer has is rolled again. null when the chat keeps no rolls or the deck has no her tables.
+ */
+export function ensureHer(deck, card, state) {
+    if (!obj(state?.rolls) || !HER_TABLES.every(t => Array.isArray(deck?.tables?.[t]))) return null;
+    if (!validHer(state.rolls.her)) state.rolls.her = rollHer(deck, card, { seed: state.seed, greeting: state.greeting });
+    const her = state.rolls.her;
+    const bad = HER_SLOTS.filter(s => her.slots[s].v !== null && !herOptions(deck, s).some(i => i.id === her.slots[s].v));
+    if (bad.length) rollSlots(deck, her, bad, seededRandom(hash32(`${state.seed}|her|${her.rerolls}|fix`)), herBase(deck, card, state.seed, state.greeting));
+    return her;
+}
+function markHer(her, slots) {
+    for (const s of slots) her.used[s] = true;
+}
+/** The families whose values must differ, as the form's check wants: her two likes; her favourites and what she does not care for; her positions and the one she avoids */
+const HER_FAMILIES = [...new Set(HER_TRAITS.map(t => t.table))].map(tb => HER_TRAITS.filter(t => t.table === tb).flatMap(t => t.slots)).filter(f => f.length > 1);
+/**
+ * After every change (a tap, Undo, Reroll her, her card's form): each value once in its family. Of two slots with the
+ * same value, the one that ranks lower is rolled again (rolled, then her card, then yours: your value always stays); of
+ * two that rank the same, the one just brought back (changed), else the later one. Rolled again means marked rolled.
+ */
+function settleHer(deck, card, state, her, also = [], changed = []) {
+    const again = [...also];
+    const rank = (s) => HER_FROM.indexOf(her.slots[s].from);
+    for (const fam of HER_FAMILIES) {
+        for (let i = 0; i < fam.length; i++) {
+            for (let j = i + 1; j < fam.length; j++) {
+                const a = fam[i]; const b = fam[j];
+                if (again.includes(a) || again.includes(b) || !her.slots[a].v || her.slots[a].v !== her.slots[b].v) continue;
+                again.push(rank(a) !== rank(b) ? (rank(a) < rank(b) ? a : b) : (changed.includes(a) && !changed.includes(b) ? a : b));
+            }
+        }
+    }
+    if (again.length) rollSlots(deck, her, again, seededRandom(hash32(`${state.seed}|her|settle|${her.rerolls}|${again.join(',')}`)), herBase(deck, card, state.seed, state.greeting));
+    for (const s of again) her.used[s] = false;
+    return again;
+}
+/** "Reroll her": only the rolled values (yours and her card's stay) */
+export function rerollHer(deck, card, state) {
+    const her = ensureHer(deck, card, state);
+    if (!her) return [];
+    her.rerolls++;
+    const slots = HER_SLOTS.filter(s => her.slots[s].from === 'rolled');
+    rollSlots(deck, her, slots, seededRandom(hash32(`${state.seed}|her|${her.rerolls}`)), herBase(deck, card, state.seed, state.greeting));
+    for (const s of slots) her.used[s] = false;
+    settleHer(deck, card, state, her);
+    return slots;
+}
+/** Your tap on one value: the next choice that doesn't repeat another in its family; kept as yours (undo brings back what was there) */
+export function cycleHer(deck, card, state, slot) {
+    const her = ensureHer(deck, card, state);
+    if (!her || !HER_SLOTS.includes(slot)) return null;
+    const opts = herOptions(deck, slot);
+    const cur = her.slots[slot];
+    const taken = new Set(familyOf(slot).filter(x => x !== slot).map(x => her.slots[x].v).filter(Boolean));
+    const at = opts.findIndex(i => i.id === cur.v);
+    let next = null;
+    for (let k = 1; k <= opts.length && next === null; k++) {
+        const o = opts[(at + k + opts.length) % opts.length];
+        if (o && !taken.has(o.id) && o.id !== cur.v) next = o.id;
+    }
+    if (next === null) return null;
+    her.slots[slot] = cur.from === 'you' ? { ...cur, v: next } : { v: next, from: 'you', prev: { v: cur.v, from: cur.from } };
+    settleHer(deck, card, state, her, [], [slot]);
+    return next;
+}
+/** Undo your values of one trait: what was there before comes back (a rolled value that now clashes is rolled again) */
+export function undoHer(deck, card, state, key) {
+    const her = ensureHer(deck, card, state);
+    const t = HER_TRAITS.find(x => x.key === key);
+    if (!her || !t) return false;
+    const back = [];
+    for (const s of t.slots) {
+        const x = her.slots[s];
+        if (x.from === 'you' && obj(x.prev)) {
+            her.slots[s] = { v: x.prev.v, from: x.prev.from };
+            back.push(s);
+        }
+    }
+    // what comes back and clashes with a value of yours gives way: yours stays, the other is rolled again
+    if (back.length) settleHer(deck, card, state, her, [], back);
+    return back.length > 0;
+}
+/**
+ * Her card's form, taken in: a value from the card replaces a rolled one only where that slot has not been used in a plan
+ * or a note yet (force, when you asked to read her card again: any rolled one), and never one of yours. What the card says
+ * is kept either way, for the panel. Returns the slots that changed.
+ */
+export function applyHerForm(deck, card, state, said, { force = false, at = 0 } = {}) {
+    const her = ensureHer(deck, card, state);
+    if (!her || !obj(said)) return [];
+    const before = JSON.stringify(her.slots);
+    const kept = (s) => her.slots[s].from === 'you' || (her.slots[s].from === 'rolled' && her.used[s] === true && !force);
+    const again = [];
+    const changed = new Set();
+    for (const t of HER_TRAITS) {
+        const held = new Set(familyOf(t.slots[0]).filter(kept).map(s => her.slots[s].v));
+        const vals = t.slots.map(s => said[s]).filter(x => typeof x === 'string' && herOptions(deck, t.slots[0]).some(i => i.id === x) && !held.has(x));
+        for (const s of t.slots.filter(x => !kept(x))) {
+            const c = vals.shift();
+            if (c !== undefined) {
+                if (her.slots[s].v !== c || her.slots[s].from !== 'card') changed.add(s);
+                her.slots[s] = { v: c, from: 'card' };
+                her.used[s] = false;
+            } else if (her.slots[s].from === 'card') again.push(s);
+        }
+    }
+    settleHer(deck, card, state, her, again);
+    her.card = { status: 'done', at: Number(at) || 0, said: Object.fromEntries(HER_SLOTS.map(s => [s, typeof said[s] === 'string' ? said[s] : null])) };
+    const after = her.slots;
+    const old = JSON.parse(before);
+    return HER_SLOTS.filter(s => changed.has(s) || JSON.stringify(old[s]) !== JSON.stringify(after[s]));
+}
+/** The longest form answer that is read at all, in characters (the request allows 400 tokens) */
+export const HER_FORM_MAX = 8000;
+/** The form's request: her card (and the chat's Kinks and desire sheet, as text), every trait with its listed choices */
+export function herFormRequest(deck, { name = 'her', card = '', kinks = '' } = {}) {
+    const lines = HER_TRAITS.map((t) => {
+        const opts = herOptions(deck, t.slots[0]).filter(i => i.id !== 'nothing');
+        const how = t.slots.length > 1 ? `a list of up to ${t.slots.length} different ids from these, [] when it does not say` : 'one id from these, or "none" when it does not say';
+        return `"${t.key}", ${t.words.toLowerCase()}: ${how}\n${opts.map(i => `  ${i.id} = ${i.label}`).join('\n')}`;
+    });
+    const systemPrompt = 'You fill in a fixed form about one adult character in an adult roleplay, from what her character card says. Your entire reply is one JSON object: no story, no commentary, no reasoning.';
+    const prompt = [
+        `Character card: ${name}\n${String(card).trim()}`,
+        kinks ? `Her Kinks and desire sheet in this chat:\n${String(kinks).trim()}` : '',
+        `The form. For each key, pick only what the card${kinks ? ' or the sheet' : ''} states or plainly shows about ${name}. Do not guess: where it does not say, write "none", or [] for a list.`,
+        lines.join('\n\n'),
+        `"notForHer" may not repeat one of "favourites", and "avoidsPosition" may not repeat one of "positions". Use only the ids listed. Reply with exactly these ${HER_TRAITS.length} keys and nothing else: ${HER_TRAITS.map(t => t.key).join(', ')}. Start with { and end with }.`,
+    ].filter(Boolean).join('\n\n');
+    return { systemPrompt, prompt, maxTokens: 400 };
+}
+/**
+ * Her card's form as the model returned it, checked strictly: one JSON object and nothing else (a code fence around it is
+ * allowed), exactly the form's keys, every value one of its listed choices ("none" or [] where the card does not say).
+ * Anything else is refused whole: { error, detail }. Accepted: { said } per slot (null: the card does not say).
+ */
+export function readHerForm(deck, reply) {
+    const no = (detail) => ({ error: 'the answer did not follow the form', detail });
+    // capped first (a full answer is under two thousand characters; the think-stripping below is slow on a long unclosed one)
+    let text = String(reply ?? '').slice(0, HER_FORM_MAX).replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    const fence = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n?```$/i.exec(text);
+    if (fence) text = fence[1].trim();
+    if (!text) return { error: 'no answer came', detail: 'empty' };
+    if (!text.startsWith('{') || !text.endsWith('}')) return no('not one JSON object');
+    if (BAD_KEYS.test(text)) return no('a forbidden key');
+    let v = null;
+    try {
+        v = JSON.parse(text);
+    } catch {
+        return no('not valid JSON');
+    }
+    if (!obj(v)) return no('not an object');
+    const want = HER_TRAITS.map(t => t.key);
+    if (Object.keys(v).some(k => !want.includes(k))) return no('a field the form does not have');
+    if (want.some(k => !Object.prototype.hasOwnProperty.call(v, k))) return no('part of the form left out');
+    const said = {};
+    for (const t of HER_TRAITS) {
+        const ids = new Set(herOptions(deck, t.slots[0]).filter(i => i.id !== 'nothing').map(i => i.id));
+        const x = v[t.key];
+        if (t.slots.length > 1) {
+            if (!Array.isArray(x) || x.length > t.slots.length || !x.every(y => typeof y === 'string' && ids.has(y)) || new Set(x).size !== x.length) return no(`${t.key}: not a list of its choices`);
+            t.slots.forEach((s, i) => { said[s] = x[i] ?? null; });
+        } else {
+            if (typeof x !== 'string' || !(x === 'none' || ids.has(x))) return no(`${t.key}: not one of its choices`);
+            said[t.slots[0]] = x === 'none' ? null : x;
+        }
+    }
+    if (said.favNot && [said.fav1, said.fav2, said.fav3].includes(said.favNot)) return no('notForHer repeats a favourite');
+    if (said.posNot && [said.pos1, said.pos2].includes(said.posNot)) return no('avoidsPosition repeats a position');
+    return { said };
+}
+/**
+ * A man rolled with her block. A like of hers matches when one of his rolled traits is in its match and none in its unless
+ * (a man who finishes early sometimes is no man who lasts). What draws her leans toward his traits that match what she
+ * likes, and never goes against who she likes to lead (drawn again when it would). An item only for her block (herOnly:
+ * how long he lasts) only where she likes it and he has it, never on a Bull card (nothing of you is rolled or stated), and
+ * kept apart as drawnLater: she can only know it from bed, so it is said only once she has been with him (drawnNow).
+ * Two matches may lift her liking one step, at even odds; one match does not.
+ */
+function herOnMan(deck, man, her, rng, { bull, memory, ctx }) {
+    const likes = (her.likes ?? []).map(id => item(deck, 'herLikes', id)).filter(Boolean);
+    const has = (spec) => Object.entries(obj(spec) ? spec : {}).some(([k, ids]) => Array.isArray(ids) && ids.includes(man[k]));
+    const matched = bull ? [] : likes.filter(l => has(l.match) && !has(l.unless));
+    const out = { ...man, herMatch: matched.map(l => l.id) };
+    // on a Bull card you are the man and nothing of you is rolled: her likes only lean what draws her to you
+    const toward = new Set((bull ? likes : matched).flatMap(l => (Array.isArray(l.drawnTo) ? l.drawnTo : [])));
+    const later = new Set(bull ? [] : matched.flatMap(l => (Array.isArray(l.drawnTo) ? l.drawnTo : [])).filter(id => item(deck, 'drawnTo', id)?.herOnly === true));
+    const clash = (i) => herClashes(deck, 'herLead', her.lead, 'drawnTo', i.id);
+    if (toward.size || clash({ id: man.drawnTo })) {
+        const pool = deck.tables.drawnTo.filter(i => (!i.herOnly || later.has(i.id)) && !clash(i)).map(i => (toward.has(i.id) ? { ...i, weight: (i.weight ?? 1) * 4 } : i));
+        let d = draw(pool, { rng, memory, ctx });
+        if (d?.herOnly) {
+            out.drawnLater = d.id;
+            d = draw(pool.filter(i => !i.herOnly), { rng, memory, ctx });
+        }
+        if (d) {
+            out.drawnTo = d.id;
+            if (!bull) {
+                const his = ['body', 'personality', 'bedStyle', 'stamina', 'skill'].flatMap(k => item(deck, k, man[k])?.tags ?? []);
+                out.fit = (d.tags ?? []).some(x => his.includes(x)) ? (man.flaw ? 'partly' : 'yes') : (rng() < 0.5 ? 'partly' : 'no');
+            }
+        }
+    }
+    if (matched.length >= 2 && rng() < 1 / 2) {
+        const levels = deck.tables.liking.map(i => i.id);
+        const at = levels.indexOf(out.liking);
+        if (at >= 0 && at < levels.length - 1) out.liking = levels[at + 1];
+    }
+    return out;
+}
+
+/** Does her value of one her table (lead-in, lead, tone) clash with this item of another table (its deck clash list) */
+export function herClashes(deck, table, id, kind, other) {
+    const c = item(deck, table, id)?.clash?.[kind];
+    return Array.isArray(c) && typeof other === 'string' && c.includes(other);
+}
+/** What draws her to him as the note and the panel say it now: what she can only know from bed (drawnLater) once she has been with him */
+export function drawnNow(man, L) {
+    const key = manKey(man);
+    const been = ['sex-condom', 'sex-bare'].some(k => withMan(L ?? {}, k, key)?.done === true);
+    return typeof man?.drawnLater === 'string' && been ? man.drawnLater : man?.drawnTo ?? null;
 }
 
 // ---------------------------------------------------------------------------------------------------- the plan
@@ -596,7 +969,7 @@ export function bareMayRoll(card) {
  * him finishing inside only when agreed or behind an asking beat about exactly that; on a card with a condition of
  * her own, only when you raised it.
  */
-export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, midScene = false, place = null }) {
+export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, midScene = false, place = null, her = null }) {
     const mode = card.bull ? 'with' : 'away';
     const L = arc.ledger;
     const key = manKey(man);
@@ -606,17 +979,39 @@ export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, m
     const howOpt = pins.how ? null : pick(card.pools.howFar, rng);
     const how = pins.how ?? (howOpt ? howFarOf(howOpt) : (rng() < 0.3 ? 'kiss' : 'all'));
     const kissOnly = how === 'kiss';
-    const boost = { ...manBoost(deck, man), ...(pins.slow ? { slow: 3 } : {}) };
-    const dr = (table, extra = {}) => draw(deck.tables[table], { rng, memory, boost, ctx: { ...ctx, how, ...extra } });
+    // her block (a meeting planned since it exists): her lead-in, lead and tone weigh on the draws; your pins still win
+    if (her !== null && !herValuesOk(her)) her = null;
+    const H = her ? herPrefer(deck, her, L) : null;
+    const boost0 = manBoost(deck, man);
+    if (H) for (const [tag, f] of Object.entries(herBoost(deck, her))) boost0[tag] = (boost0[tag] ?? 1) * f;
+    const boost = { ...boost0, ...(pins.slow ? { slow: 3 } : {}) };
+    const dr = (table, extra = {}) => draw(deck.tables[table], { rng, memory, boost, ctx: { ...ctx, how, ...extra }, ...(H ? { prefer: H } : {}) });
+    // your pin of how far tonight goes (not the first night's own reach): its act is drawn as without her block, except that a
+    // way of it she avoids gives its weight to the other ways of the same act, so your pin is never narrowed toward something
+    // else (her hands in place of her mouth) and comes as often as without her block; nothing else fitting, what she avoids
+    // may come (marked, the note may say it is not her favourite)
+    const yours = H && !!pins.how && !pins.firstNight;
+    const drAct = (extra) => {
+        if (!yours) return dr('act', extra);
+        const all = deck.tables.act;
+        const gone = all.filter(i => H.avoid.has(i.id));
+        const kept = all.filter(i => !H.avoid.has(i.id)).map((i) => {
+            const add = gone.filter(g => g.act && g.act === i.act).reduce((s, g) => s + (g.weight ?? 1) / all.filter(x => !H.avoid.has(x.id) && x.act === g.act).length, 0);
+            return add ? { ...i, weight: (i.weight ?? 1) + add } : i;
+        });
+        const o = { rng, memory, boost: { ...manBoost(deck, man), ...(pins.slow ? { slow: 3 } : {}) }, ctx: { ...ctx, how, ...extra } };
+        return draw(kept, o) ?? draw(all, o);
+    };
     const beats = [{ kind: 'arrive', item: dr('mood'), min: 1 }];
-    const n = kissOnly ? 2 : 1 + Math.floor(rng() * (pins.slow ? 3 : 2)) + (pins.slow ? 1 : 0);
+    let n = kissOnly ? 2 : 1 + Math.floor(rng() * (pins.slow ? 3 : 2)) + (pins.slow ? 1 : 0);
+    if (H && !kissOnly && !pins.slow) n = Math.max(1, Math.min(4, n + (Number(item(deck, 'herLeadIn', her.leadIn)?.n) || 0)));
     const seen = new Set();
     for (let i = 0, tries = 0; i < n && tries < 12; tries++) {
         const f = dr('foreplay', { kissOnly });
         if (f && !seen.has(f.id)) { seen.add(f.id); beats.push({ kind: 'foreplay', item: f, min: 1, tag: f.act ?? null }); i++; }
     }
-    if (how === 'mouth') beats.push({ kind: 'her-mouth', item: dr('act', { act: 'oral_she' }), min: 1, tag: 'oral_she' });
-    if (how === 'his-mouth') beats.push({ kind: 'his-mouth', item: dr('act', { act: 'oral_him' }), min: 1, tag: 'oral_him' });
+    if (how === 'mouth') beats.push({ kind: 'her-mouth', item: drAct({ act: 'oral_she' }), min: 1, tag: 'oral_she' });
+    if (how === 'his-mouth') beats.push({ kind: 'his-mouth', item: drAct({ act: 'oral_him' }), min: 1, tag: 'oral_him' });
     // the finish: bare or inside her only where bare may come up on its own (rarely, and always asked), was raised by you,
     // or is fine with him from now on
     const finishes = card.pools.finish ?? [];
@@ -673,6 +1068,11 @@ export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, m
     // photos of it only when photos are agreed or already sent; a selfie before is always hers to send
     if (!(L.photos?.agreed === true || L.photos?.other)) photos = {};
     const plan = { how: stopped ? 'stopped' : how, howText: howOpt ? resolveNested(howOpt, rng) : '', beats, at: 0, turns: 0, bare, firsts: [], pictures, photos, midScene, kissOnly, seen: [], tellAfter: [] };
+    if (H) {
+        plan.her = structuredClone(her);
+        // what she avoids came in only because nothing else fitted: the note may say it is not her favourite
+        for (const b of beats) if (b.item?.id && H.avoid.has(b.item.id)) b.notFav = true;
+    }
     if (raised) arc.bareRaised = false;
     plan.bareMet = met;
     plan.manKey = key;
@@ -737,8 +1137,8 @@ export function insertAsks(deck, plan, arc, { rng, bull, memory = {}, midScene =
             if (b.kind === 'finish') { out.push({ ...b, item: { id: 'card-finish', text: '' } }); continue; }
             if (b.kind === 'bare') { plan.bare = false; continue; }
             if (b.kind === 'inside') continue;
-            const alt = b.kind === 'foreplay' ? draw(deck.tables.foreplay.filter(x => !open({ kind: 'foreplay', item: x, tag: x.act ?? null }).length), { rng, memory, ctx: { mode: bull ? 'with' : 'away', kissOnly: plan.kissOnly } }) : null;
-            if (alt) { out.push({ ...b, item: alt, tag: alt.act ?? null }); continue; }
+            const alt = b.kind === 'foreplay' ? draw(deck.tables.foreplay.filter(x => !open({ kind: 'foreplay', item: x, tag: x.act ?? null }).length), { rng, memory, ctx: { mode: bull ? 'with' : 'away', kissOnly: plan.kissOnly }, ...(herValuesOk(plan.her) ? { prefer: herPrefer(deck, plan.her, L) } : {}) }) : null;
+            if (alt) { out.push({ ...b, item: alt, tag: alt.act ?? null, ...(herValuesOk(plan.her) ? { notFav: alt.id === plan.her.favNot } : {}) }); continue; }
             plan.capped = closed ?? fs[0];
             out.push(plan.beats[plan.beats.length - 1]);
             break;
@@ -1554,6 +1954,8 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     // the moment (see askWaits)
     const waits = plan.moment ? askWaits(deck, card, state, beat, place, limits, mode) : '';
     const hold = !!waits || !fitBeat(deck, beat, place, limits, mode, plan);
+    // the line that names this beat's own item (a favourite of hers is then said right after it, without naming it again)
+    let beatLine = null;
     // a beat held for the place doesn't count a turn
     plan.heldAt = hold ? plan.at : null;
     if (waits === 'closer') plan.heldFor = 'closer';
@@ -1573,7 +1975,8 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
         if (card.bull && plan.bfDone?.length) parts.push({ keep: `She tells you that ${plan.bfDone.map(f => { const w0 = FIRST_WORDS[f] ?? f; return /\b(?:him|his)\b/.test(w0) ? w0.replace(/\bhim\b/g, v.partner).replace(/\bhis\b/g, `${v.partner}'s`) : `${w0} with ${v.partner}`; }).join(' and ')} has happened by now.` });
         if (beat.item) parts.push({ drop: `The mood is ${it(beat.item)}.` });
         if (!card.bull && man) parts.push({ drop: manLine(deck, man, v) });
-        if (man?.drawnTo) parts.push({ drop: `What draws her to ${card.bull ? 'you' : 'him'} is ${it(item(deck, 'drawnTo', man.drawnTo))}.` });
+        const drawn = man ? drawnNow(man, state.arc?.ledger) : null;
+        if (drawn) parts.push({ drop: `What draws her to ${card.bull ? 'you' : 'him'} is ${it(item(deck, 'drawnTo', drawn))}.` });
     } else if (beat.kind === 'after') {
         const branch = beat.branch || ['no', 'notyet', 'bf-first', 'stays-ours', 'stopped'].includes(plan.how) || (!!plan.capped && !(plan.seen ?? []).length);
         const morning = state.clock?.part === 'morning';
@@ -1603,7 +2006,10 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
             parts.push(t ? `${lead} ${t}.` : (card.bull ? 'When it ends, she says what she wants.' : 'If he comes, she says what she wants.'));
         } else if (beat.kind === 'twist') { if (t) parts.push(`In this reply something goes differently. ${cap(t)}.`); }
         else if (beat.kind === 'redirect') { if (t) parts.push(`She doesn't just go along tonight. ${cap(t)}.`); }
-        else if (t) parts.push(plan.turns > 0 ? `When the moment allows, not forced, ${t}.` : `Next, when it fits, ${t}.`);
+        else if (t) {
+            beatLine = plan.turns > 0 ? `When the moment allows, not forced, ${t}.` : `Next, when it fits, ${t}.`;
+            parts.push(beatLine);
+        }
         if (beat.kind === 'foreplay' && !card.bull) parts.push('Nothing past that yet.');
         if (['act', 'position'].includes(beat.kind)) {
             if (!plan.bare) parts.push('With a condom.');
@@ -1631,6 +2037,13 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     if (state.arc?.bareRaisedNow && (card.bare === 'no' || (card.bare === 'agreed-if' && !card.bull && !plan.bareMet))) {
         parts.push({ keep: card.bare === 'no' ? 'Going without a condom is not on for her; she holds to her own rule, in her own way.' : `Going without a condom only with a man who met her condition, ${condShort(card.bareCondition)}; with him, a condom.` });
     }
+    if (!hold) {
+        for (const h of herLines(deck, card, state, beat, v, mode, place, limits, beatLine !== null)) {
+            const at = h.next && beatLine !== null ? parts.indexOf(beatLine) : -1;
+            if (at >= 0) parts.splice(at + 1, 0, { drop: h.drop });
+            else parts.push({ drop: h.drop });
+        }
+    }
     const slot = plan.photos?.[beat.kind];
     if (slot && !hold) parts.push(photoLine(slot, v, mode));
     // under the word cap: the colour lines go first (last first), then the latest plain lines; the first line, the lines
@@ -1644,6 +2057,79 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     if (words(note) > 94 && mode === 'with') { guard = 'Write only her side. If your message steers elsewhere, follow it.'; note = text(); }
     for (let i = parts.length - 1; words(note) > 94 && i >= 1; i--) if (parts[i]?.keep !== undefined) { parts.splice(i, 1); note = text(); }
     return `[For this reply only: ${note}]`;
+}
+/** A favourite of hers said right after the beat's own line, which already names it (chosen by the beat, no roll) */
+const HER_FAV_SHORT = {
+    thing: ['This is one of her favourite things.', 'She loves this one.', 'It is one of her favourites.'],
+    way: ['This is one of her favourite ways.', 'She loves it this way.', 'It is one of her favourite ways.'],
+    not: ["She doesn't much care for this, and she may say so.", 'This is not her favourite, and she may say so.'],
+};
+/**
+ * At most two short lines from her block (the copy this meeting keeps), only what bears on this beat: her lead-in and who
+ * leads on the way in; a favourite of hers, and how she likes it or how she sounds, during sex; how she likes it to end
+ * (only what tonight already allows); what she needs afterwards; at her question about a first she has never done, that
+ * she has been curious about it (never about what her card, her own decision or an earlier no has closed). A line that
+ * would go against the rest of the note (its deck clash list: a slow start beside a hungry mood, being led beside being
+ * drawn to leading, a rough tone beside a slow position) is left out. No favourite, and no "doesn't much care for", at a
+ * first she has never had with anyone: she cannot know yet. named: the beat's own line names its item, so a favourite is
+ * said right after it without naming it again (next). Colour lines: the first cut under the word cap.
+ */
+function herLines(deck, card, state, beat, v, mode, place, limits, named = false) {
+    const plan = state.plan;
+    const her = plan?.her;
+    if (!herValuesOk(her) || !beat) return [];
+    const pick = (x) => (x ? clean(fill(mode === 'with' ? (x.with ?? x.text) : x.text, v), { normal: !card.bull }) : '');
+    const say = (table, id) => pick(item(deck, table, id));
+    // a noun for the sentences that need one ("she doesn't much care for", "one of her favourite things is")
+    const noun = (table, id) => { const x = item(deck, table, id); return x ? clean(fill(mode === 'with' ? (x.withNoun ?? x.noun ?? x.with ?? x.text) : (x.noun ?? x.text), v), { normal: !card.bull }) : ''; };
+    const line = (s) => (s ? `${cap(s)}.` : '');
+    const out = [];
+    const L = state.arc?.ledger ?? {};
+    const id = beat.item?.id;
+    // what else this note says, by table: her own line is left out where it would go against it
+    const shown = [[TABLE_OF[beat.kind], id], ['drawnTo', beat.kind === 'arrive' && state.man ? drawnNow(state.man, L) : null]];
+    const fits = (table, x) => !!x && !shown.some(([t, y]) => t && y && herClashes(deck, table, x, t, y));
+    const posBeat = ['act', 'position'].includes(beat.kind);
+    const sex = ['act', 'position', 'her-mouth', 'his-mouth'].includes(beat.kind);
+    const fav = posBeat ? 'herPosition' : 'herFavourite';
+    const never = crossesOf(beat, plan.bare).some(k => obj(L[k]) && !L[k].bf && !L[k].other);
+    const short = (list) => ({ drop: list[hash32(`${plan.n ?? 0}|${plan.at}|${id}`) % list.length], next: true });
+    if (id && (sex || beat.kind === 'foreplay') && !never) {
+        if (beat.notFav) {
+            const w = noun(fav, id);
+            if (named) out.push(short(HER_FAV_SHORT.not));
+            else if (w) out.push(`She doesn't much care for ${w}, and she may say so.`);
+        } else if ([...(her.fav ?? []), ...(her.pos ?? [])].includes(id)) {
+            const w = posBeat ? say(fav, id) : noun(fav, id);
+            if (named) out.push(short(posBeat ? HER_FAV_SHORT.way : HER_FAV_SHORT.thing));
+            else if (w) out.push(posBeat ? `One of her favourite ways is ${w}.` : `One of her favourite things is ${w}.`);
+        }
+    }
+    if (beat.kind === 'arrive') {
+        if (fits('herLeadIn', her.leadIn)) out.push(line(say('herLeadIn', her.leadIn)));
+        if (fits('herLead', her.lead)) out.push(line(say('herLead', her.lead)));
+    } else if (beat.kind === 'foreplay') {
+        if (plan.beats.find(b => b.kind === 'foreplay') === beat && fits('herLeadIn', her.leadIn)) out.push(line(say('herLeadIn', her.leadIn)));
+    } else if (sex) {
+        const voice = item(deck, 'herVoice', her.voice);
+        const vc = voice && fitsPlace(voice, place, limits) && fits('herVoice', her.voice) ? say('herVoice', her.voice) : '';
+        const tn = fits('herTone', her.tone) ? say('herTone', her.tone) : '';
+        out.push(line(plan.at % 2 ? (vc || tn) : (tn || vc)));
+    } else if (beat.kind === 'finish') {
+        const f = item(deck, 'herFinish', her.finish);
+        const condom = !plan.bare && plan.beats.some(b => b.kind === 'act') && !plan.beats.some(b => b.kind === 'ask' && ['sex-bare', 'finish-inside'].includes(b.first));
+        const ok = !!f && (!f.where || !beat.item?.text) && (f.needs !== 'condom' || condom) && (f.needs !== 'her-mouth' || allowedActs(state.arc, plan, plan.manKey ?? null).includes('her-mouth'));
+        if (ok) out.push(line(say('herFinish', her.finish)));
+    } else if (beat.kind === 'after') {
+        if (!beat.branch && !['no', 'notyet', 'bf-first', 'stays-ours', 'stopped'].includes(plan.how) && fits('herAfter', her.after)) out.push(line(say('herAfter', her.after)));
+    } else if (beat.kind === 'ask' && !beat.again && !beat.follow && beat.first === her.curious) {
+        const k = her.curious;
+        const c = say('herCurious', k);
+        // closed by her card, her own decision tonight or before (with him first, stays theirs), or an earlier no: no curiosity
+        const closed = ['bf-first', 'stays-ours'].includes(beat.who) || L[k]?.agreed === false || !!L[k]?.closedBy || forbidden(card, state, k);
+        if (c && !L[k]?.bf && !L[k]?.other && !closed) out.push(`She has been curious about ${c} for a while.`);
+    }
+    return out.filter(Boolean).slice(0, 2).map(s => (typeof s === 'string' ? { drop: s } : s));
 }
 const TABLE_OF = { foreplay: 'foreplay', act: 'position', position: 'position', twist: 'twist', redirect: 'herNo', 'her-mouth': 'act', 'his-mouth': 'act', arrive: 'mood', after: 'aftermath' };
 const NEEDS_PRIVATE = ['act', 'position', 'her-mouth', 'his-mouth', 'finish'];
@@ -1671,11 +2157,19 @@ export function fitBeat(deck, beat, place, limits, mode, plan = {}) {
     const ok = (i) => fitsPlace(i, place, limits) && (!i.fits || fitsNow(i, ctx)) && (!plan.kissOnly || beat.kind !== 'foreplay' || i.kissNight);
     if (!beat.item || ok(beat.item)) return true;
     const table = deck.tables[TABLE_OF[beat.kind]] ?? [];
-    const alt = table.filter(i => ok(i) && (mode !== 'with' || i.with) && !(i.when?.mode && !i.when.mode.includes(mode)) && !UNSAFE.test(i.text ?? '') && !i.needs?.length)
+    const fits = table.filter(i => ok(i) && (mode !== 'with' || i.with) && !(i.when?.mode && !i.when.mode.includes(mode)) && !UNSAFE.test(i.text ?? '') && !i.needs?.length)
         .filter(i => !(beat.kind === 'after' && !(i.when?.after ?? ['meeting']).includes(beat.branch ? 'branch' : 'meeting')))
-        .filter(i => !(beat.kind === 'redirect' && ['stop', 'talk'].includes(i.follow)) && !(['foreplay'].includes(beat.kind) && (i.act ?? null) !== (beat.tag ?? null)))
-        .sort((a, b) => (b.weight ?? 1) - (a.weight ?? 1))[0];
-    if (alt) { beat.item = alt; return true; }
+        .filter(i => !(beat.kind === 'redirect' && ['stop', 'talk'].includes(i.follow)) && !(['foreplay'].includes(beat.kind) && (i.act ?? null) !== (beat.tag ?? null)));
+    // her block: what she avoids only when nothing else fits; a favourite of hers first among equals
+    const H = herValuesOk(plan.her) ? plan.her : null;
+    const avoid = H ? [H.favNot, H.posNot] : [];
+    const fav = H ? [...(H.fav ?? []), ...(H.pos ?? [])] : [];
+    const clash = H ? herPrefer(deck, H).clash : new Set();
+    const kept = H && fits.some(i => !avoid.includes(i.id)) ? fits.filter(i => !avoid.includes(i.id)) : fits;
+    const pool = kept.some(i => !clash.has(i.id)) ? kept.filter(i => !clash.has(i.id)) : kept;
+    const w = (i) => (i.weight ?? 1) * (fav.includes(i.id) ? HER_WEIGHT.fav : 1);
+    const alt = pool.sort((a, b) => (H ? w(b) - w(a) : (b.weight ?? 1) - (a.weight ?? 1)))[0];
+    if (alt) { beat.item = alt; if (H) beat.notFav = avoid.includes(alt.id); return true; }
     if (beat.kind === 'twist' || beat.kind === 'redirect') { beat.item = null; return true; }
     return !NEEDS_PRIVATE.includes(beat.kind) && beat.kind !== 'foreplay';
 }
@@ -2177,11 +2671,21 @@ function startMeeting(deck, card, state, { rng, messageId, midScene, recent = []
     if (rolls) {
         rolls.men ??= {};
         rolls.meetings ??= {};
+        // her block: a meeting planned for the first time keeps a copy of it as it is now; one planned before the block keeps none
+        const her = rolls.meetings[n] ? null : ensureHer(deck, card, state);
         // (moment: planned since her asks wait for the moment; a meeting rolled before keeps the timing it was played with)
         rolls.meetings[n] ??= { recent: [...(recent ?? [])].slice(0, 30), reroll: 0, moment: 1 };
+        if (her) {
+            rolls.meetings[n].her = herValues(her);
+            markHer(her, HER_SLOTS.filter(s => !s.startsWith('like')));
+        }
         state.memory.recent = rolls.meetings[n].recent;
         if (!state.men[key]) {
-            rolls.men[key] ??= rollMan(deck, { rng: seededRandom(hash32(`${state.seed}|man|${key}|${rolls.menRerolls?.[key] ?? 0}`)), bull: card.bull, name: who.name, cardLooks: who.looks, memory: state.memory, herAge: card.age });
+            if (!rolls.men[key]) {
+                const likes = herValuesOk(rolls.meetings[n].her) ? rolls.meetings[n].her : null;
+                rolls.men[key] = rollMan(deck, { rng: seededRandom(hash32(`${state.seed}|man|${key}|${rolls.menRerolls?.[key] ?? 0}`)), bull: card.bull, name: who.name, cardLooks: who.looks, memory: state.memory, herAge: card.age, her: likes });
+                if (likes && validHer(rolls.her)) markHer(rolls.her, ['like1', 'like2']);
+            }
             state.men[key] = { ...structuredClone(rolls.men[key]), meetings: 0 };
         }
     } else {
@@ -2211,7 +2715,7 @@ function startMeeting(deck, card, state, { rng, messageId, midScene, recent = []
     // the chat began at the night of their first time (GREETING_STAGES): its first meeting may go as far as that
     const firstNight = n === 0 && greetingStage(card, state.greeting).firstNight;
     const pins0 = firstNight ? { ...state.pins, how: state.pins?.how ?? 'all', firstNight: true } : state.pins;
-    state.plan = buildPlan(deck, card, state.arc, { rng: planRng, man: state.man, memory: state.memory, pins: pins0, midScene, place: state.place });
+    state.plan = buildPlan(deck, card, state.arc, { rng: planRng, man: state.man, memory: state.memory, pins: pins0, midScene, place: state.place, her: herValuesOk(rolls?.meetings?.[n]?.her) ? rolls.meetings[n].her : null });
     if (rolls?.meetings?.[n]?.moment === 1) state.plan.moment = true;
     if (firstNight) state.plan.firstNight = true;
     state.plan.n = n;
@@ -2310,7 +2814,7 @@ function applyPins(deck, card, state, rng) {
     if (pins.photos === false) p.photos = {};
     if (pins.slow) {
         // more time before the next step, never before the kiss is asked
-        const f = draw(deck.tables.foreplay.filter(x => !x.act && (!p.kissOnly || x.kissNight)), { rng, memory: state.memory, ctx: { mode: card.bull ? 'with' : 'away', kissOnly: p.kissOnly } });
+        const f = draw(deck.tables.foreplay.filter(x => !x.act && (!p.kissOnly || x.kissNight)), { rng, memory: state.memory, ctx: { mode: card.bull ? 'with' : 'away', kissOnly: p.kissOnly }, ...(herValuesOk(p.her) ? { prefer: herPrefer(deck, p.her, state.arc.ledger) } : {}) });
         if (f) {
             const beat = { kind: 'foreplay', item: f, min: 1, tag: null, done: null };
             const needs = needsOf(beat, state.arc, p.bare, manKey(state.man), { card });
@@ -2326,7 +2830,7 @@ function applyPins(deck, card, state, rng) {
     }
     if (pins.how && pins.how !== p.how) {
         const done = p.beats.slice(0, p.at);
-        const fresh = buildPlan(deck, card, state.arc, { rng, man: state.man, memory: state.memory, pins: { how: pins.how }, midScene: true, place: state.place });
+        const fresh = buildPlan(deck, card, state.arc, { rng, man: state.man, memory: state.memory, pins: { how: pins.how }, midScene: true, place: state.place, her: herValuesOk(p.her) ? p.her : null });
         state.plan = { ...fresh, beats: [...done, ...fresh.beats.filter(b => b.kind !== 'arrive')], at: done.length, firstMeeting: p.firstMeeting, started: p.started, seen: p.seen ?? [], tellAfter: p.tellAfter ?? [] };
         if (p.moment) Object.assign(state.plan, { moment: true, closer: p.closer ?? 0 }, p.followAfter ? { followAfter: p.followAfter } : {});
     }
@@ -2648,6 +3152,7 @@ function validPlan(p) {
         }
     }
     for (const k of ['photos']) if (p[k] !== undefined && !obj(p[k])) return false;
+    if (p.her !== undefined && !herValuesOk(p.her)) return false;
     for (const k of ['seen', 'tellAfter', 'tellNow', 'firsts', 'setAside']) if (p[k] !== undefined && (!Array.isArray(p[k]) || !p[k].every(x => typeof x === 'string'))) return false;
     return true;
 }
@@ -2672,7 +3177,7 @@ export function validState(s) {
     for (const m of [s.man, ...Object.values(s.men)]) {
         if (m === null || m === undefined) continue;
         if (!obj(m) || typeof m.name !== 'string') return false;
-        for (const k of ['body', 'cock', 'personality', 'bedStyle', 'stamina', 'skill', 'flaw', 'drawnTo', 'compare', 'liking']) if (m[k] !== null && m[k] !== undefined && typeof m[k] !== 'string') return false;
+        for (const k of ['body', 'cock', 'personality', 'bedStyle', 'stamina', 'skill', 'flaw', 'drawnTo', 'drawnLater', 'compare', 'liking']) if (m[k] !== null && m[k] !== undefined && typeof m[k] !== 'string') return false;
     }
     return true;
 }
@@ -2680,9 +3185,13 @@ export function validState(s) {
 export function checkDeck(deck) {
     if (!obj(deck) || !obj(deck.tables)) return 'the story deck is not a deck';
     if (!(Number(deck.version) >= DECK_VERSION)) return `the story deck is an older version (${deck.version ?? 'none'}; this needs ${DECK_VERSION})`;
-    for (const t of ['mood', 'foreplay', 'act', 'position', 'twist', 'herNo', 'aftermath', 'body', 'cock', 'personality', 'bedStyle', 'stamina', 'skill', 'flaw', 'drawnTo', 'compare', 'liking', 'pace', 'whoFirst', 'askWay', 'nerves', 'partnerAnswer', 'checkAnswer', 'followAnswer', 'answerBranch', 'later', 'home']) {
+    for (const t of ['mood', 'foreplay', 'act', 'position', 'twist', 'herNo', 'aftermath', 'body', 'cock', 'personality', 'bedStyle', 'stamina', 'skill', 'flaw', 'drawnTo', 'compare', 'liking', 'pace', 'whoFirst', 'askWay', 'nerves', 'partnerAnswer', 'checkAnswer', 'followAnswer', 'answerBranch', 'later', 'home', ...HER_TABLES]) {
         if (!Array.isArray(deck.tables[t]) || !deck.tables[t].length || !deck.tables[t].every(i => obj(i) && typeof i.id === 'string')) return `the story deck's table ${t} is missing or broken`;
     }
+    // her tables: words for the panel, and favourites and positions that are the deck's own items
+    for (const t of HER_TABLES) if (!deck.tables[t].every(i => typeof i.label === 'string' && (t === 'herLikes' || typeof i.text === 'string'))) return `the story deck's table ${t} is missing or broken`;
+    if (!['herFavourite', 'herPosition'].every(t => deck.tables[t].every(i => item(deck, i.table, i.id)))) return 'the story deck\'s her favourites name items it does not have';
+    if (!HER_SLOTS.every(s => herOptions(deck, s).length >= traitOf(s).slots.length + 1)) return 'the story deck\'s her tables have too few choices';
     return '';
 }
 
@@ -2744,6 +3253,7 @@ function restoreFrom(state, json) {
 export function freshState(deck, card, { seed, greeting = -1, start = 1 }) {
     const s = { ...newState(deck, card, { rng: seededRandom(hash32(`${seed}|ledger`)), greeting }), seed: seed >>> 0, start, rolls: { men: {}, meetings: {}, commands: {}, menRerolls: {} }, snaps: [], at: null, overrides: { ledger: {} } };
     s.at = { len: start, key: null };
+    ensureHer(deck, card, s);
     return s;
 }
 /** The state where the story begins (the edited one after a /ppstory show edit) */
@@ -2811,6 +3321,8 @@ export function sync(deck, card, state, view, target, opts = {}) {
     const out = { replayed: 0, rewound: false, couldNot: false };
     try {
         if (!Array.isArray(view) || target < 0) return out;
+        // her block, made on the first load of a chat with Story on for it (off for the chat: nothing is written)
+        if (!state.off) ensureHer(deck, card, state);
         // a chat kept by an older version (her history not per man): rebuilt once from the chat itself, whose sheets name
         // each meeting's man; its old snapshots go
         if ((Number(state.v) || 3) < 4 && !opts.fromStart) { opts = { ...opts, force: true, fromStart: true, unbounded: true }; state.snaps = []; out.upgraded = true; }
@@ -2888,6 +3400,7 @@ export const PANEL_WORDS = {
         'sex-bare': 'sex without a condom', 'finish-inside': 'finishing inside', 'anal': 'anal', 'toy': 'a toy', 'overnight': 'staying overnight', 'photos': 'photos', 'second-man': 'a second man' },
     sources: { rolled: 'rolled when this chat began', greeting: 'her card (the story before this greeting)', rules: 'her card\'s rules', sheet: 'this chat', you: 'you set it', repaired: 'reset (the saved story was broken)', card: 'her card',
         her: 'her own decision', migrated: 'from before her history was kept per man' },
+    her: { rolled: 'rolled', card: 'her card', you: 'you set it' },
     allowed: { yes: 'fine from now on', tonight: 'asked: yes for tonight', no: 'no', null: 'not asked yet', condition: 'under her condition', again: 'she checks each time', done: 'no need to ask' },
     standing: { sheet: 'fine from now on: your yes to her question', rolled: 'fine from now on: {bf}\'s answer to her question', you: 'you set it' },
     beats: { arrive: 'she arrives', foreplay: 'closer', 'her-mouth': 'her mouth on him', 'his-mouth': 'his mouth on her', act: 'sex', position: 'another position', twist: 'something goes differently', redirect: 'she says what she wants', finish: 'the finish', after: 'afterwards', branch: 'after an answer', later: 'later', ask: 'a question' },
@@ -2978,7 +3491,9 @@ export function panelModel(deck, card, state, { man = null } = {}) {
     if (m) {
         if (!card.bull) himLines.push(m.fromCard ? `${cur}: as his card describes him; ${clean(item(deck, 'personality', m.personality)?.text)}.` : `${cur}: ${clean(item(deck, 'body', m.body)?.text)}; ${clean(item(deck, 'personality', m.personality)?.text)}; as a lover ${clean(item(deck, 'bedStyle', m.bedStyle)?.text)}.`);
         const v = { she: card.name, him: card.bull ? 'you' : cur, partner: card.partner || 'her boyfriend' };
-        himLines.push(`What draws her: ${clean(fill(item(deck, 'drawnTo', m.drawnTo)?.[card.bull ? 'with' : 'text'], v))}.`);
+        himLines.push(`What draws her: ${clean(fill(item(deck, 'drawnTo', drawnNow(m, L))?.[card.bull ? 'with' : 'text'], v))}.`);
+        const match = (Array.isArray(m.herMatch) ? m.herMatch : []).map(id => item(deck, 'herLikes', id)?.label).filter(Boolean);
+        if (match.length) himLines.push(`He matches what she likes in a man: ${match.join(' and ')}.`);
         himLines.push(`${cap(clean(fill(item(deck, 'liking', m.liking)?.[card.bull ? 'with' : 'text'], v)))}; ${clean(fill(item(deck, 'compare', m.compare)?.[card.bull ? 'with' : 'text'], { ...v, a: m.aspectA, b: m.aspectB }))}.`);
     }
     const planLines = (plan?.beats ?? []).map((b, i) => {
@@ -2991,8 +3506,37 @@ export function panelModel(deck, card, state, { man = null } = {}) {
         const taken = (state.log ?? []).find(x => x.taken && x.messageId === e.messageId);
         return { message: e.messageId, note: String(e.note).replace(/^\[For this reply only: /, '').replace(/\]$/, ''), came: taken ? (taken.firsts?.length ? `${taken.firsts.map(f => W.items[f]).join(', ')} happened` : taken.answer ? `your answer was read` : 'nothing new') : 'not taken in yet' };
     });
-    return { now, rows, condition, him: himLines, plan: planLines, notes, names: { bf: cap(bf), other: cap(him) }, man: shownKey, men: men.map(key => ({ key, name: cap(card.bull ? 'you' : manName(key)), shown: key === shownKey })) };
+    return { now, rows, condition, him: himLines, plan: planLines, notes, names: { bf: cap(bf), other: cap(him) }, man: shownKey, men: men.map(key => ({ key, name: cap(card.bull ? 'you' : manName(key)), shown: key === shownKey })), her: herModel(deck, card, state) };
 }
+/** The panel's Her section: one row per trait (its values, each tappable, and where they come from), and how her card was read */
+export function herModel(deck, card, state) {
+    const her = state?.rolls?.her;
+    if (state?.off || !validHer(her)) return null;
+    const said = obj(her.card?.said) ? her.card.said : {};
+    const label = (t, id) => (id ? item(deck, t.table, id)?.label ?? '' : '');
+    const rows = HER_TRAITS.map((t) => {
+        const values = t.slots.map(s => ({ slot: s, id: her.slots[s].v ?? '', text: label(t, her.slots[s].v) || 'nothing set', from: her.slots[s].from }));
+        const src = [...new Set(t.slots.map(s => W.her[her.slots[s].from]))];
+        const has = new Set(t.slots.map(s => her.slots[s].v));
+        const differs = [...new Set(t.slots.map(s => said[s]).filter(x => typeof x === 'string' && !has.has(x)))];
+        if (differs.length && t.slots.some(s => her.slots[s].from === 'rolled' && her.used[s])) src.push(`her card says ${differs.map(x => label(t, x)).filter(Boolean).join(' and ')}, but the rolled one was already in play`);
+        return { key: t.key, words: t.words, values, source: src.join('; '), yours: t.slots.some(s => her.slots[s].from === 'you' && obj(her.slots[s].prev)) };
+    });
+    const some = HER_SLOTS.some(s => typeof said[s] === 'string');
+    const st = her.card?.status;
+    const why = typeof her.card?.why === 'string' ? her.card.why : '';
+    const cardLine = st === 'done' ? (some ? 'Her card was read: what it says is used where nothing was in play yet; the rest is rolled or set by you.' : 'Her card was read; it says none of these, so they are rolled or set by you.')
+        : st === 'asked' ? 'Her card is being read; until then these are rolled.' : st === 'waiting' ? 'Her card will be read again in a moment, once no reply is being written; until then these stay as they are.' : st === 'failed' ? `Her card could not be read${why ? ` (${why})` : ''}; these are rolled or set by you.` : 'Her card has not been read yet; these are rolled.';
+    return { rows, card: cardLine, note: 'A change counts from her next meeting on.' };
+}
+/** Her block in one short line (/ppstory show) */
+export function herSummary(deck, state) {
+    const v = validHer(state?.rolls?.her) ? herValues(state.rolls.her) : null;
+    if (!v) return '';
+    const l = (t, id) => item(deck, t, id)?.label ?? '';
+    return `Her: likes ${v.likes.map(id => l('herLikes', id)).filter(Boolean).join(' and ') || 'nothing set'}; ${l('herTone', v.tone) || 'any way'}; leads: ${l('herLead', v.lead) || 'not set'}`;
+}
+
 /** The one line under her reply when that turn changed something ('' when it changed nothing); from the log, so it follows the chat */
 export function stripText(card, state, messageId) {
     const { him, bf } = who(card, state);

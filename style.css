@@ -784,4 +784,20 @@
     .pp-story-conditionrow { display: block; border-bottom: 1px solid var(--SmartThemeBorderColor); }
     .pp-story-conditionrow > td { display: block; max-width: none; border-bottom: 0; padding: 0 0 6px; }
 }
+/* her block: rows of what / hers / where it comes from (a grid when wide, two lines when narrow, as her history); its
+   values can be long words, so they wrap inside the button and the row, never wider than the panel */
+.pp-story-herrows { max-width: 60em; }
+.pp-story-herrow { display: grid; grid-template-columns: minmax(7em, 13em) minmax(0, 1fr) minmax(7em, 15em); gap: 0 8px; align-items: center; padding: 3px 0; border-bottom: 1px solid var(--SmartThemeBorderColor); }
+.pp-story-herrow > * { min-width: 0; }
+.pp-story-herrow > .pp-story-item { white-space: normal; overflow-wrap: anywhere; }
+.pp-story-her { white-space: normal; width: fit-content; max-width: 100%; min-height: 30px; margin: 2px; text-align: left; overflow-wrap: anywhere; }
+@media (pointer: coarse) { .pp-story-her { min-height: 40px; } }
+@container pp-story-history (max-width: 599px) {
+    .pp-story-herrow { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 6px 0; }
+    .pp-story-herrow::after { content: ''; order: 2; flex: 1 0 100%; height: 0; }
+    .pp-story-herrow > .pp-story-item { order: 0; }
+    .pp-story-herrow > .pp-story-sourcecell { order: 1; flex: 1 1 0; min-width: 8em; text-align: right; }
+    .pp-story-herrow > .pp-story-hervalues { order: 3; flex: 1 1 100%; }
+    .pp-story-her { min-height: 40px; }
+}
 .pp-story-strip { font-size: 0.85em; opacity: 0.85; padding: 4px 6px; margin: 2px 0; border-left: 3px solid var(--SmartThemeQuoteColor); cursor: pointer; min-height: 32px; overflow-wrap: anywhere; }
