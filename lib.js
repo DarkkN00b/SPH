@@ -311,6 +311,9 @@ const DANBOORU_NO = /^no (?:bra|panties|shoes|humans|pants|headwear|nose|mouth|p
 const OUT_OF_VIEW_TAG = /^(?!(?:(?:[\w-]+ )?(?:head|heads|face|faces|feet|foot|arm|arms|hand|hands|legs?|eyes|body|lower body|upper body)) out of)(?:[\w'-]+ ){1,3}out of (?:frame|view|shot|sight)$/i;
 /** The writer's note on a tag that the thing isn't in the picture */
 const NOT_IN_VIEW_NOTE = /\((?:not (?:in view|visible|shown|in (?:the )?(?:picture|photo|frame|shot))|out of (?:view|frame|shot|the picture)|off[- ]?(?:screen|camera|frame)|hidden|unseen)\)\s*$/i;
+/** ...or said after it without brackets, or that it isn't worn: "gold sequin dress pooled around her ankles not visible",
+ * "gold sequin dress not worn" (Tash's outfit lines, 2026-12-19; the second one was drawn) */
+const UNSEEN_NOTE = /\s\(?not (?:in view|visible|shown|seen|worn|in (?:the )?(?:picture|photo|frame|shot))\)?\s*$/i;
 
 /**
  * What a tag says isn't there: "not looking at viewer" is looking at viewer, "no condom" condom, "no man visible" man,
@@ -354,7 +357,7 @@ export function reconcileNegative(prompt, { style = [], rules = [], safety = [] 
     // put on a tag that it isn't in view ("curly black hair (not in view)") leaves with its tag
     const negated = tags.map(absentTag).filter(Boolean);
     const strong = new Set([...each(rules), ...each(safety)].map(tag => tag.toLowerCase()));
-    const kept = tags.filter(tag => !strong.has(tag.toLowerCase()) && absentTag(tag) === null && !NOT_IN_VIEW_NOTE.test(tag) && !OUT_OF_VIEW_TAG.test(tag));
+    const kept = tags.filter(tag => !strong.has(tag.toLowerCase()) && absentTag(tag) === null && !NOT_IN_VIEW_NOTE.test(tag) && !UNSEEN_NOTE.test(tag) && !OUT_OF_VIEW_TAG.test(tag));
     rules = [...rules, ...negated];
     const shown = new Set(kept.map(tag => tag.toLowerCase()));
     const seen = new Set();
@@ -7107,6 +7110,17 @@ const HER_FACE_LOOK = /\b(?:eyes?|eyebrows?|eyelashes|eyeliner|eyeshadow|mascara
 const ABOVE_HER_WAIST = /\b(?:breasts?|nipples?|areolae?|areolas|cleavage|chest|bra|topless|hair|ponytail|twintails|braids?|bun)\b/i;
 
 /**
+ * An outfit without the pieces its line says aren't seen or aren't worn ("gold sequin dress pooled around her ankles not
+ * visible", "gold sequin dress not worn", "bra (not shown)"): a piece named is drawn, and a long one was taken for the
+ * closing sentence, hiding every tag after it from the steps.
+ * @param {string} outfit
+ * @returns {string}
+ */
+export function withoutUnseenPieces(outfit) {
+    return splitTags(outfit).filter(tag => !UNSEEN_NOTE.test(tag) && !NOT_IN_VIEW_NOTE.test(tag)).join(', ');
+}
+
+/**
  * Tags put in last, just before a prompt's closing sentence, each once.
  * @param {string[]} tags
  * @param {string[]} added
@@ -7137,7 +7151,7 @@ function lastBeforeSentence(tags, added) {
  */
 export function mergeBasePrompts(prompt, bases, { rating = '', hisSilhouette = false } = {}) {
     const given = bases.map(base => (typeof base === 'string' ? { looks: base } : base)).filter(base => base.framing !== 'out')
-        .map(base => ({ ...base, looks: lowerTags(base.looks), ...(base.undressed ? { undressed: lowerTags(base.undressed) } : {}), ...(base.outfit ? { outfit: lowerTags(base.outfit) } : {}) }));
+        .map(base => ({ ...base, looks: lowerTags(base.looks), ...(base.undressed ? { undressed: lowerTags(base.undressed) } : {}), ...(base.outfit ? { outfit: withoutUnseenPieces(lowerTags(base.outfit)) } : {}) }));
     // Someone is in it, a body without the face too: not "no humans", which the writer takes for "no face"
     const peopled = given.some(base => base.framing !== 'hand');
     const tags = splitTags(prompt).filter(tag => !(peopled && /^no humans$/i.test(tag)));
