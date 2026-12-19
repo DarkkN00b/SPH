@@ -1692,6 +1692,9 @@ function askStep(deck, plan, arc, beat, { outcome, messageId, rng, bull, clock =
         return 'set aside, the night is past';
     }
     beat.turns = earlier + 1;
+    // (her question about going without a condom, him finishing inside, or whether she understood you about one: your yes
+    // counts only when she had asked in an earlier reply, never words of yours written before her question)
+    const askedBefore = beat.asked === true;
     if (outcome?.asked === beat.first) beat.asked = true;
     else if (outcome && earlier === 0) beat.asked = false;
     if (beat.again && shown(plan, beat.first) && outcome?.answer?.about !== beat.first) {
@@ -1702,7 +1705,7 @@ function askStep(deck, plan, arc, beat, { outcome, messageId, rng, bull, clock =
         plan.turns = 0;
         return 'told';
     }
-    if (beat.follow) return followStep(plan, arc, beat, { outcome, messageId, bull, earlier });
+    if (beat.follow) return followStep(plan, arc, beat, { outcome, messageId, bull, earlier, askedBefore });
     const fixed = ['bf-first', 'stays-ours'].includes(beat.who) ? beat.who : null;
     if (fixed) {
         // her own decision, told in that reply: the first stays closed tonight
@@ -1717,9 +1720,11 @@ function askStep(deck, plan, arc, beat, { outcome, messageId, rng, bull, clock =
         if (shown(plan, beat.first)) { tell(plan, beat, messageId); return 'told'; }
         if (outcome?.asked === beat.first) answer = beat.partner?.answer ?? 'notyet';
     } else {
-        // your own answer, after she has asked (the sheet said so), about exactly that
+        // your own answer, after she has asked (the sheet said so), about exactly that; for the heaviest questions only once
+        // she had asked in an earlier reply
         const a = outcome?.answer;
-        if (a && a.about === beat.first && earlier >= 1 && beat.asked === true) answer = a.is;
+        const heavy = ['sex-bare', 'finish-inside'].includes(beat.first) || beat.toUser;
+        if (a && a.about === beat.first && earlier >= 1 && beat.asked === true && (!heavy || askedBefore)) answer = a.is;
         // your standing yes for him came in this reply: her question is answered
         if (!answer && !beat.toUser && withMan(arc.ledger, beat.first, plan.manKey)?.standing === true) answer = 'yes';
         // it already happened before she asked: she tells you honestly and asks how you feel about it; the question stays
@@ -1784,13 +1789,14 @@ function askStep(deck, plan, arc, beat, { outcome, messageId, rng, bull, clock =
  * and that man (and, if it is no first with him, tonight's yes); a no keeps her asking, takes back a standing yes, and she
  * never raises it again for that act and man; anything else changes nothing. Nothing about tonight branches on it.
  */
-function followStep(plan, arc, beat, { outcome, messageId, bull, earlier }) {
+function followStep(plan, arc, beat, { outcome, messageId, bull, earlier, askedBefore = true }) {
     let answer = null;
     if (bull) {
         if (outcome?.asked === beat.first) answer = beat.partner?.answer ?? 'notyet';
     } else {
+        // (only once she had asked in an earlier reply: never words of yours written before her question)
         const a = outcome?.answer;
-        if (a && a.about === beat.first && earlier >= 1 && beat.asked === true) answer = a.is;
+        if (a && a.about === beat.first && earlier >= 1 && beat.asked === true && askedBefore) answer = a.is;
     }
     if (!answer && beat.turns < SET_ASIDE) return 'waiting';
     settleFollow(plan, arc, beat, answer ?? 'none', messageId, { bull, quote: outcome?.answer?.quote ?? '' });
