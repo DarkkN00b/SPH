@@ -563,7 +563,8 @@ export function rollMan(deck, { rng, bull = false, name = '', cardLooks = '', me
 function rollManBase(deck, { rng, bull = false, name = '', cardLooks = '', memory = {}, herAge = 0 }) {
     const ctx = { mode: bull ? 'with' : 'away', herAge: herAge >= 30 ? 'thirty plus' : 'under thirty' };
     const d = (table) => draw(deck.tables[table], { rng, memory, ctx });
-    const drawnTo = d('drawnTo');
+    // (an item only for her block, herOnly, is never drawn blind: a man rolled without it comes out as he always did)
+    const drawnTo = draw(deck.tables.drawnTo.filter(i => !i.herOnly), { rng, memory, ctx });
     const compare = d('compare');
     const liking = d('liking');
     const aspects = deck.aspects ?? ['in bed', 'as company'];
