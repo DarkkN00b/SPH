@@ -8958,7 +8958,10 @@ export const LORA_PRESETS = [
     // for puffier). At 0.8 on the doggy test (2026-12-17) it gripped him where PS1 only wrapped. About 14 of its ~230
     // training images are tagged loli: the pictures came out as the same adult women, and the child negatives stay
     // (it stands aside for the Deep Penetration Slider: together they drew him half in again, 2 of 2)
-    { label: 'Pussy Grip', match: /pussy[\s_-]*grip|anal[\s_-]*grip|^pa[\s_-]*grip$/i, architecture: 'anima',
+    // No longer added by itself (2026-12-19): drawn with and without on 2 scenes x 2 seeds, no visible difference at the join
+    // in 4 of 4 (an earlier test: 4 of 4), and beside the Deep Penetration Slider it cancelled it. Its wasWhen stays, for a
+    // saved list that still has the older fields
+    { label: 'Pussy Grip', match: /pussy[\s_-]*grip|anal[\s_-]*grip|^pa[\s_-]*grip$/i, architecture: 'anima', retired: true,
         when: 'all the way in = 0; pussy grip, anal grip, extremely pussy grip, extremely anal grip', strength: 0.8,
         wasWhen: ['pussy grip, anal grip, extremely pussy grip, extremely anal grip'] },
     // Imminent / Deep Penetration slider (civitai.com/models/2847803, v1.0 Anima; the user's upload "Imminent to deep pen"):
@@ -9238,7 +9241,8 @@ export const RETIRED_AT_FIRST = ['Ass Grab', 'Pubic hair slider', 'Breast size s
 
 /**
  * The list without the built-in LoRAs that aren't added any more, when they still are as they were put in: one whose
- * fields someone changed stays, and so does one put back by hand after it was taken out (done).
+ * fields someone changed stays, and so does one put back by hand after it was taken out (done). A missing "Add to the
+ * prompt" and an empty one are the same (Pussy Grip has none, and the list's + and a saved field both write an empty one).
  * @param {any[]} added The LoRAs in the list
  * @param {string[]} [done] Labels of those already taken out of this list once, which are left alone
  * @returns {{ loras: any[], dropped: string[], labels: string[] }} dropped: the names of those taken out; labels: every
@@ -9249,7 +9253,7 @@ export function dropRetiredLoras(added, done = []) {
     const before = new Set(Array.isArray(done) ? done : []);
     const loras = (Array.isArray(added) ? added : []).filter((lora) => {
         const preset = findLoraPreset(lora?.name, lora?.architecture);
-        const untouched = preset && isRetired(preset.label) && !before.has(preset.label) && lora.when === preset.when && lora.add === preset.add && Number(lora.strength) === preset.strength;
+        const untouched = preset && isRetired(preset.label) && !before.has(preset.label) && lora.when === preset.when && (lora.add ?? '') === (preset.add ?? '') && Number(lora.strength) === preset.strength;
         if (untouched) {
             dropped.push(lora.name);
         }
