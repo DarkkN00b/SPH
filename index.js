@@ -6241,9 +6241,18 @@ function storyRescue(reply, sheet, previous) {
         if (at < 0) return null;
         let i = text.indexOf('{', at);
         let depth = 0;
+        let inString = false;
+        // braces count only outside strings
         for (; i < text.length; i++) {
-            if (text[i] === '{') depth++;
-            else if (text[i] === '}' && --depth === 0) break;
+            const char = text[i];
+            if (inString) {
+                if (char === '\\') i++;
+                else if (char === '"') inString = false;
+                continue;
+            }
+            if (char === '"') inString = true;
+            else if (char === '{') depth++;
+            else if (char === '}' && --depth === 0) break;
         }
         if (depth !== 0) return null;
         const cut = `${text.slice(0, at).replace(/,\s*$/, '')}${text.slice(i + 1).replace(/^\s*,/, text.slice(0, at).trim().endsWith('{') ? '' : ',')}`;
@@ -6264,13 +6273,16 @@ function storyPartOf(message) {
 /** The chat as the story reads it: per message its words, swipe, Story part, and its Scene sheet's time and place */
 function storyView(chat) {
     const target = storySheetTarget();
+    const you = String(getContext().name1 ?? '').trim().toLowerCase();
     return chat.map((message) => {
         const text = String(message?.mes ?? '');
         const reply = !!message && !message.is_user && !message.is_system;
         const sheet = reply && target ? getOwnNote(message, { id: target.id, importFrom: '' }) : null;
         return { user: !!message?.is_user, system: !!message?.is_system, swipe: Number(message?.swipe_id) || 0, text, part: reply ? storyPartOf(message) : null,
             hour: reply ? getPhotoHour(text, sheet ? [{ value: sheet }] : []) : -1, time: String(sheet?.scene?.time ?? sheet?.time ?? ''),
-            elapsed: String(sheet?.scene?.elapsed ?? ''), sheetPlace: String(sheet?.scene?.place ?? sheet?.place ?? '') };
+            elapsed: String(sheet?.scene?.elapsed ?? ''), sheetPlace: String(sheet?.scene?.place ?? sheet?.place ?? ''),
+            // the same sheet has her with you (its people): a sheet that says a meeting began is not taken then
+            withUser: !!you && (Array.isArray(sheet?.present) ? sheet.present : []).some(name => String(name).trim().toLowerCase() === you) };
     });
 }
 /** What every turn of the replay reads besides the chat: the card's recent items (kept per meeting) and the pictures' place */
