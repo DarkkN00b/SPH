@@ -1527,7 +1527,7 @@ function askLines(deck, card, state, beat, v) {
         // her own question, some meetings after it went well with him: whether it should just be fine from now on
         if (card.bull) {
             const ans = clean(fill(beat.partner?.text, v)) || 'not yet';
-            return [`She asks ${v.partner}, ${way}, whether ${what} with you could just be fine from now on, without asking each time.`, { keep: `${v.partner}'s answer, in this reply, is ${ans}.` }];
+            return [`She asks, ${way}, whether ${what}${/\byou\b/.test(what) ? '' : ' with you'} could just be fine from now on, without asking each time.`, { keep: `${v.partner}'s answer, in this reply, is ${ans}.` }];
         }
         if (beat.turns >= 1 && beat.asked !== false) return [`She has asked you whether ${what} with ${v.him} should just be fine from now on, without asking you each time.`, { must: 'Only a clear yes in your own words counts; anything else and she keeps asking each time.' }, { keep: 'Then she waits.' }];
         return [`Since ${what} with ${v.him} went well, she asks you, ${way}, whether it should just be fine from now on, without asking you each time.`, cond ? { keep: cond } : '', { keep: 'It is a real question, and no is a real answer. Then she waits.' }].filter(Boolean);
@@ -1536,7 +1536,7 @@ function askLines(deck, card, state, beat, v) {
         // an act done with him before, no standing yes: one light check, one clear yes
         if (card.bull) {
             const ans = clean(fill(beat.partner?.text, v)) || 'not this time';
-            return [`Before ${what} again, not new with you, she checks with ${v.partner}, lightly, ${way}.`, cond ? { keep: cond } : '', { keep: `${v.partner}'s answer, in this reply, is ${ans}.` }, { keep: 'If your message already went there, she goes with you.' }].filter(Boolean);
+            return [`Before ${what} again, not new with you, she checks, lightly, ${way}.`, cond ? { keep: cond } : '', { keep: `${v.partner}'s answer, in this reply, is ${ans}.` }, { keep: 'If your message already went there, she goes with you.' }].filter(Boolean);
         }
         if (beat.turns >= 1 && beat.asked !== false) return [`She has checked with you about ${what} with ${v.him} again tonight.`, cond ? { keep: cond } : '', { must: 'One clear yes in your own words is enough; a no or not yet she takes at once, and tonight it does not happen.' }, { keep: 'Anything else is no answer; she waits or asks once more.' }].filter(Boolean);
         return [`Before ${what} with ${v.him} again tonight, she checks with you, lightly, ${way}; it is not new with him.`, cond ? { keep: cond } : '', { keep: 'One clear yes is enough; a no or not yet she takes at once. Then she waits.' }].filter(Boolean);
