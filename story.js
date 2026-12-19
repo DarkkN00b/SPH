@@ -732,12 +732,24 @@ export function ensureHer(deck, card, state) {
 function markHer(her, slots) {
     for (const s of slots) her.used[s] = true;
 }
-/** Rolled values that now clash with a value of yours or her card's in the same family are rolled again */
-function settleHer(deck, card, state, her, also = []) {
+/** The families whose values must differ, as the form's check wants: her two likes; her favourites and what she does not care for; her positions and the one she avoids */
+const HER_FAMILIES = [...new Set(HER_TRAITS.map(t => t.table))].map(tb => HER_TRAITS.filter(t => t.table === tb).flatMap(t => t.slots)).filter(f => f.length > 1);
+/**
+ * After every change (a tap, Undo, Reroll her, her card's form): each value once in its family. Of two slots with the
+ * same value, the one that ranks lower is rolled again (rolled, then her card, then yours: your value always stays); of
+ * two that rank the same, the one just brought back (changed), else the later one. Rolled again means marked rolled.
+ */
+function settleHer(deck, card, state, her, also = [], changed = []) {
     const again = [...also];
-    for (const s of HER_SLOTS) {
-        if (her.slots[s].from !== 'rolled' || again.includes(s) || !her.slots[s].v) continue;
-        if (familyOf(s).some(x => x !== s && her.slots[x].v === her.slots[s].v && (her.slots[x].from !== 'rolled' || HER_SLOTS.indexOf(x) < HER_SLOTS.indexOf(s)))) again.push(s);
+    const rank = (s) => HER_FROM.indexOf(her.slots[s].from);
+    for (const fam of HER_FAMILIES) {
+        for (let i = 0; i < fam.length; i++) {
+            for (let j = i + 1; j < fam.length; j++) {
+                const a = fam[i]; const b = fam[j];
+                if (again.includes(a) || again.includes(b) || !her.slots[a].v || her.slots[a].v !== her.slots[b].v) continue;
+                again.push(rank(a) !== rank(b) ? (rank(a) < rank(b) ? a : b) : (changed.includes(a) && !changed.includes(b) ? a : b));
+            }
+        }
     }
     if (again.length) rollSlots(deck, her, again, seededRandom(hash32(`${state.seed}|her|settle|${her.rerolls}|${again.join(',')}`)), herBase(deck, card, state.seed, state.greeting));
     for (const s of again) her.used[s] = false;
@@ -751,6 +763,7 @@ export function rerollHer(deck, card, state) {
     const slots = HER_SLOTS.filter(s => her.slots[s].from === 'rolled');
     rollSlots(deck, her, slots, seededRandom(hash32(`${state.seed}|her|${her.rerolls}`)), herBase(deck, card, state.seed, state.greeting));
     for (const s of slots) her.used[s] = false;
+    settleHer(deck, card, state, her);
     return slots;
 }
 /** Your tap on one value: the next choice that doesn't repeat another in its family; kept as yours (undo brings back what was there) */
@@ -768,6 +781,7 @@ export function cycleHer(deck, card, state, slot) {
     }
     if (next === null) return null;
     her.slots[slot] = cur.from === 'you' ? { ...cur, v: next } : { v: next, from: 'you', prev: { v: cur.v, from: cur.from } };
+    settleHer(deck, card, state, her, [], [slot]);
     return next;
 }
 /** Undo your values of one trait: what was there before comes back (a rolled value that now clashes is rolled again) */
@@ -775,16 +789,17 @@ export function undoHer(deck, card, state, key) {
     const her = ensureHer(deck, card, state);
     const t = HER_TRAITS.find(x => x.key === key);
     if (!her || !t) return false;
-    let done = false;
+    const back = [];
     for (const s of t.slots) {
         const x = her.slots[s];
         if (x.from === 'you' && obj(x.prev)) {
             her.slots[s] = { v: x.prev.v, from: x.prev.from };
-            done = true;
+            back.push(s);
         }
     }
-    if (done) settleHer(deck, card, state, her);
-    return done;
+    // what comes back and clashes with a value of yours gives way: yours stays, the other is rolled again
+    if (back.length) settleHer(deck, card, state, her, [], back);
+    return back.length > 0;
 }
 /**
  * Her card's form, taken in: a value from the card replaces a rolled one only where that slot has not been used in a plan
