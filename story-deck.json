@@ -2913,7 +2913,7 @@
                 "id": "tn-rough",
                 "label": "a little rough",
                 "text": "she likes it a little rough, firm hands on her hips and a hard pace",
-                "with": "she likes it a little rough, firm hands on her hips and a hard pace",
+                "with": "she likes it a little rough and fast, and she pushes back hard",
                 "weight": 2,
                 "boost": {
                     "urgent": 1.4
@@ -2963,7 +2963,7 @@
                 "table": "foreplay",
                 "label": "his mouth on her first",
                 "text": "his mouth on her before anything else",
-                "with": "your mouth on her before anything else",
+                "with": "asking for your mouth on her before anything else",
                 "weight": 2,
                 "avoid": true
             },
@@ -3044,7 +3044,7 @@
                 "table": "foreplay",
                 "label": "his mouth slowly down her body",
                 "text": "his mouth slowly down her body",
-                "with": "your mouth slowly down her body",
+                "with": "asking for your mouth slowly down her body",
                 "weight": 2,
                 "avoid": true
             },
@@ -3080,7 +3080,7 @@
                 "table": "act",
                 "label": "his mouth on her for a long time",
                 "text": "his mouth on her for a long time",
-                "with": "your mouth on her for a long time",
+                "with": "asking for your mouth on her for a long time",
                 "weight": 2,
                 "avoid": true
             },
@@ -3089,7 +3089,7 @@
                 "table": "act",
                 "label": "his mouth and fingers together",
                 "text": "his mouth and his fingers on her together",
-                "with": "your mouth and your fingers on her together",
+                "with": "asking for your mouth and your fingers together",
                 "weight": 1,
                 "avoid": true
             }
@@ -3145,7 +3145,7 @@
                 "table": "position",
                 "label": "on their sides",
                 "text": "on their sides, his arm around her",
-                "with": "on your sides, your arm around her",
+                "with": "on her side with your arm around her",
                 "weight": 2,
                 "avoid": true
             },
@@ -3182,7 +3182,7 @@
                 "id": "fn-her-first",
                 "label": "she comes first",
                 "text": "she likes to come first, before he does",
-                "with": "she likes to come first, before you do",
+                "with": "she likes to come first",
                 "weight": 3,
                 "where": false
             },
@@ -3206,7 +3206,7 @@
                 "id": "fn-condom",
                 "label": "him staying in her, condom on",
                 "text": "she likes him to stay in her as he comes, the condom on",
-                "with": "she likes you to stay in her as you come, the condom on",
+                "with": "she likes to keep you in her right to the end, the condom on",
                 "weight": 2,
                 "where": true,
                 "needs": "condom"
@@ -3215,7 +3215,7 @@
                 "id": "fn-on-her",
                 "label": "on her skin",
                 "text": "she likes him to finish on her skin",
-                "with": "she likes you to finish on her skin",
+                "with": "she likes it on her skin at the end",
                 "weight": 2,
                 "where": true
             },
@@ -3311,8 +3311,8 @@
             {
                 "id": "af-reassure",
                 "label": "reassurance",
-                "text": "she needs to hear that nothing has changed between the two of you",
-                "with": "she needs to hear from {partner} that nothing has changed",
+                "text": "she needs reassurance that nothing has changed, and asks for it",
+                "with": "she needs reassurance from {partner} that nothing has changed",
                 "weight": 2,
                 "aftermath": [
                     "am-reassure"
