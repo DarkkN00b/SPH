@@ -2295,7 +2295,9 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             }],
             ['fixProneBone', prompt => fixProneBone(prompt)],
             // Bent over the edge of the bed or a table she stands at it, not on all fours on it
-            ['bentOverEdge', prompt => bentOverEdge(prompt, marker.description)],
+            // (not in her own photo of the others past her shoulder: bent over the bed is her own pose there, as in her own view,
+            // and the step took the other woman's kneeling out and put it in the negative)
+            ['bentOverEdge', prompt => (pastHer ? null : bentOverEdge(prompt, marker.description))],
             // Her wrists held down above her head in the tags the model knows, before the leg lock reads them
             ['pinnedWrists', prompt => pinnedWrists(prompt)],
             ['fixLegLock', prompt => fixLegLock(prompt)],
