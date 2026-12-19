@@ -986,6 +986,22 @@ export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, m
     if (H) for (const [tag, f] of Object.entries(herBoost(deck, her))) boost0[tag] = (boost0[tag] ?? 1) * f;
     const boost = { ...boost0, ...(pins.slow ? { slow: 3 } : {}) };
     const dr = (table, extra = {}) => draw(deck.tables[table], { rng, memory, boost, ctx: { ...ctx, how, ...extra }, ...(H ? { prefer: H } : {}) });
+    // your pin of how far tonight goes (not the first night's own reach): its act is drawn as without her block, except that a
+    // way of it she avoids gives its weight to the other ways of the same act, so your pin is never narrowed toward something
+    // else (her hands in place of her mouth) and comes as often as without her block; nothing else fitting, what she avoids
+    // may come (marked, the note may say it is not her favourite)
+    const yours = H && !!pins.how && !pins.firstNight;
+    const drAct = (extra) => {
+        if (!yours) return dr('act', extra);
+        const all = deck.tables.act;
+        const gone = all.filter(i => H.avoid.has(i.id));
+        const kept = all.filter(i => !H.avoid.has(i.id)).map((i) => {
+            const add = gone.filter(g => g.act && g.act === i.act).reduce((s, g) => s + (g.weight ?? 1) / all.filter(x => !H.avoid.has(x.id) && x.act === g.act).length, 0);
+            return add ? { ...i, weight: (i.weight ?? 1) + add } : i;
+        });
+        const o = { rng, memory, boost: { ...manBoost(deck, man), ...(pins.slow ? { slow: 3 } : {}) }, ctx: { ...ctx, how, ...extra } };
+        return draw(kept, o) ?? draw(all, o);
+    };
     const beats = [{ kind: 'arrive', item: dr('mood'), min: 1 }];
     let n = kissOnly ? 2 : 1 + Math.floor(rng() * (pins.slow ? 3 : 2)) + (pins.slow ? 1 : 0);
     if (H && !kissOnly && !pins.slow) n = Math.max(1, Math.min(4, n + (Number(item(deck, 'herLeadIn', her.leadIn)?.n) || 0)));
@@ -994,8 +1010,8 @@ export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, m
         const f = dr('foreplay', { kissOnly });
         if (f && !seen.has(f.id)) { seen.add(f.id); beats.push({ kind: 'foreplay', item: f, min: 1, tag: f.act ?? null }); i++; }
     }
-    if (how === 'mouth') beats.push({ kind: 'her-mouth', item: dr('act', { act: 'oral_she' }), min: 1, tag: 'oral_she' });
-    if (how === 'his-mouth') beats.push({ kind: 'his-mouth', item: dr('act', { act: 'oral_him' }), min: 1, tag: 'oral_him' });
+    if (how === 'mouth') beats.push({ kind: 'her-mouth', item: drAct({ act: 'oral_she' }), min: 1, tag: 'oral_she' });
+    if (how === 'his-mouth') beats.push({ kind: 'his-mouth', item: drAct({ act: 'oral_him' }), min: 1, tag: 'oral_him' });
     // the finish: bare or inside her only where bare may come up on its own (rarely, and always asked), was raised by you,
     // or is fine with him from now on
     const finishes = card.pools.finish ?? [];
