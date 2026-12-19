@@ -2009,6 +2009,8 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     const plan = state.plan;
     const beat = plan?.beats?.[plan.at];
     if (!plan || plan.over || !beat) return '';
+    // (set again below when this note carries her honest telling; a note that returns early carries none)
+    plan.tellUsed = false;
     const mode = card.bull ? 'with' : 'away';
     const man = state.man;
     const v = { she: card.name, him: card.bull ? 'you' : (man?.name || 'him'), partner: card.partner || 'her boyfriend' };
@@ -2110,9 +2112,8 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
         const told = plan.tellNow.filter(f => !forbidden(card, state, f));
         const told1 = told.length ? `She tells you honestly about ${told.map(f => FIRST_WORDS[f] ?? f).join(' and ')}, which happened before she asked you` : '';
         const forbid1 = forbid.length ? `if ${forbid.map(f => FIRST_WORDS[f] ?? f).join(' or ')} happened, she says so ${told1 ? 'too' : 'honestly'}; it was never agreed` : '';
-        parts.splice(1, 0, { keep: `${cap([told1, forbid1].filter(Boolean).join('; '))}.` });
+        parts.splice(1, 0, { keep: `${cap([told1, forbid1].filter(Boolean).join('; '))}.`, honest: true });
     }
-    plan.tellUsed = !!tellable;
     // you raised going without a condom (the sheet saw it): where her rule says no, or he hasn't met her condition, she holds to it
     if (state.arc?.bareRaisedNow && (card.bare === 'no' || (card.bare === 'agreed-if' && !card.bull && !plan.bareMet))) {
         parts.push({ must: card.bare === 'no' ? 'Going without a condom is not on for her; she holds to her own rule.' : `Going without a condom only with a man who met her condition, ${condShort(card.bareCondition)}; with him, a condom.` });
@@ -2151,6 +2152,9 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     cut(3);
     if (words(note) > 94 && mode === 'with') { guard = 'Write only her side. If your message steers elsewhere, follow it.'; note = text(); }
     cut(2); cut(1);
+    // what she must tell honestly counts as told only when its line is in the note (cut for room, it waits for the next one)
+    // (her question about what already happened tells it with the rest: its first line names them)
+    plan.tellUsed = !!tellable && (parts.some(x => x?.honest === true) || (beat.kind === 'ask' && !!beat.happened && !hold));
     return `[For this reply only: ${note}]`;
 }
 /** A favourite of hers said right after the beat's own line, which already names it (chosen by the beat, no roll) */
