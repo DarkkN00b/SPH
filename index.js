@@ -445,7 +445,9 @@ function getSettings() {
             : importZTrackerSheets(settings) ?? [normalizeSheet(STARTER_SHEET)];
         settings.sheets.forEach(updateLooksSheet);
     }
-    // The Kinks sheet's question about a hand on her throat goes once (the user's rule); put back by hand afterwards, it stays
+    // The Kinks sheet's question about a hand on her throat goes once (the user's rule); put back by hand afterwards, it stays.
+    // Sheets that come in later are fixed as they come in, whatever this marker says: zTracker's modules
+    // (importZTrackerSheets), the shipped settings (applySettingsSnapshot), a schema pasted as JSON (renderSheetFields)
     if (!Array.isArray(settings.sheetFixes)) {
         settings.sheetFixes = [];
     }
@@ -497,11 +499,14 @@ function importZTrackerSheets(settings) {
     if (!Array.isArray(modules)) {
         return null;
     }
+    // zTracker's saved modules still hold the Kinks sheet's old wording: what comes in from them is fixed every time
+    // (the one-time marker in settings.sheetFixes is only about sheets already saved, which may have been edited by hand)
     const sheets = modules
         .filter(module => module && module.enabled !== false)
         .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
         .map(module => sheetFromZTracker(module, { pictures: usesTrackerModule({ id: module.id, name: String(module.name ?? module.id) }, settings.trackerModules) }))
-        .filter(Boolean);
+        .filter(Boolean)
+        .map(sheet => fixKinksSheet(sheet).sheet);
     return sheets.length ? sheets : null;
 }
 
@@ -3468,12 +3473,23 @@ function renderSheetFields(selectId) {
     area('Layout in messages (HTML: {{data.place}} for a field, {{join data.present ", "}}, {{#each data.characters as |c|}}…{{/each}}; empty: every field, laid out on its own)', 'template', 6)
         .on('change', renderAllSheets);
     const schemaError = $('<small class="pp_help pp_warning">').hide();
+    const kinksFixed = $('<small class="pp_help">').text('The question about a hand on her throat was taken out of what you pasted (your rule).').hide();
     field('Fields as JSON (a JSON schema; the same as the fields above)', schemaText)
-        .on('input', function () {
+        .on('input', function (event) {
             try {
-                const schema = JSON.parse(String($(this).val() ?? ''));
+                let schema = JSON.parse(String($(this).val() ?? ''));
                 if (!schema || typeof schema !== 'object' || Array.isArray(schema)) {
                     throw new Error('it has to be a JSON object');
+                }
+                // A schema pasted or dropped in is a sheet's definition coming in (an old copy of the Kinks sheet): fixed as
+                // an import is. Typed by hand it stays, as a field reworded by hand does
+                if (/^insertFrom(?:Paste|Drop)/.test(String(event?.originalEvent?.inputType ?? ''))) {
+                    const fixed = fixKinksSheet({ ...sheet, schema });
+                    if (fixed.changed) {
+                        schema = fixed.sheet.schema;
+                        $(this).val(JSON.stringify(schema, null, 1));
+                        kinksFixed.show();
+                    }
                 }
                 sheet.schema = schema;
                 fields = fieldsFromSchema(schema);
@@ -3484,7 +3500,7 @@ function renderSheetFields(selectId) {
                 schemaError.text(`Not saved: ${error.message}`).show();
             }
         });
-    more.append(schemaError, $('<small class="pp_help">').text(`Id: ${sheet.id}${sheet.importFrom ? `; zTracker's ${sheet.importFrom} notes count as its own until it writes them` : ''}`));
+    more.append(schemaError, kinksFixed, $('<small class="pp_help">').text(`Id: ${sheet.id}${sheet.importFrom ? `; zTracker's ${sheet.importFrom} notes count as its own until it writes them` : ''}`));
 }
 
 /**
@@ -6061,9 +6077,13 @@ async function applySettingsSnapshot() {
             settings[key] = structuredClone(value);
         }
         settings.appliedSnapshot = snapshot.version;
-        // (its sheets read as saved ones are, the Looks sheet kept up to date: they were taken raw, the check already done)
+        // (its sheets read as saved ones are, the Looks sheet kept up to date: they were taken raw, the check already done;
+        // and they come in from outside, so the Kinks fix applies to them whatever this install's one-time marker says)
         if ('sheets' in shipped) {
             sheetsChecked = false;
+            if (Array.isArray(settings.sheets)) {
+                settings.sheets = settings.sheets.map(sheet => fixKinksSheet(sheet).sheet);
+            }
         }
         getSettings();
         getContext().saveSettingsDebounced();
@@ -6659,8 +6679,11 @@ function storyPictureHint() {
     return state ? story().pictureHint(storyDeck, state) : null;
 }
 globalThis.phonePhotosStoryHint = storyPictureHint;
-/** /ppstory on|off|force|start [name|new]|end|reroll|rerollhim|rerollher|readher|skip|pin <words>|show|ledger <item> bf=yes other=no standing=yes man=<name> agreed=yes met=<name> */
-async function storyCommand(text) {
+/**
+ * /ppstory on|off|force|start [name|new]|end|reroll|rerollhim|rerollher|readher|skip|pin <words>|show|ledger <item> bf=yes other=no standing=yes man=<name> agreed=yes met=<name>
+ * quiet: from the Story panel, which shows the change itself (its toast covered the switch at the top of the panel on a phone)
+ */
+async function storyCommand(text, { quiet = false } = {}) {
     const context = getContext();
     const [verb, ...rest] = String(text ?? '').trim().split(/\s+/);
     if (!story() || !getSettings().story?.enabled) {
@@ -6742,7 +6765,7 @@ async function storyCommand(text) {
     }
     saveStory();
     const line = story().describe(storyDeck, card, state);
-    toastr.info(line, TOAST_TITLE);
+    if (!quiet) toastr.info(line, TOAST_TITLE);
     return line;
 }
 /** The 👁 menu's Story lines (none with the switch off; never in the way of the rest of the menu) */
@@ -6810,8 +6833,11 @@ function storyStripsAll() {
  * The Story panel's HTML from the engine's plain data (story().panelModel). Her history is ONE table: a header row once
  * (the thing, her boyfriend's name, the other man's name, allowed with him, where it comes from), then a row per thing
  * with just the value in each tappable cell. style.css turns each row into a two-line block when the popup is narrow
- * (a container query at 600px); the short label before each value (shown only then) and the title carry the meaning.
- * Every button is type="button": nothing here may submit or close the popup.
+ * (a container query at 600px, or 40em with a larger font); the short label before each value (shown only then) and
+ * the title carry the meaning. Every button is type="button": nothing here may submit or close the popup.
+ * A tap must not move what is under the finger: each set of buttons comes before the text it changes (the switch for
+ * this chat at the top, Reroll her and Reroll him above what they reroll, the plan's buttons above the plan), and every
+ * row keeps the room of its Undo button (an invisible stand-in, .pp-story-room) while it has none.
  */
 function storyPanelHtml(model) {
     const e = (text) => escapeHtml(String(text ?? ''));
@@ -6820,46 +6846,55 @@ function storyPanelHtml(model) {
     const columns = [['bf', names.bf, 'With'], ['other', names.other, 'With'], ['agreed', 'Allowed', allowedHead]];
     const value = (text) => String(text ?? '').replace(/^(yes) \(.*\)$/, '$1');
     const man = model.man ?? '';
+    // where an Undo button can come: the room it takes, kept and invisible while there is none (it can't be tapped or focused)
+    const room = '<button type="button" class="menu_button pp-story-room not_focusable" tabindex="-1" aria-hidden="true" disabled>Undo</button>';
     const rowHtml = (row) => {
         const cells = columns.map(([field, short, long]) => {
             const text = value(row[field === 'agreed' ? 'allowed' : field]);
             const said = field === 'agreed' ? `${long}: ${text}. Tap to change.` : `${long} ${short}: ${text}. Tap to change.`;
-            return `<td class="pp-story-td"><button type="button" class="menu_button pp-story-cell" data-item="${e(row.item)}" data-field="${field}" data-man="${e(man)}" title="${e(said)}" aria-label="${e(said)}"><span class="pp-story-short">${e(short)}: </span>${e(text)}</button></td>`;
+            return `<td class="pp-story-td${field === 'agreed' ? ' pp-story-agreedcell' : ''}"><button type="button" class="menu_button pp-story-cell" data-item="${e(row.item)}" data-field="${field}" data-man="${e(man)}" title="${e(said)}" aria-label="${e(said)}"><span class="pp-story-short">${e(short)}: </span>${e(text)}</button></td>`;
         }).join('');
         const condition = row.item === 'sex-bare' && model.condition ? `<tr class="pp-story-conditionrow"><td colspan="5" class="pp-story-line">${e(model.condition)}</td></tr>` : '';
         return `<tr class="pp-story-row${row.rolled ? ' pp-story-rolled' : ''}"><th scope="row" class="pp-story-item">${e(row.words)}${row.rolled ? ' <small>(rolled)</small>' : ''}</th>${cells}`
-            + `<td class="pp-story-td pp-story-sourcecell"><small class="pp-story-source">${e(row.source)}</small>${row.yours ? `<button type="button" class="menu_button pp-story-undo" data-item="${e(row.item)}" data-man="${e(man)}" title="Undo your correction of ${e(row.words)}">Undo</button>` : ''}</td></tr>`
+            + `<td class="pp-story-td pp-story-sourcecell">${row.yours ? `<button type="button" class="menu_button pp-story-undo" data-item="${e(row.item)}" data-man="${e(man)}" title="Undo your correction of ${e(row.words)}">Undo</button>` : room}<small class="pp-story-source">${e(row.source)}</small></td></tr>`
             + condition;
     };
     const head = `<thead><tr><th scope="col">The thing</th>${columns.map(([, short, long], i) => `<th scope="col" title="${e(i < 2 ? `${long} ${short}` : long)}">${e(i < 2 ? short : long)}</th>`).join('')}<th scope="col">Where it comes from</th></tr></thead>`;
+    // the columns are fixed shares of the table (style.css): a value that changes moves no other column
+    const cols = `<colgroup>${['item', 'bf', 'other', 'agreed', 'source'].map(c => `<col class="pp-story-col-${c}">`).join('')}</colgroup>`;
     // her history is per man: a small switch when the chat knows more than one
     const menSwitch = (model.men ?? []).length > 1
         ? `<div class="pp-story-buttons pp-story-men"><small>Her history with:</small> ${model.men.map(m => `<button type="button" class="menu_button pp-story-man${m.shown ? ' pp-story-now' : ''}" data-man="${e(m.key)}" aria-pressed="${m.shown ? 'true' : 'false'}">${e(m.name)}</button>`).join('')}</div>`
         : '';
-    const rows = `${menSwitch}<div class="pp-story-history"><table class="pp-story-table">${head}<tbody>${model.rows.map(rowHtml).join('')}</tbody></table></div>`;
+    const rows = `${menSwitch}<div class="pp-story-history"><table class="pp-story-table">${cols}${head}<tbody>${model.rows.map(rowHtml).join('')}</tbody></table></div>`;
     const plan = model.plan.length
         ? model.plan.map(line => `<div class="pp-story-line${line.now ? ' pp-story-now' : ''}">${line.now ? '▶ ' : line.done ? '✓ ' : '· '}${e(line.text)}</div>`).join('')
         : '<div class="pp-story-line">No meeting is on.</div>';
-    const buttons = ['pin', 'skip', 'reroll', 'end', 'start', 'off'].map(verb => `<button type="button" class="menu_button pp-story-verb" data-verb="${verb}">${({ pin: 'Pin…', skip: 'Skip', reroll: 'Reroll', end: 'End', start: 'Start', off: 'Off for this chat' })[verb]}</button>`).join('');
+    const buttons = ['pin', 'skip', 'reroll', 'end', 'start'].map(verb => `<button type="button" class="menu_button pp-story-verb" data-verb="${verb}">${({ pin: 'Pin…', skip: 'Skip', reroll: 'Reroll', end: 'End', start: 'Start' })[verb]}</button>`).join('');
     const notes = model.notes.map(n => `<div class="pp-story-line"><b>Before message ${e(n.message)}:</b> ${e(n.note)} <i>(${e(n.came)})</i></div>`).join('') || '<div class="pp-story-line">None yet.</div>';
     // her own preferences: one row per trait, each value a button (it cycles), where it comes from, Undo for yours
     const her = model.her;
     const herRow = (row) => `<div class="pp-story-herrow" role="group" aria-label="${e(row.words)}"><div class="pp-story-item">${e(row.words)}</div>`
         + `<div class="pp-story-buttons pp-story-hervalues">${row.values.map(v => `<button type="button" class="menu_button pp-story-her" data-slot="${e(v.slot)}" data-v="${e(v.id ?? '')}" title="${e(`${row.words}: ${v.text}. Tap to change.`)}" aria-label="${e(`${row.words}: ${v.text}. Tap to change.`)}">${e(v.text)}</button>`).join('')}</div>`
-        + `<div class="pp-story-sourcecell"><small class="pp-story-source">${e(row.source)}</small>${row.yours ? `<button type="button" class="menu_button pp-story-undo pp-story-herundo" data-trait="${e(row.key)}" title="Undo your change of ${e(row.words.toLowerCase())}">Undo</button>` : ''}</div></div>`;
+        + `<div class="pp-story-sourcecell">${row.yours ? `<button type="button" class="menu_button pp-story-undo pp-story-herundo" data-trait="${e(row.key)}" title="Undo your change of ${e(row.words.toLowerCase())}">Undo</button>` : room}<small class="pp-story-source">${e(row.source)}</small></div></div>`;
     const herHtml = her
-        ? `<h4>Her</h4><div class="pp-story-line">${e(her.card)}</div><small>Tap a value to change it; what you set is kept and marked. ${e(her.note)}</small>`
+        ? '<h4>Her</h4><div class="pp-story-tools"><button type="button" class="menu_button pp-story-verb" data-verb="rerollher">Reroll her</button><button type="button" class="menu_button pp-story-verb" data-verb="readher">Read her card again</button></div>'
+            + `<div class="pp-story-line">${e(her.card)}</div><small>Tap a value to change it; what you set is kept and marked. ${e(her.note)}</small>`
             + `<div class="pp-story-history"><div class="pp-story-herrows">${her.rows.map(herRow).join('')}</div></div>`
-            + '<div class="pp-story-tools"><button type="button" class="menu_button pp-story-verb" data-verb="rerollher">Reroll her</button><button type="button" class="menu_button pp-story-verb" data-verb="readher">Read her card again</button></div>'
         : '';
+    // the switch for this chat, first, so nothing above it can move it; switched off, the panel says so and offers the way back
+    const off = model.off === true;
+    const switchLine = `<div class="pp-story-switch"><button type="button" class="menu_button pp-story-verb" data-verb="${off ? 'on' : 'off'}">${off ? 'On for this chat' : 'Off for this chat'}</button>`
+        + `<div class="pp-story-line${off ? ' pp-story-now' : ''}">${off ? 'Story is off for this chat: no notes go to the model until you turn it on again.' : e(model.paused || 'Story is on for this chat.')}</div></div>`;
 
-    return `<div class="pp-story-panel"><h3>Story</h3>`
+    return `<div class="pp-story-panel"><h3>Story</h3>${switchLine}`
         + `<h4>Now</h4>${model.now.map(line => `<div class="pp-story-line">${e(line)}</div>`).join('')}`
         + `<h4>Her history</h4>${model.unread ? '<div class="pp-story-line">Her last reply has not been read yet.</div>' : ''}<small>Tap a value to correct it; what you set is kept and marked.</small>${rows}`
         + herHtml
-        + `<h4>Him</h4>${model.him.map(line => `<div class="pp-story-line">${e(line)}</div>`).join('') || '<div class="pp-story-line">Not met yet.</div>'}<div class="pp-story-tools"><button type="button" class="menu_button pp-story-verb" data-verb="rerollhim">Reroll him</button>`
-        + `<details><summary class="menu_button">Show tonight's plan (spoilers)</summary>${plan}<div class="pp-story-buttons">${buttons}</div></details>`
-        + `<details><summary class="menu_button">What the story told the model</summary>${notes}</details></div>`
+        + '<h4>Him</h4><div class="pp-story-tools"><button type="button" class="menu_button pp-story-verb" data-verb="rerollhim">Reroll him</button></div>'
+        + `${model.him.map(line => `<div class="pp-story-line">${e(line)}</div>`).join('') || '<div class="pp-story-line">Not met yet.</div>'}`
+        + `<details class="pp-story-section" data-section="plan"><summary class="menu_button">Show tonight's plan (spoilers)</summary><div class="pp-story-buttons">${buttons}</div>${plan}</details>`
+        + `<details class="pp-story-section" data-section="notes"><summary class="menu_button">What the story told the model</summary>${notes}</details>`
         + '<small><a href="#" class="pp-story-raw">raw</a></small></div>';
 }
 /** What went wrong, in one short escaped line (the message and the top line of the stack, at most 300 characters); no state, no dumps */
@@ -6872,6 +6907,85 @@ function storyErrorText(error) {
 function storyFailureHtml(error) {
     return `<p>Something went wrong in the story details; nothing was changed.</p><p><small class="pp-story-muted">${escapeHtml(storyErrorText(error))}</small></p>`
         + '<button type="button" class="menu_button pp-story-back">Back to the story details</button>';
+}
+/** Which control of the panel is which across a redraw: its kind and its data (Off and On are one switch); null for anything else */
+function storyPanelKey(el) {
+    const has = (name) => !!el?.classList?.contains?.(name);
+    const d = el?.dataset ?? {};
+    if (has('pp-story-cell')) return `cell|${d.item}|${d.field}`;
+    if (has('pp-story-herundo')) return `herundo|${d.trait}`;
+    if (has('pp-story-undo')) return `undo|${d.item}`;
+    if (has('pp-story-her')) return `her|${d.slot}`;
+    if (has('pp-story-man')) return `man|${d.man}`;
+    if (has('pp-story-verb')) return `verb|${d.verb === 'on' ? 'off' : d.verb}`;
+    if (has('pp-story-raw')) return 'raw';
+    if (has('pp-story-back')) return 'back';
+    if (el?.tagName === 'SUMMARY') return `summary|${el.parentElement?.dataset?.section ?? ''}`;
+    return null;
+}
+/** The panel's control with that key nearest to where the mark was on the screen */
+function storyPanelFind(container, mark) {
+    let best = null;
+    let far = Infinity;
+    for (const el of container.querySelectorAll('button, summary, a')) {
+        if (storyPanelKey(el) !== mark.key) continue;
+        const r = el.getBoundingClientRect();
+        const d = Math.hypot(r.left - (mark.left ?? r.left), r.top - (mark.top ?? r.top));
+        if (d < far) {
+            far = d;
+            best = el;
+        }
+    }
+    return best;
+}
+/**
+ * Where the reader is before the panel is drawn again: the open sections, the scroll position, the focused control,
+ * and a control to hold still on the screen: the one just tapped (gone with the redraw, as Undo is: another in its
+ * row), else the first one in view. Nothing without a page (node).
+ */
+function storyPanelView(container, tapped) {
+    if (typeof document === 'undefined' || typeof container?.querySelectorAll !== 'function') return null;
+    const scroller = container.closest?.('.popup-content, .popup-body') ?? container.parentElement;
+    const keyed = [...container.querySelectorAll('button, summary, a')].filter(el => storyPanelKey(el));
+    let anchor = tapped && keyed.includes(tapped) ? tapped : null;
+    const row = anchor?.closest?.('tr, .pp-story-herrow');
+    const stand = row ? keyed.find(el => el !== anchor && row.contains(el)) ?? null : null;
+    if (!anchor && scroller) {
+        const top = scroller.getBoundingClientRect().top;
+        anchor = keyed.find(el => el.getBoundingClientRect().bottom > top) ?? null;
+    }
+    const mark = (el) => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { key: storyPanelKey(el), left: r.left, top: r.top };
+    };
+    const active = document.activeElement;
+    return {
+        scroller,
+        scrollTop: scroller?.scrollTop ?? 0,
+        open: [...container.querySelectorAll('details[open]')].map(d => d.dataset?.section),
+        focus: active && active !== container && container.contains(active) ? storyPanelKey(active) : null,
+        anchor: mark(anchor),
+        stand: mark(stand),
+    };
+}
+/** Puts the reader back after the redraw (storyPanelView): the same sections open, the same scroll, the held control where it was, the focus on it */
+function storyPanelRestore(container, view) {
+    if (!view) return;
+    for (const d of container.querySelectorAll('details[data-section]')) {
+        if (view.open.includes(d.dataset.section)) d.open = true;
+    }
+    if (view.scroller) view.scroller.scrollTop = view.scrollTop;
+    // (what changed above it, a line of Now or a longer source, is scrolled away: the control stays under the finger)
+    for (const mark of [view.anchor, view.stand]) {
+        const now = mark && storyPanelFind(container, mark);
+        if (!now) continue;
+        const moved = now.getBoundingClientRect().top - mark.top;
+        if (view.scroller && Math.abs(moved) >= 0.5) view.scroller.scrollTop += moved;
+        break;
+    }
+    // (the focused control gone, as an Undo is once used: the focus goes to its row's first control, not out of the panel)
+    if (view.focus) (storyPanelFind(container, { key: view.focus }) ?? (view.stand && view.focus === view.anchor?.key ? storyPanelFind(container, view.stand) : null))?.focus?.({ preventScroll: true });
 }
 /** The Story panel (modelled on openSheetViewer: a container in callGenericPopup TEXT, wide, scrolling); a fault shows a plain message */
 async function storyOpenPanel() {
@@ -6892,17 +7006,28 @@ async function storyOpenPanel() {
         const container = document.createElement('div');
         // which man's history the table shows (the switch); none picked: the man of the current or last meeting
         let shownMan = null;
-        const render = ({ keepOpen = false } = {}) => {
+        // the control just tapped: it is held where it was on the screen while the panel is drawn again
+        let tapped = null;
+        const render = () => {
             const shown = story().displayState(storyDeck, card, state, storyView(context.chat), storyTurnOptions(card));
             const model = story().panelModel(storyDeck, card, shown.state, { man: shownMan });
             if (shown.unread) model.unread = true;
-            // in place: the popup stays open and keeps its scroll position (the popup is never closed or completed from here)
-            const scroller = container.closest?.('.popup-content, .popup-body') ?? container.parentElement;
-            const top = scroller?.scrollTop ?? 0;
-            const open = keepOpen ? [...(container.querySelectorAll?.('details') ?? [])].map(d => d.open) : [];
+            model.off = state.off === true;
+            if (!model.off && !storyActiveFor(card, state)) model.paused = story().whyNot(card) || 'Story does not run for this card.';
+            // in place, as the reader left it: the popup stays open (it is never closed or completed from here), open
+            // sections stay open, the scroll and the focus stay, and the tapped control does not move on the screen
+            const view = storyPanelView(container, tapped);
             container.innerHTML = storyPanelHtml(model);
-            if (keepOpen) [...(container.querySelectorAll?.('details') ?? [])].forEach((d, i) => { if (open[i]) d.open = true; });
-            if (scroller) scroller.scrollTop = top;
+            storyPanelRestore(container, view);
+        };
+        // a redraw nobody tapped for (her card's answer): a fault shows the plain message, never an empty panel
+        const renderOrSay = () => {
+            try {
+                render();
+            } catch (error) {
+                console.error(LOG_PREFIX, 'Story panel', error);
+                container.innerHTML = storyFailureHtml(error);
+            }
         };
         render();
         // her card's answer (taken or refused) while the panel is open: drawn again in place, never under a finger mid-tap
@@ -6912,7 +7037,7 @@ async function storyOpenPanel() {
         const redraw = () => {
             if (!container.isConnected) return;
             if (pressing || tapping) behind = true;
-            else render({ keepOpen: true });
+            else renderOrSay();
         };
         container.addEventListener('pointerdown', () => { pressing = true; });
         for (const type of ['pointerup', 'pointercancel']) {
@@ -6920,18 +7045,37 @@ async function storyOpenPanel() {
                 pressing = false;
                 if (behind && !tapping && container.isConnected) {
                     behind = false;
-                    render({ keepOpen: true });
+                    renderOrSay();
                 }
             }, 400));
         }
         storyPanelHerHook = redraw;
+        // Enter on a control: one press, one tap. SillyTavern's keyboard handling clicks a focused .menu_button on Enter and
+        // the browser then clicks the focused button again for the same key; with the focus kept on the control after the
+        // redraw, a value would change twice
+        container.addEventListener('keydown', (event) => {
+            if (event.key !== 'Enter' || event.altKey || event.ctrlKey || event.shiftKey || event.metaKey || event.isComposing) return;
+            const control = /** @type {HTMLElement} */ (event.target)?.closest?.('button, summary, a');
+            if (!control || !container.contains(control)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            control.click();
+        });
         container.addEventListener('click', async (event) => {
             const target = /** @type {HTMLElement} */ (event.target)?.closest?.('button, a');
             if (!target) return;
             event.preventDefault();
             event.stopPropagation();
+            // (a second tap while the first is still being carried out, a Skip waiting on the model's queue: one is enough)
+            if (target.disabled || tapping) return;
+            // another chat was opened under the panel: a tap here would change that chat while this one is shown
+            if (getContext().chatMetadata?.[story().STORY_KEY] !== state) {
+                container.innerHTML = '<div class="pp-story-panel"><p>Another chat is open now; nothing was changed. Close this and open the story details again.</p></div>';
+                return;
+            }
             tapping = true;
             behind = false;
+            tapped = target;
             const kept = structuredClone(state.overrides ?? null);
             const keptHer = structuredClone(state.rolls?.her ?? null);
             try {
@@ -6958,9 +7102,9 @@ async function storyOpenPanel() {
                     saveStory();
                     storyStripsAll();
                 } else if (target.classList.contains('pp-story-verb')) {
-                    await storyCommand(target.dataset.verb === 'pin' ? `pin ${await context.callGenericPopup('Pin tonight (for example: just a kiss, only her mouth, slow, no twist):', context.POPUP_TYPE.INPUT, '') || ''}` : target.dataset.verb);
+                    await storyCommand(target.dataset.verb === 'pin' ? `pin ${await context.callGenericPopup('Pin tonight (for example: just a kiss, only her mouth, slow, no twist):', context.POPUP_TYPE.INPUT, '') || ''}` : target.dataset.verb, { quiet: true });
                 } else if (target.classList.contains('pp-story-raw')) {
-                    await storyCommand('raw');
+                    await storyCommand('raw', { quiet: true });
                 }
                 render();
             } catch (error) {
@@ -6977,6 +7121,7 @@ async function storyOpenPanel() {
             } finally {
                 tapping = false;
                 pressing = false;
+                tapped = null;
             }
         });
         try {
