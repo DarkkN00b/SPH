@@ -1681,13 +1681,19 @@ export function advance(deck, plan, arc, { outcome = null, messageId = null, rng
     }
     return { outcome: res };
 }
+/**
+ * Staying the night is asked before the night: once it is morning or a later day, that question is gone; and any question
+ * of the night is gone by the next morning
+ */
+function nightPast(plan, beat, clock) {
+    if (!clock || clock.from === 'start' || beat?.kind !== 'ask') return false;
+    const later = Number.isInteger(plan.day) && clock.day > plan.day;
+    return (later && clock.part === 'morning') || (beat.first === 'overnight' && (clock.part === 'morning' || later));
+}
 /** One reply at an asking beat */
 function askStep(deck, plan, arc, beat, { outcome, messageId, rng, bull, clock = null }) {
     const earlier = beat.turns ?? 0;
-    // staying the night is asked before the night: once it is morning or a later day, that question is gone
-    // and any question of the night is gone by the next morning
-    const pastNight = clock && clock.from !== 'start' && Number.isInteger(plan.day) && clock.day > plan.day && clock.part === 'morning';
-    if (pastNight || (beat.first === 'overnight' && clock && clock.from !== 'start' && (clock.part === 'morning' || (Number.isInteger(plan.day) && clock.day > plan.day)))) {
+    if (nightPast(plan, beat, clock)) {
         setAside(deck, plan, arc, beat, messageId);
         return 'set aside, the night is past';
     }
@@ -2075,9 +2081,10 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
         }
         if (beat.kind === 'foreplay' && !card.bull) parts.push('Nothing past that yet.');
         if (['act', 'position'].includes(beat.kind)) {
-            if (!plan.bare) parts.push('With a condom.');
-            else parts.push(plan.bareCondition ? `Nothing between them only if her own condition is met, ${condShort(plan.bareCondition)}; otherwise with a condom.` : plan.bareMet ? 'Nothing between them, as she and you arranged with a man who met her condition.'
-                : plan.bareStanding ? (card.bull ? `Nothing between them, as ${v.partner} said is fine from now on.` : 'Nothing between them, as you said is fine with him from now on.') : 'Nothing between them, as was asked and answered.');
+            // (how it is done tonight is never cut under the word cap)
+            if (!plan.bare) parts.push({ must: 'With a condom.' });
+            else parts.push({ must: plan.bareCondition ? `Nothing between them only if her own condition is met, ${condShort(plan.bareCondition)}; otherwise with a condom.` : plan.bareMet ? 'Nothing between them, as she and you arranged with a man who met her condition.'
+                : plan.bareStanding ? (card.bull ? `Nothing between them, as ${v.partner} said is fine from now on.` : 'Nothing between them, as you said is fine with him from now on.') : 'Nothing between them, as was asked and answered.' });
         }
         if (beat.kind === 'act' && !card.bull && man?.cock === 'thicker') parts.push({ drop: 'He is thicker than she is used to, not longer, so the first push is slow.' });
     }
@@ -2098,7 +2105,7 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     plan.tellUsed = !!tellable;
     // you raised going without a condom (the sheet saw it): where her rule says no, or he hasn't met her condition, she holds to it
     if (state.arc?.bareRaisedNow && (card.bare === 'no' || (card.bare === 'agreed-if' && !card.bull && !plan.bareMet))) {
-        parts.push({ keep: card.bare === 'no' ? 'Going without a condom is not on for her; she holds to her own rule, in her own way.' : `Going without a condom only with a man who met her condition, ${condShort(card.bareCondition)}; with him, a condom.` });
+        parts.push({ must: card.bare === 'no' ? 'Going without a condom is not on for her; she holds to her own rule, in her own way.' : `Going without a condom only with a man who met her condition, ${condShort(card.bareCondition)}; with him, a condom.` });
     }
     if (!hold) {
         for (const h of herLines(deck, card, state, beat, v, mode, place, limits, beatLine !== null)) {
@@ -2120,9 +2127,11 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     let note = text();
     for (let i = parts.length - 1; words(note) > 94 && i >= 1; i--) if (parts[i]?.drop !== undefined) { parts.splice(i, 1); note = text(); }
     for (let i = parts.length - 1; words(note) > 94 && i >= 1; i--) if (typeof parts[i] === 'string') { parts.splice(i, 1); note = text(); }
-    // then: the Bull guard in its shortest form (still only her side, still your steering); last, the kept lines from the end
-    if (words(note) > 94 && mode === 'with') { guard = 'Write only her side. If your message steers elsewhere, follow it.'; note = text(); }
+    // the guard's other full wording when it is the shorter (it loses nothing: only her side, never you, your steering)
+    if (words(note) > 94 && words(GUARD[mode][1 - k]) < words(guard)) { guard = GUARD[mode][1 - k]; note = text(); }
     for (let i = parts.length - 1; words(note) > 94 && i >= 1; i--) if (parts[i]?.keep !== undefined) { parts.splice(i, 1); note = text(); }
+    // only past all that (no note known to need it): the Bull guard in its shortest form, still only her side, still your steering
+    if (words(note) > 94 && mode === 'with') { guard = 'Write only her side. If your message steers elsewhere, follow it.'; note = text(); }
     return `[For this reply only: ${note}]`;
 }
 /** A favourite of hers said right after the beat's own line, which already names it (chosen by the beat, no roll) */
@@ -2390,7 +2399,7 @@ function askLines(deck, card, state, beat, v) {
         // an act done with him before, no standing yes: one light check, one clear yes
         if (card.bull) {
             const ans = answerWords(deck, beat, v, 'not this time');
-            return [`Before ${what} again, not new with you, she checks, lightly, ${way}.`, cond ? { keep: cond } : '', { must: `${v.partner}'s answer, in this reply, is ${ans}. ${tellLine(deck, card, state, beat, v)}` }, { keep: 'If your message already went there, she goes with you.' }].filter(Boolean);
+            return [`Before ${what} again, not new with you, she checks, lightly, ${way}.`, cond ? { must: cond } : '', { must: `${v.partner}'s answer, in this reply, is ${ans}. ${tellLine(deck, card, state, beat, v)}` }, { steer: 'If your message already went there, she goes with you.' }].filter(Boolean);
         }
         if (beat.turns >= 1 && beat.asked !== false) return [`She has checked with you about ${what} with ${v.him} again tonight.`, cond ? { keep: cond } : '', { must: 'One clear yes in your own words is enough; a no or not yet she takes at once, and tonight it does not happen.' }, { keep: 'Anything else is no answer; she waits or asks once more.' }].filter(Boolean);
         return [`Before ${what} with ${v.him} again tonight, she checks with you, lightly, ${way}; it is not new with him.`, cond ? { keep: cond } : '', { keep: 'One clear yes is enough; a no or not yet she takes at once. Then she waits.' }].filter(Boolean);
@@ -2662,65 +2671,68 @@ function openingTell(deck, card, st, first, v) {
  * between: the same note between meetings (at home after one, the home notes used up for now): what is behind her with
  * each man of hers she has met (the last one first), what is fine with him from now on, and the rest as above.
  */
-function openingNote(deck, card, state, { greeting = '', alt = false, between = false } = {}) {
+function openingNote(deck, card, state, { greeting = '', user = '', alt = false, between = false } = {}) {
     const v = { she: card.name, partner: card.partner || 'her boyfriend' };
     const k = alt ? 1 : 0;
     const asks = card.bull ? v.partner : 'you';
-    let L = state.arc.ledger;
-    let men;
+    // the guard in full and the line that keeps your steering: never cut
+    let guard = card.bull ? GUARD.with[k] : 'Write her; your words, acts and feelings stay yours. If your message steers elsewhere, follow it.';
+    const steer = card.bull ? `If your message already went there, she goes with you and tells ${v.partner} afterwards.` : '';
     if (between) {
-        // the men she has met (a man with no name is a new man each meeting: nothing of his comes back)
-        men = card.bull ? ['you'] : menOf(card, state).filter(x => (card.men ?? []).some(m => m.name === x));
-    } else {
-        // the man of the greeting's story: you on a Bull card; on a normal card the one man of hers the greeting names, if any;
-        // her history with him as it stands once he is the man of a meeting (the greeting's story is his then), on a copy
-        const named = (card.men ?? []).map(m => m.name).filter(x => x && new RegExp(`\\b${esc(x)}\\b`).test(String(greeting ?? '')));
-        const key = card.bull ? 'you' : (named.length === 1 ? named[0] : null);
-        L = structuredClone(state.arc.ledger);
-        if (key) assignHistory(L, key);
-        men = key ? [key] : [];
+        // between meetings: nothing is planned, nothing is recited, no question is pending; only that anything new with
+        // another man is asked first, and only where the scene itself leads there
+        const rule = card.bull ? `Nothing is planned. Only if the scene itself leads you two to something new, she asks ${v.partner} first.`
+            : 'Nothing is planned. Only if the scene itself turns to another man, anything new with him she asks you first, and only a clear yes in your own words counts.';
+        return `[For this reply only: ${[rule, steer, guard, CLOSE[k]].filter(Boolean).join(' ')}]`;
     }
-    const him = card.bull ? 'you' : (!between && men[0]) || 'another man';
+    // the man of the greeting's story: you on a Bull card; on a normal card the one man of hers the greeting names, if any;
+    // her history with him as it stands once he is the man of a meeting (the greeting's story is his then), on a copy
+    const named = (card.men ?? []).map(m => m.name).filter(x => x && new RegExp(`\\b${esc(x)}\\b`).test(String(greeting ?? '')));
+    const key = card.bull ? 'you' : (named.length === 1 ? named[0] : null);
+    const L = structuredClone(state.arc.ledger);
+    if (key) assignHistory(L, key);
+    // whom she would ask about: the one man of hers your message names, else the greeting's man unless your message names
+    // another of hers; else no name rather than the wrong one
+    const inYours = card.bull ? [] : (card.men ?? []).map(m => m.name).filter(x => x && new RegExp(`\\b${esc(x)}\\b`, 'i').test(String(user ?? '')));
+    const him = card.bull ? 'you' : inYours.length === 1 ? inYours[0] : (!inYours.length && key) ? key : 'another man';
     // as the next meeting will see it: a yes was for one night, and a new meeting starts with none
     const arc = { ...state.arc, ledger: L, yes: {} };
-    const need = (x, key) => askNeed(arc, x, key, { card });
+    const need = (x, kk) => askNeed(arc, x, kk, { card });
     const said = (x) => { const w = W.items[x] ?? x; return card.bull ? w.replace(/\bhim\b/g, 'you').replace(/\bhis\b/g, 'your') : w; };
     const list = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0] ?? '');
     const isAre = (xs) => (xs.length > 1 ? 'are' : 'is');
-    // per man: what happened and needs no asking, what is fine with him from now on, what is a light check (never bare or
-    // finishing inside)
-    let hist = men.map((key) => {
+    // what the greeting's story put behind her with him: settled (no need to ask), fine from now on, or a light check (never
+    // bare or finishing inside)
+    const h = key ? (() => {
         const done = LEDGER.filter(x => !['sex-bare', 'finish-inside'].includes(x) && withMan(L, x, key)?.done);
-        // (a kiss or hands done with him are never asked again anyway: only from her mouth on him upward is that worth saying)
         const fine = (x) => CHECK_AGAIN.includes(x) && (withMan(L, x, key)?.standing === true || L[x]?.agreed === true);
         return { name: card.bull ? 'you' : key, free: done.filter(x => need(x, key) === null && !fine(x)).map(said), fine: done.filter(x => need(x, key) === null && fine(x)).map(said),
             light: done.filter(x => need(x, key) === 'again').map(said), short: false };
-    }).filter(h => h.free.length || h.fine.length || h.light.length);
+    })() : null;
     let tell = '';
     if (card.bull) {
         const first = MAIN.find(x => need(x, 'you') === 'first') ?? 'opening';
         tell = openingTell(deck, card, { seed: state.seed, rolls: state.rolls, plan: { n: state.memory?.meeting ?? 0 } }, first, v);
     }
-    let guard = card.bull ? GUARD.with[k] : 'Write her; your words, acts and feelings stay yours. If your message steers elsewhere, follow it.';
-    let went = card.bull;
-    const lines = (h) => [
+    const lines = () => (!h ? [] : [
         h.free.length ? `With ${h.name}, ${list(h.free)} already happened${h.fine.length ? `, and ${list(h.fine)} ${isAre(h.fine)} ${W.allowed.yes}` : ''}; no need to ask.`
             : h.fine.length ? `With ${h.name}, ${list(h.fine)} ${isAre(h.fine)} ${W.allowed.yes}; no need to ask.` : '',
-        h.light.length ? `${cap(list(h.light))} ${isAre(h.light)} not new${h.short ? '' : ` with ${h.name}`}; at most a light check with ${asks}.` : ''];
+        h.light.length ? `${cap(list(h.light))}${h.short ? ', at most a light check.' : ` ${isAre(h.light)} not new with ${h.name}; at most a light check with ${asks}.`}` : '']);
+    let but = 'but ';
     const text = () => [
-        ...hist.flatMap(lines),
-        `Before anything new with ${him} she asks ${asks}, but only once the scene leads ${card.bull ? 'you two' : 'them'} to it; until then the reply carries on from your message.`,
-        went ? `If your message already went there, she goes with you and tells ${v.partner} afterwards.` : '',
-        card.bull ? tell : 'Only a clear yes in your own words counts. Then she waits.',
+        ...lines(),
+        `Before anything new with ${him} she asks ${asks}, ${but}only once the scene leads ${card.bull ? 'you two' : 'them'} to it.`,
+        steer,
+        card.bull ? tell : 'Only a clear yes in your own words counts.',
         guard, CLOSE[k]].filter(Boolean).join(' ');
-    // under a hundred words with the opening: first what loses nothing (a light check right after the line that names him
-    // does not name him again), then the line about your message, then the Bull guard in its shortest form (still only her
-    // side, still your steering); never what is behind them. Only past all that (between meetings, many men): the other
-    // men, then the light checks, then the rest, from the end
-    const steps = [() => { for (const h of hist) if (h.free.length || h.fine.length) h.short = true; }, () => { went = false; }, () => { if (card.bull) guard = 'Write only her side. If your message steers elsewhere, follow it.'; }];
-    for (const step of steps) if (words(text()) > 95) step();
-    while (words(text()) > 95 && hist.length > 1) hist = hist.slice(0, -1);
-    for (const h of hist) for (const f of ['light', 'fine', 'free']) while (words(text()) > 95 && h[f].length) h[f] = h[f].slice(0, -1);
+    // under a hundred words: first what loses nothing (a light check right after the line that names him does not name him
+    // or her boyfriend again; the guard's other full wording when it is the shorter; the asking line without its "but"),
+    // then what is behind them from the end, then her telling; never the asking line, your steering or the guard
+    if (h && words(text()) > 95 && (h.free.length || h.fine.length)) h.short = true;
+    if (words(text()) > 95 && words(GUARD.with[1 - k]) < words(guard) && card.bull) guard = GUARD.with[1 - k];
+    if (words(text()) > 95) but = '';
+    if (h) for (const f of ['light', 'fine', 'free']) while (words(text()) > 95 && h[f].length) h[f] = h[f].slice(0, -1);
+    if (words(text()) > 95) tell = '';
     return `[For this reply only: ${text()}]`;
 }
 /**
@@ -3219,7 +3231,10 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
     if (state.arc.bareRaised && askBare(deck, card, state, rng)) state.arc.bareRaised = false;
     // no meeting yet in this chat: the opening note (whatever the last sheet said of where she is); after one, its form
     // between meetings
-    if (!state.plan || state.plan.over) return state.memory.meeting === 0 ? openingNote(deck, card, state, { greeting, alt: !!state.reword }) : (no ? '' : openingNote(deck, card, state, { alt: !!state.reword, between: true }));
+    if (!state.plan || state.plan.over) return state.memory.meeting === 0 ? openingNote(deck, card, state, { greeting, user, alt: !!state.reword }) : (no ? '' : openingNote(deck, card, state, { alt: !!state.reword, between: true }));
+    // a question of the night your message has already moved past (it is the next morning): set aside now, as her reply would
+    // set it aside, so no note states an answer (on a Bull card his rolled one) that the engine then drops
+    for (let cur = state.plan.beats[state.plan.at]; cur?.kind === 'ask' && nightPast(state.plan, cur, state.clock); cur = state.plan.beats[state.plan.at]) setAside(deck, state.plan, state.arc, cur, messageId);
     if (state.plan.at >= state.plan.beats.length && !extendLater(deck, card, state, rng)) {
         endMeeting(state, 'she went home');
         return homeNote(deck, card, state, rng, !!state.reword);
