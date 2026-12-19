@@ -1142,6 +1142,8 @@ export function noteHappened(L, outcome, key = null, { meeting = null, at = null
 
 // ---------------------------------------------------------------------------------------------------- moving on
 const LEVEL = { arrive: 0, foreplay: 1, redirect: 1, twist: 1, 'her-mouth': 2, 'his-mouth': 2, act: 3, position: 3, finish: 4 };
+/** The beats that bring them closer (a reply at one of them, or at a beat that waited, is the meeting coming close) */
+const CLOSER_KINDS = ['foreplay', 'her-mouth', 'his-mouth', 'act', 'position'];
 const ITEM_LEVEL = { kiss: 1, undressed: 1, hands: 1, toy: 1, 'her-mouth': 2, 'his-mouth': 2, 'sex-condom': 3, 'sex-bare': 3, anal: 3, finished: 4, 'finish-inside': 4 };
 const ITEM_TAG = { kiss: 'kiss', undressed: 'undress', hands: 'hands', toy: 'toy', 'her-mouth': 'oral_she', 'his-mouth': 'oral_him', 'sex-condom': 'penetration', 'sex-bare': 'penetration', anal: 'penetration', finished: 'finish', 'finish-inside': 'finish' };
 /** The sheet items that show a first happened */
@@ -1166,7 +1168,14 @@ export function advance(deck, plan, arc, { outcome = null, messageId = null, rng
     const tags = happened.map(a => ITEM_TAG[a]).filter(Boolean);
     let res = 'stayed';
     const atAsk = plan.beats[plan.at]?.kind === 'ask';
-    if (atAsk) {
+    // (a meeting planned since her asks wait for the moment) a reply at a closer beat, or at one that waited, brings them closer
+    if (plan.moment && (plan.heldAt === plan.at || CLOSER_KINDS.includes(plan.beats[plan.at]?.kind))) plan.closer = (plan.closer ?? 0) + 1;
+    // her question held for the moment or the place: the reply doesn't count as asked; what the story went to still counts
+    const heldAsk = atAsk && plan.heldAt === plan.at ? plan.beats[plan.at] : null;
+    if (heldAsk) {
+        plan.heldAt = null;
+        res = 'held';
+    } else if (atAsk) {
         res = askStep(deck, plan, arc, plan.beats[plan.at], { outcome, messageId, rng, bull, clock });
         if (res !== 'answered' && res !== 'told') return { outcome: res };
     }
@@ -1176,10 +1185,11 @@ export function advance(deck, plan, arc, { outcome = null, messageId = null, rng
         crossAsks(plan, messageId);
         if (reached >= 0) {
             const rest = plan.beats.slice(plan.at).filter(b => ['ask', 'after', 'branch', 'bare', 'inside'].includes(b.kind) || !((LEVEL[b.kind] ?? 99) < reached));
-            const kept = rest.filter((b, i) => b.kind !== 'ask' || i === 0 || !MAIN.concat('toy').includes(b.first) || rest.slice(i + 1).some(x => !['ask', 'after', 'branch'].includes(x.kind) && crossesOf(x, plan.bare).includes(b.first)));
+            const kept = rest.filter((b, i) => b.kind !== 'ask' || (i === 0 && b !== heldAsk) || !MAIN.concat('toy').includes(b.first) || rest.slice(i + 1).some(x => !['ask', 'after', 'branch'].includes(x.kind) && crossesOf(x, plan.bare).includes(b.first)));
             for (const b of plan.beats.slice(plan.at)) if (!kept.includes(b)) b.done ??= messageId;
             if (kept.length !== plan.beats.length - plan.at) { plan.beats.splice(plan.at, plan.beats.length, ...kept); plan.turns = 0; res = res === 'stayed' ? 'done' : res; }
         }
+        if (heldAsk?.answer === 'crossed') res = 'told';
     }
     const ask = plan.beats.findIndex((b, i) => i >= plan.at && b.kind === 'ask');
     const limit = ask < 0 ? plan.beats.length : ask;
@@ -1517,14 +1527,23 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     const it = (x) => clean(fill((mode === 'with' ? (x?.with ?? x?.text) : x?.text) ?? '', v), { normal: !card.bull });
     const place = state.place ?? readPlace();
     const limits = placeLimits(`${card.rules ?? ''}\n${card.rulesOriginal ?? ''}`);
-    const hold = !fitBeat(deck, beat, place, limits, mode, plan);
+    // (a meeting planned since her asks wait for the moment) her question waits as its act would: for the place, and for
+    // the moment (see askWaits)
+    const waits = plan.moment ? askWaits(deck, card, state, beat, place, limits, mode) : '';
+    const hold = !!waits || !fitBeat(deck, beat, place, limits, mode, plan);
     // a beat held for the place doesn't count a turn
     plan.heldAt = hold ? plan.at : null;
+    if (waits === 'closer') plan.heldFor = 'closer';
+    else delete plan.heldFor;
     if (beat.kind === 'ask' && beat.way && !wayFits(beat.way, place, limits, mode)) beat.way = deck.tables.askWay.find(w => w.pos !== 'before' && wayFits(w, place, limits, mode)) ?? null;
     plan.holdCount = hold ? (plan.holdBeat === plan.at ? (plan.holdCount ?? 0) + 1 : 1) : 0;
     plan.holdBeat = hold ? plan.at : null;
-    if (hold && plan.holdCount <= 3) parts.push(holdLine(place, v, mode));
-    else if (hold) return `[For this reply only: ${GUARD[mode][k]} ${CLOSE[k]}]`;
+    if (hold && plan.holdCount <= 3) {
+        const near = waits && !kissFine(card, state) ? 'talk, looks' : undefined;
+        parts.push(waits === 'closer' ? closerLine(v, mode, near) : holdLine(place, v, mode, near));
+        // your message still wins: her question's own line for that
+        if (waits && card.bull && !beat.toUser) parts.push({ keep: `If your message already goes further, she goes with you${beat.again ? '' : ` and tells ${v.partner} afterwards`}.` });
+    } else if (hold) return `[For this reply only: ${GUARD[mode][k]} ${CLOSE[k]}]`;
     else if (beat.kind === 'ask') parts.push(...askLines(deck, card, state, beat, v));
     else if (beat.kind === 'arrive') {
         parts.push(card.bull ? `Tonight ${v.she} is with you.` : `Tonight ${v.she} sees ${v.him}.`);
@@ -1637,13 +1656,38 @@ export function fitBeat(deck, beat, place, limits, mode, plan = {}) {
     if (beat.kind === 'twist' || beat.kind === 'redirect') { beat.item = null; return true; }
     return !NEEDS_PRIVATE.includes(beat.kind) && beat.kind !== 'foreplay';
 }
+/** Her questions whose act needs them somewhere private (as the act itself waits for it): her mouth, his mouth, a toy, sex and beyond */
+const PRIVATE_ASKS = ['her-mouth', 'his-mouth', 'toy', 'sex-condom', 'sex-bare', 'finish-inside', 'anal'];
+/**
+ * She asks at the moment, not ahead of it (a meeting planned since this rule). Why her question in the scene waits:
+ * 'place' (it is about her mouth, his mouth, a toy, sex or beyond and they are not somewhere private: the place knowledge
+ * that holds the act itself), 'closer' (nothing closer has been played since she arrived: no reply at a closer beat or at
+ * one that waited, nothing more than a kiss on any sheet tonight), or '' (she asks now). Never for a kiss, her question
+ * whether it can be fine from now on, her check of your words, a question asked before she is with him, one she has
+ * put already, or what already happened. Nothing is dropped: the reply at a waiting question doesn't count as asked
+ * (advance); only a question whose act the story has already gone past goes, as any later question does.
+ */
+function askWaits(deck, card, state, beat, place, limits, mode) {
+    const plan = state.plan;
+    if (beat?.kind !== 'ask' || beat.first === 'kiss' || beat.follow || beat.confirm || beat.way?.pos === 'before' || (beat.turns ?? 0) > 0 || beat.happened) return '';
+    if (PRIVATE_ASKS.includes(beat.first) && !fitBeat(deck, { kind: 'act' }, place, limits, mode, plan)) return 'place';
+    return (plan.closer ?? 0) > 0 || (plan.seen ?? []).some(a => a !== 'kiss') ? '' : 'closer';
+}
+/** A kiss with him is fine tonight (asked and answered, or done with him): the lines of a waiting question may name it */
+const kissFine = (card, state) => ['yes', 'only-if'].includes(state.arc?.yes?.kiss) || askNeed(state.arc, 'kiss', state.plan?.manKey ?? null, { card }) === null;
+/** Nothing closer yet since she arrived: that comes first (her question waits; the reply counts as getting closer) */
+function closerLine(v, mode, near = 'talk, looks, a kiss') {
+    return mode === 'with'
+        ? `${v.she} is with you; for now it builds slowly between you, ${near}, and she takes her time before anything more.`
+        : `${v.she} is with ${v.him}; for now it builds slowly between them, ${near}, and she takes her time before anything more.`;
+}
 /** Where they are doesn't allow it: she keeps to what fits there and wants to go somewhere they can be alone */
-function holdLine(place, v, mode) {
+function holdLine(place, v, mode, near = 'talk, looks, a hand, a kiss') {
     const at = /^(?:street|platform|dance ?floor|beach|stairwell)$/.test(place?.words ?? '') ? 'on' : /^(?:corridor|lift|elevator|lobby|booth|park|cinema|gallery|museum|shop|market|tesco|kitchen|hallway|car|back ?seat)$/.test(place?.words ?? '') ? 'in' : 'at';
     const where = place?.known ? (place.facts.moving ? `on the way, in the ${place.words}` : `still ${at} the ${place.words}`) : 'where they are now';
     return mode === 'with'
-        ? `${v.she} is ${where}; she keeps to what fits there, talk, looks, a hand, a kiss, and she wants somewhere the two of you can be alone. She hints at it or asks you, and whether you go is yours.`
-        : `${v.she} is ${where} with ${v.him}; she keeps to what fits there, talk, looks, a hand, a kiss, and what she wants next is somewhere they can be alone. She says so to him.`;
+        ? `${v.she} is ${where}; she keeps to what fits there, ${near}, and she wants somewhere the two of you can be alone. She hints at it or asks you, and whether you go is yours.`
+        : `${v.she} is ${where} with ${v.him}; she keeps to what fits there, ${near}, and what she wants next is somewhere they can be alone. She says so to him.`;
 }
 /** Her telling you, when the deck has no askTell table (an older deck): she tells you */
 const TELL_DEFAULT = {
@@ -1710,7 +1754,7 @@ function arrivalTell(deck, card, state, v) {
     const b = plan.beats.find((x, i) => i < plan.at && x.kind === 'ask' && x.way?.pos === 'before' && x.asked === true && !x.toldYou && ['yes', 'only-if', 'no', 'notyet'].includes(x.answer));
     // she asks him about it again tonight (your pin planned the night anew): that ask is what she tells; nothing is carried
     if (b && plan.beats.some((x, i) => i >= plan.at && x.kind === 'ask' && x.first === b.first && x.done === null)) { b.toldYou = true; return ''; }
-    if (plan.beats[plan.at]?.kind === 'ask') return '';
+    if (plan.beats[plan.at]?.kind === 'ask' && plan.heldAt !== plan.at) return '';
     // her choice as that ask's note had it (a night planned anew by your pin has lost its meeting number: this meeting's)
     const n = plan.n ?? (Number.isInteger(state.memory?.meeting) ? state.memory.meeting - 1 : 0);
     const t = b ? askTell(deck, card, { ...state, plan: { ...plan, n } }, b) : null;
@@ -1872,6 +1916,8 @@ export function leftYou(card, user) {
 function extendLater(deck, card, state, rng) {
     const p = state.plan;
     const L = state.arc.ledger;
+    // her own question whether it can be fine from now on, set aside for afterwards: now, the plan is through
+    if (followNow(deck, card, state)) return true;
     const table = deck.tables.later ?? [];
     const used = new Set(p.beats.filter(b => b.kind === 'later').map(b => b.item?.id));
     const add = (...ids) => { for (const id of ids) { const it = table.find(i => i.id === id); if (it && (!used.has(id) || id === 'l-still')) { p.beats.push({ kind: 'later', item: it, min: 1, done: null, tag: null }); used.add(id); } } };
@@ -2062,7 +2108,8 @@ function startMeeting(deck, card, state, { rng, messageId, midScene, recent = []
     if (rolls) {
         rolls.men ??= {};
         rolls.meetings ??= {};
-        rolls.meetings[n] ??= { recent: [...(recent ?? [])].slice(0, 30), reroll: 0 };
+        // (moment: planned since her asks wait for the moment; a meeting rolled before keeps the timing it was played with)
+        rolls.meetings[n] ??= { recent: [...(recent ?? [])].slice(0, 30), reroll: 0, moment: 1 };
         state.memory.recent = rolls.meetings[n].recent;
         if (!state.men[key]) {
             rolls.men[key] ??= rollMan(deck, { rng: seededRandom(hash32(`${state.seed}|man|${key}|${rolls.menRerolls?.[key] ?? 0}`)), bull: card.bull, name: who.name, cardLooks: who.looks, memory: state.memory, herAge: card.age });
@@ -2096,6 +2143,7 @@ function startMeeting(deck, card, state, { rng, messageId, midScene, recent = []
     const firstNight = n === 0 && greetingStage(card, state.greeting).firstNight;
     const pins0 = firstNight ? { ...state.pins, how: state.pins?.how ?? 'all', firstNight: true } : state.pins;
     state.plan = buildPlan(deck, card, state.arc, { rng: planRng, man: state.man, memory: state.memory, pins: pins0, midScene, place: state.place });
+    if (rolls?.meetings?.[n]?.moment === 1) state.plan.moment = true;
     if (firstNight) state.plan.firstNight = true;
     state.plan.n = n;
     if (bfDone.length) state.plan.bfDone = bfDone;
@@ -2153,8 +2201,34 @@ function followUp(deck, card, state, rng, n) {
     const a = makeAsk(deck, L, k, { rng, bull: card.bull, memory: state.memory, place: state.place, card, key, follow: true });
     const check = p.beats.findIndex(b => b.kind === 'ask' && b.again && b.first === k);
     const at = card.bull && check >= 0 ? check : p.beats.findIndex(b => b.kind === 'arrive') + 1;
+    // a meeting planned since it waits for a calm moment: afterwards, once tonight's plan is through (extendLater), never
+    // in the middle of getting closer
+    if (p.moment) { p.followAfter = a; return; }
     p.beats.splice(at, 0, a);
     manEntry(L, k, key).followed = (withMan(L, k, key)?.followed ?? 0) + 1;
+}
+/**
+ * Her own question set aside for afterwards (a meeting planned since it waits for a calm moment): it comes once tonight's
+ * acts are through, just before the night's aftermath or when the plan is used up, and counts as raised (deck
+ * followUp.times) only then. A night that stopped or turned on a no (yours or his, or to that very act tonight), or after
+ * which nothing more is planned (your stop), is no calm moment: it is not asked then, nor counted, and may come another
+ * night; nor is it asked when it no longer fits (fine from now on already, or your own setting).
+ */
+function followNow(deck, card, state) {
+    const p = state.plan;
+    const a = p?.followAfter;
+    if (!a || !(p.at >= p.beats.length || p.beats[p.at]?.kind === 'after')) return false;
+    delete p.followAfter;
+    const m0 = withMan(state.arc.ledger, a.first, p.manKey);
+    if (!obj(a) || a.kind !== 'ask' || !LEDGER.includes(a.first) || m0?.standing === true || m0?.by === 'you' || p.noLater
+        || ['no', 'notyet', 'stopped', 'stop', 'bf-first', 'stays-ours'].includes(p.how)
+        || p.beats.some(b => b.kind === 'ask' && b.first === a.first && ['no', 'notyet'].includes(b.answer))) return false;
+    a.way = deck.tables.askWay.find(w => w.pos !== 'before' && wayFits(w, state.place ?? readPlace(), placeLimits(`${card.rules ?? ''}\n${card.rulesOriginal ?? ''}`), card.bull ? 'with' : 'away')) ?? a.way;
+    p.beats.splice(p.at, 0, a);
+    p.turns = 0;
+    const m = manEntry(state.arc.ledger, a.first, p.manKey);
+    m.followed = (m.followed ?? 0) + 1;
+    return true;
 }
 /** Pins and skip on the running plan, at once */
 function applyPins(deck, card, state, rng) {
@@ -2185,6 +2259,7 @@ function applyPins(deck, card, state, rng) {
         const done = p.beats.slice(0, p.at);
         const fresh = buildPlan(deck, card, state.arc, { rng, man: state.man, memory: state.memory, pins: { how: pins.how }, midScene: true, place: state.place });
         state.plan = { ...fresh, beats: [...done, ...fresh.beats.filter(b => b.kind !== 'arrive')], at: done.length, firstMeeting: p.firstMeeting, started: p.started, seen: p.seen ?? [], tellAfter: p.tellAfter ?? [] };
+        if (p.moment) Object.assign(state.plan, { moment: true, closer: p.closer ?? 0 }, p.followAfter ? { followAfter: p.followAfter } : {});
     }
     state.pins = {};
 }
@@ -2379,6 +2454,7 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
         endMeeting(state, 'she went home');
         return homeNote(deck, card, state, rng, !!state.reword);
     }
+    followNow(deck, card, state);
     const note = composeNote(deck, card, state, { alt: !!state.reword });
     if (state.plan.tellUsed) state.plan.tellNow = [];
     return note;
@@ -2391,7 +2467,7 @@ export function afterReply({ deck, card, state, note, reply, messageId = null, r
     const beat = plan?.beats[plan.at];
     const echo = note ? echoed(note, reply) : [];
     state.reword = echo.length > 0;
-    state.log.push({ messageId, turn: messageId, beat: beat?.kind ?? null, first: beat?.first ?? null, note, echo: echo.slice(0, 3), started: !!plan && plan.started === messageId, held: !!plan && plan.heldAt === plan.at && plan.heldAt !== null,
+    state.log.push({ messageId, turn: messageId, beat: beat?.kind ?? null, first: beat?.first ?? null, note, echo: echo.slice(0, 3), started: !!plan && plan.started === messageId, held: !!plan && plan.heldAt === plan.at && plan.heldAt !== null && (plan.heldFor === 'closer' ? 'closer' : true),
         ...(plan && plan.started === messageId ? { man: plan.manKey ?? null, ...(plan.guessedMan ? { guessed: true } : {}) } : {}), ...(state.tookBack ? { tookBack: state.tookBack } : {}) });
     state.tookBack = null;
     if (state.log.length > LOG_CAP) state.log.splice(0, state.log.length - LOG_CAP);
@@ -2782,7 +2858,7 @@ export function panelModel(deck, card, state, { man = null } = {}) {
     const planLines = (plan?.beats ?? []).map((b, i) => {
         const told = b.kind === 'ask' ? askTell(deck, card, state, b) : null;
         const what = b.kind === 'ask' ? `${W.asks[b.follow ? 'follow' : b.again ? 'again' : 'first']}: ${W.items[b.first] ?? b.first}${card.bull && !b.toUser ? `, to ${bf}${told ? `; ${(tellNo(b) && told.panelNo) || told.panel || 'she tells you'}` : ''}` : ', to you'}` : `${W.beats[b.kind] ?? b.kind}${b.item?.text ? `: ${clean(fill(card.bull ? (b.item.with ?? b.item.text) : b.item.text, { she: card.name, him: cur, partner: bf }), { normal: !card.bull })}` : ''}`;
-        const held = i === plan.at && plan.heldAt === plan.at ? ' (waits until you are somewhere private)' : (i === plan.at && b.kind === 'ask' && card.bull && !b.toUser ? ` (waits for ${bf}'s answer)` : (i === plan.at && b.kind === 'ask' ? ' (waits for your answer)' : ''));
+        const held = i === plan.at && plan.heldAt === plan.at ? (plan.heldFor === 'closer' ? ' (waits until it gets closer)' : ' (waits until you are somewhere private)') : (i === plan.at && b.kind === 'ask' && card.bull && !b.toUser ? ` (waits for ${bf}'s answer)` : (i === plan.at && b.kind === 'ask' ? ' (waits for your answer)' : ''));
         return { text: `${cap(what)}${held}`, now: i === plan.at, done: b.done !== null && b.done !== undefined };
     });
     const notes = (state?.log ?? []).filter(e => !e.taken && e.note).slice(-10).reverse().map(e => {
@@ -2808,7 +2884,7 @@ export function stripText(card, state, messageId) {
         parts.push(fill(s.is === 'yes' ? W.strip.standing : W.strip.back, { what: W.items[s.about], him: card.bull ? 'you' : manName(s.man ?? him) }));
     }
     if (taken?.ended) parts.push('the meeting ended; she is home');
-    if (turn?.held) parts.push('waiting until you are somewhere private');
+    if (turn?.held) parts.push(turn.held === 'closer' ? 'her question waits until it gets closer' : 'waiting until you are somewhere private');
     return parts.length ? `Story: ${parts.join('; ')}` : '';
 }
 /**
