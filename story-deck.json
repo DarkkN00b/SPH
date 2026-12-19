@@ -45,6 +45,12 @@
         "bullAfter": 2,
         "times": 3
     },
+    "partnerCondition": {
+        "about": "A Bull card: how a note says her boyfriend's rolled \"yes, on one condition\" (partnerAnswer, answer only-if), always as the engine keeps it. text: to a first or a light check, a yes on a condition of his own to name, about how she tells him afterwards (never protection or the finish, which the engine keeps itself). no: to going without a condom or him finishing inside only a plain yes counts, so it is his no for tonight. notYet: to her question about from now on it changes nothing.",
+        "text": "yes, on one condition {partner} names, about telling him afterwards",
+        "no": "no, not tonight; he wants to talk it through first, and she accepts it",
+        "notYet": "not yet; for now she keeps asking him each time"
+    },
     "tables": {
         "mood": [
             {
