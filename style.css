@@ -746,7 +746,7 @@
 .pp-story-panel { text-align: left; }
 .pp-story-panel h4 { margin: 0.8em 0 0.3em; }
 .pp-story-history { container-type: inline-size; container-name: pp-story-history; }
-.pp-story-table { width: 100%; border-collapse: collapse; }
+.pp-story-table { width: 100%; max-width: 60em; border-collapse: collapse; }
 .pp-story-table th, .pp-story-table td { padding: 3px 8px 3px 0; vertical-align: middle; text-align: left; }
 .pp-story-table thead th { font-weight: normal; opacity: 0.8; border-bottom: 1px solid var(--SmartThemeBorderColor); white-space: nowrap; }
 .pp-story-row > * { border-bottom: 1px solid var(--SmartThemeBorderColor); }
@@ -758,8 +758,14 @@
 .pp-story-panel summary, .pp-story-verb { white-space: normal; min-height: 44px; }
 .pp-story-short { display: none; }
 .pp-story-source, .pp-story-muted { opacity: 0.8; overflow-wrap: anywhere; }
-.pp-story-sourcecell { white-space: nowrap; }
+.pp-story-sourcecell { white-space: normal; }
 .pp-story-line { padding: 3px 0; overflow-wrap: anywhere; }
+/* the condition line must never set the table's width: a zero max-width takes it out of the width sum and it then fills the row and wraps */
+.pp-story-conditionrow > td { max-width: 0; }
+/* SillyTavern's .menu_button is width: min-content (one word per line); these are one line, as wide as their text, no wider than the panel */
+.pp-story-verb, .pp-story-man, .pp-story-panel summary { width: fit-content; max-width: 100%; }
+.pp-story-tools { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; }
+.pp-story-tools > details[open] { flex: 1 0 100%; }
 .pp-story-now { font-weight: bold; }
 .pp-story-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
 @media (pointer: coarse) { .pp-story-cell, .pp-story-undo { min-height: 40px; } }
@@ -776,6 +782,6 @@
     .pp-story-short { display: inline; opacity: 0.8; }
     .pp-story-cell, .pp-story-undo { min-height: 40px; }
     .pp-story-conditionrow { display: block; border-bottom: 1px solid var(--SmartThemeBorderColor); }
-    .pp-story-conditionrow > td { display: block; border-bottom: 0; padding: 0 0 6px; }
+    .pp-story-conditionrow > td { display: block; max-width: none; border-bottom: 0; padding: 0 0 6px; }
 }
 .pp-story-strip { font-size: 0.85em; opacity: 0.85; padding: 4px 6px; margin: 2px 0; border-left: 3px solid var(--SmartThemeQuoteColor); cursor: pointer; min-height: 32px; overflow-wrap: anywhere; }

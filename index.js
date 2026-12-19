@@ -6590,9 +6590,9 @@ function storyPanelHtml(model) {
     return `<div class="pp-story-panel"><h3>Story</h3>`
         + `<h4>Now</h4>${model.now.map(line => `<div class="pp-story-line">${e(line)}</div>`).join('')}`
         + `<h4>Her history</h4>${model.unread ? '<div class="pp-story-line">Her last reply has not been read yet.</div>' : ''}<small>Tap a value to correct it; what you set is kept and marked.</small>${rows}`
-        + `<h4>Him</h4>${model.him.map(line => `<div class="pp-story-line">${e(line)}</div>`).join('') || '<div class="pp-story-line">Not met yet.</div>'}<button type="button" class="menu_button pp-story-verb" data-verb="rerollhim">Reroll him</button>`
+        + `<h4>Him</h4>${model.him.map(line => `<div class="pp-story-line">${e(line)}</div>`).join('') || '<div class="pp-story-line">Not met yet.</div>'}<div class="pp-story-tools"><button type="button" class="menu_button pp-story-verb" data-verb="rerollhim">Reroll him</button>`
         + `<details><summary class="menu_button">Show tonight's plan (spoilers)</summary>${plan}<div class="pp-story-buttons">${buttons}</div></details>`
-        + `<details><summary class="menu_button">What the story told the model</summary>${notes}</details>`
+        + `<details><summary class="menu_button">What the story told the model</summary>${notes}</details></div>`
         + '<small><a href="#" class="pp-story-raw">raw</a></small></div>';
 }
 /** What went wrong, in one short escaped line (the message and the top line of the stack, at most 300 characters); no state, no dumps */
