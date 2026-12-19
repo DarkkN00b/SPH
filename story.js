@@ -682,7 +682,9 @@ function makeAsk(deck, L, f, { rng, bull, memory = {}, place = null, early = fal
     const w = again || follow ? 1 : weightFor(L, f, key);
     const ways = deck.tables.askWay.filter(x => early ? true : x.pos !== 'before');
     const way = draw(ways, { rng, ctx: { mode: bull ? 'with' : 'away', place } }) ?? draw(deck.tables.askWay.filter(x => x.pos !== 'before'), { rng, ctx: { mode: bull ? 'with' : 'away' } });
-    const who = again || follow || L[f].bf || L[f].other || f === 'sex-bare' || f === 'finish-inside' ? 'may-i' : draw(deck.tables.whoFirst, { rng, memory, ctx: { mode: bull ? 'with' : 'away' } })?.id ?? 'may-i';
+    // (sex with her boyfriend without a condom is sex with him: no "with you first" or "it stays ours" for sex with a condom then)
+    const withBf = L[f].bf || (f === 'sex-condom' && L['sex-bare']?.bf);
+    const who = again || follow || withBf || L[f].other || f === 'sex-bare' || f === 'finish-inside' ? 'may-i' : draw(deck.tables.whoFirst, { rng, memory, ctx: { mode: bull ? 'with' : 'away' } })?.id ?? 'may-i';
     const table = follow ? (deck.tables.followAnswer ?? []) : deck.tables.partnerAnswer;
     const partner = bull ? (draw(table, { rng, ctx: { weight: w >= 3 || (follow && ['sex-bare', 'finish-inside'].includes(f)) ? 'heavy' : 'light' } }) ?? { id: 'pa-none', answer: 'notyet', text: 'not this time' }) : null;
     return { kind: 'ask', first: f, weight: w, who, min: 1, done: null, answer: null, turns: 0, asked: null, way,
@@ -1794,8 +1796,10 @@ function startMeeting(deck, card, state, { rng, messageId, midScene, recent = []
     state.man = state.men[key];
     // what she did with another man before the chat (its greeting), or before her history was kept per man: this man's
     assignHistory(state.arc.ledger, key);
-    // a yes is for tonight, and so is your raising bare: a new meeting starts with neither
+    // a yes is for tonight, and so is your raising bare: a new meeting starts with neither; her "with you first" was for
+    // that night (what you two do at home is not seen): it is a first again; "it stays ours" stays
     state.arc.yes = {};
+    for (const k of LEDGER) if (state.arc.ledger[k]?.closedBy === 'bf-first') { state.arc.ledger[k].agreed = null; delete state.arc.ledger[k].closedBy; }
     state.arc.conditions = [];
     state.arc.bareRaised = false;
     const planRng = rolls ? seededRandom(hash32(`${state.seed}|meeting|${n}|${rolls.meetings[n].reroll ?? 0}`)) : rng;
