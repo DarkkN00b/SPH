@@ -1286,13 +1286,13 @@ const WITH_HIM = ['not yet with him', 'with him', 'left him'];
 /** What each item of the sheet's lists means, in plain words, with what does not count where a model would read too much */
 const ITEM_SENSE = {
     'kiss': 'mouth on mouth; not a peck on cheek or forehead',
-    'undressed': 'she is naked or in underwear',
-    'hands': 'sexual touching by hand: his on her bare breasts or between her legs, hers on his cock, over or under clothes; not a hand on her waist, back, hip or thigh over clothes, face or hair, nor holding hands',
+    'undressed': 'naked or in underwear',
+    'hands': 'sexual touching by hand, over or under clothes: his on her breasts or between her legs, hers on his cock; not a hand on her waist, back, hip, thigh, face or hair, nor holding hands',
     'her-mouth': 'her mouth on his cock',
     'his-mouth': 'his mouth between her legs',
     'toy': 'a sex toy used',
-    'sex-condom': 'sex with a condom',
-    'sex-bare': 'sex without one',
+    'sex-condom': 'sex with a condom, or the reply does not say',
+    'sex-bare': 'sex shown or said to be without a condom',
     'anal': 'anal sex',
     'finished': 'he came',
     'finish-inside': 'he came inside her, no condom',
@@ -1300,8 +1300,15 @@ const ITEM_SENSE = {
     'photos': 'a photo or video of them together or of her undressed, actually taken or sent; not an ordinary selfie',
     'second-man': 'another man joined in',
 };
+/** What "happened" means, in every part */
+const HAPPENED_RULE = '"happened" means it actually happened in that exchange, not talked about, asked about, remembered, wished or planned.';
 /** The sheet's one item rule: the list with each item's sense, and what "happened" means */
-const ITEMS_RULE = `Items come only from this list, each only as defined: ${SHEET_ITEMS.map(k => `${k} (${ITEM_SENSE[k]})`).join('; ')}. "happened" means it actually happened in that exchange, not talked about, asked about, remembered, wished or planned.`;
+const itemsRule = (list) => `Items only from this list, each only as defined: ${list.map(k => `${k} (${ITEM_SENSE[k]})`).join('; ')}. ${HAPPENED_RULE}`;
+const ITEMS_RULE = itemsRule(SHEET_ITEMS);
+/** The small part on a normal card: the items its fields can name (what she asks you, what you did together at home, your words about from now on; "happened" only a kiss or hands) */
+const SMALL_RULE = itemsRule(SHEET_ITEMS.filter(k => !['undressed', 'finished'].includes(k)));
+/** The small part's "happened": only what a meeting takes from the reply that began it (a kiss or hands) */
+const BEGUN_RULE = `"happened" names only ${['kiss', 'hands'].map(k => `${k} (${ITEM_SENSE[k]})`).join(' or ')}. ${HAPPENED_RULE}`;
 /**
  * The Story part of the Scene sheet: while a meeting runs, the schema of its "story" field and a few lines for the
  * sheet's writer (your answer only on a normal card; on a Bull card her boyfriend's is rolled). With no meeting running,
@@ -1330,7 +1337,7 @@ export function sheetPart(card, state, { userName = '', meeting = true } = {}) {
             properties.fromNowOnQuote = { type: 'string', description: `${you}'s exact words for it` };
         }
         return { schema: { type: 'object', description: 'For the story engine, about the latest message only', properties },
-            instructions: `Also fill "story" about the latest message only; never copy it from an earlier record. Only when she is with ${card.bull ? you : 'him'} or on her way, also "happened"${card.bull ? '' : ', "asked"'} and "where", about the latest exchange; else leave them empty. ${ITEMS_RULE}` };
+            instructions: `Also fill "story" about the latest exchange only, never copied from an earlier record; "happened"${card.bull ? '' : ', "asked"'} and "where" only when she is with ${card.bull ? you : 'that man'} or on her way, else empty. ${card.bull ? BEGUN_RULE : SMALL_RULE}` };
     }
     const him = card.bull ? you : (state?.man?.name || 'the other man');
     const bf = card.bull ? (card.partner || 'her boyfriend') : you;
