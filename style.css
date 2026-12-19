@@ -740,15 +740,42 @@
     font-size: 0.95em;
 }
 
-/* Story: the details panel and the line under a reply (one column, rows that wrap, finger-sized taps) */
+/* Story: the details panel and the line under a reply. Her history is a table (a header row once, one compact row per
+   thing); when the panel is narrower than 600px (a container query on the panel itself, so it follows the popup's width,
+   not the window's) each row becomes a two-line block: the name and where it comes from, then the three buttons. */
 .pp-story-panel { text-align: left; }
 .pp-story-panel h4 { margin: 0.8em 0 0.3em; }
-.pp-story-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--SmartThemeBorderColor); }
+.pp-story-history { container-type: inline-size; container-name: pp-story-history; }
+.pp-story-table { width: 100%; border-collapse: collapse; }
+.pp-story-table th, .pp-story-table td { padding: 3px 8px 3px 0; vertical-align: middle; text-align: left; }
+.pp-story-table thead th { font-weight: normal; opacity: 0.8; border-bottom: 1px solid var(--SmartThemeBorderColor); white-space: nowrap; }
+.pp-story-row > * { border-bottom: 1px solid var(--SmartThemeBorderColor); }
+.pp-story-conditionrow > * { border-bottom: 1px solid var(--SmartThemeBorderColor); }
 .pp-story-row.pp-story-rolled .pp-story-item { font-style: italic; }
-.pp-story-item { flex: 1 1 100%; font-weight: bold; }
-.pp-story-cell, .pp-story-undo, .pp-story-verb, .pp-story-panel summary { min-height: 44px; white-space: normal; text-align: left; margin: 2px; }
-.pp-story-source { flex: 1 1 100%; opacity: 0.8; }
+.pp-story-item { font-weight: bold; white-space: nowrap; }
+.pp-story-cell, .pp-story-undo, .pp-story-verb, .pp-story-panel summary { min-height: 30px; margin: 2px; text-align: left; }
+.pp-story-cell, .pp-story-undo { white-space: nowrap; width: auto; }
+.pp-story-panel summary, .pp-story-verb { white-space: normal; min-height: 44px; }
+.pp-story-short { display: none; }
+.pp-story-source { opacity: 0.8; }
+.pp-story-sourcecell { white-space: nowrap; }
 .pp-story-line { padding: 3px 0; overflow-wrap: anywhere; }
 .pp-story-now { font-weight: bold; }
 .pp-story-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+@media (pointer: coarse) { .pp-story-cell, .pp-story-undo { min-height: 40px; } }
+@container pp-story-history (max-width: 599px) {
+    .pp-story-table, .pp-story-table tbody { display: block; }
+    .pp-story-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .pp-story-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 6px 0; border-bottom: 1px solid var(--SmartThemeBorderColor); }
+    .pp-story-row > * { border-bottom: 0; padding: 0; }
+    .pp-story-row::after { content: ''; order: 2; flex: 1 0 100%; height: 0; }
+    .pp-story-item { order: 0; white-space: normal; }
+    .pp-story-sourcecell { order: 1; flex: 1 1 0; min-width: 8em; white-space: normal; text-align: right; }
+    .pp-story-sourcecell .pp-story-source::before { content: 'From: '; }
+    .pp-story-td:not(.pp-story-sourcecell) { order: 3; }
+    .pp-story-short { display: inline; opacity: 0.8; }
+    .pp-story-cell, .pp-story-undo { min-height: 40px; }
+    .pp-story-conditionrow { display: block; border-bottom: 1px solid var(--SmartThemeBorderColor); }
+    .pp-story-conditionrow > td { display: block; border-bottom: 0; padding: 0 0 6px; }
+}
 .pp-story-strip { font-size: 0.85em; opacity: 0.85; padding: 4px 6px; margin: 2px 0; border-left: 3px solid var(--SmartThemeQuoteColor); cursor: pointer; min-height: 32px; overflow-wrap: anywhere; }

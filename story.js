@@ -1992,7 +1992,7 @@ export function panelModel(deck, card, state) {
         const taken = (state.log ?? []).find(x => x.taken && x.messageId === e.messageId);
         return { message: e.messageId, note: String(e.note).replace(/^\[For this reply only: /, '').replace(/\]$/, ''), came: taken ? (taken.firsts?.length ? `${taken.firsts.map(f => W.items[f]).join(', ')} happened` : taken.answer ? `your answer was read` : 'nothing new') : 'not taken in yet' };
     });
-    return { now, rows, condition, him: himLines, plan: planLines, notes };
+    return { now, rows, condition, him: himLines, plan: planLines, notes, names: { bf: cap(bf), other: cap(him) } };
 }
 /** The one line under her reply when that turn changed something ('' when it changed nothing); from the log, so it follows the chat */
 export function stripText(card, state, messageId) {

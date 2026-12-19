@@ -6550,27 +6550,40 @@ function storyStripsAll() {
         console.error(LOG_PREFIX, 'Story', error);
     }
 }
-/** The Story panel's HTML from the engine's plain data (story().panelModel): one column, rows that wrap, finger-sized taps */
+/**
+ * The Story panel's HTML from the engine's plain data (story().panelModel). Her history is ONE table: a header row once
+ * (the thing, her boyfriend's name, the other man's name, allowed with him, where it comes from), then a row per thing
+ * with just the value in each tappable cell. style.css turns each row into a two-line block when the popup is narrow
+ * (a container query at 600px); the short label before each value (shown only then) and the title carry the meaning.
+ * Every button is type="button": nothing here may submit or close the popup.
+ */
 function storyPanelHtml(model) {
     const e = (text) => escapeHtml(String(text ?? ''));
-    const rows = model.rows.map(row => `<div class="pp-story-row${row.rolled ? ' pp-story-rolled' : ''}">`
-        + `<div class="pp-story-item">${e(row.words)}${row.rolled ? ' <small>(rolled)</small>' : ''}</div>`
-        + `<button class="menu_button pp-story-cell" data-item="${e(row.item)}" data-field="bf">With her boyfriend: ${e(row.bf)}</button>`
-        + `<button class="menu_button pp-story-cell" data-item="${e(row.item)}" data-field="other">With the other man: ${e(row.other)}</button>`
-        + `<button class="menu_button pp-story-cell" data-item="${e(row.item)}" data-field="agreed">Allowed with him: ${e(row.allowed)}</button>`
-        + `<small class="pp-story-source">From: ${e(row.source)}</small>`
-        + (row.yours ? `<button class="menu_button pp-story-undo" data-item="${e(row.item)}">Undo</button>` : '')
-        + '</div>').join('');
+    const names = model.names ?? { bf: 'Her boyfriend', other: 'The other man' };
+    const columns = [['bf', names.bf, 'With'], ['other', names.other, 'With'], ['agreed', 'Allowed', 'Allowed with him']];
+    const value = (text) => String(text ?? '').replace(/^(yes) \(.*\)$/, '$1');
+    const rowHtml = (row) => {
+        const cells = columns.map(([field, short, long]) => {
+            const text = value(row[field === 'agreed' ? 'allowed' : field]);
+            const said = field === 'agreed' ? `${long}: ${text}. Tap to change.` : `${long} ${short}: ${text}. Tap to change.`;
+            return `<td class="pp-story-td"><button type="button" class="menu_button pp-story-cell" data-item="${e(row.item)}" data-field="${field}" title="${e(said)}" aria-label="${e(said)}"><span class="pp-story-short">${e(short)}: </span>${e(text)}</button></td>`;
+        }).join('');
+        const condition = row.item === 'sex-bare' && model.condition ? `<tr class="pp-story-conditionrow"><td colspan="5" class="pp-story-line">${e(model.condition)}</td></tr>` : '';
+        return `<tr class="pp-story-row${row.rolled ? ' pp-story-rolled' : ''}"><th scope="row" class="pp-story-item">${e(row.words)}${row.rolled ? ' <small>(rolled)</small>' : ''}</th>${cells}`
+            + `<td class="pp-story-td pp-story-sourcecell"><small class="pp-story-source">${e(row.source)}</small>${row.yours ? `<button type="button" class="menu_button pp-story-undo" data-item="${e(row.item)}" title="Undo your correction of ${e(row.words)}">Undo</button>` : ''}</td></tr>`
+            + condition;
+    };
+    const head = `<thead><tr><th scope="col">The thing</th>${columns.map(([, short, long], i) => `<th scope="col" title="${e(i < 2 ? `${long} ${short}` : long)}">${e(i < 2 ? short : 'Allowed with him')}</th>`).join('')}<th scope="col">Where it comes from</th></tr></thead>`;
+    const rows = `<div class="pp-story-history"><table class="pp-story-table">${head}<tbody>${model.rows.map(rowHtml).join('')}</tbody></table></div>`;
     const plan = model.plan.length
         ? model.plan.map(line => `<div class="pp-story-line${line.now ? ' pp-story-now' : ''}">${line.now ? '▶ ' : line.done ? '✓ ' : '· '}${e(line.text)}</div>`).join('')
         : '<div class="pp-story-line">No meeting is on.</div>';
-    const buttons = ['pin', 'skip', 'reroll', 'end', 'start', 'off'].map(verb => `<button class="menu_button pp-story-verb" data-verb="${verb}">${({ pin: 'Pin…', skip: 'Skip', reroll: 'Reroll', end: 'End', start: 'Start', off: 'Off for this chat' })[verb]}</button>`).join('');
+    const buttons = ['pin', 'skip', 'reroll', 'end', 'start', 'off'].map(verb => `<button type="button" class="menu_button pp-story-verb" data-verb="${verb}">${({ pin: 'Pin…', skip: 'Skip', reroll: 'Reroll', end: 'End', start: 'Start', off: 'Off for this chat' })[verb]}</button>`).join('');
     const notes = model.notes.map(n => `<div class="pp-story-line"><b>Before message ${e(n.message)}:</b> ${e(n.note)} <i>(${e(n.came)})</i></div>`).join('') || '<div class="pp-story-line">None yet.</div>';
     return `<div class="pp-story-panel"><h3>Story</h3>`
         + `<h4>Now</h4>${model.now.map(line => `<div class="pp-story-line">${e(line)}</div>`).join('')}`
-        + `<h4>Her history</h4>${model.unread ? '<div class="pp-story-line">Her last reply has not been read yet.</div>' : ''}<small>Tap a box to correct it; what you set is kept and marked.</small>${rows}`
-        + (model.condition ? `<div class="pp-story-line">${e(model.condition)}</div>` : '')
-        + `<h4>Him</h4>${model.him.map(line => `<div class="pp-story-line">${e(line)}</div>`).join('') || '<div class="pp-story-line">Not met yet.</div>'}<button class="menu_button pp-story-verb" data-verb="rerollhim">Reroll him</button>`
+        + `<h4>Her history</h4>${model.unread ? '<div class="pp-story-line">Her last reply has not been read yet.</div>' : ''}<small>Tap a value to correct it; what you set is kept and marked.</small>${rows}`
+        + `<h4>Him</h4>${model.him.map(line => `<div class="pp-story-line">${e(line)}</div>`).join('') || '<div class="pp-story-line">Not met yet.</div>'}<button type="button" class="menu_button pp-story-verb" data-verb="rerollhim">Reroll him</button>`
         + `<details><summary class="menu_button">Show tonight's plan (spoilers)</summary>${plan}<div class="pp-story-buttons">${buttons}</div></details>`
         + `<details><summary class="menu_button">What the story told the model</summary>${notes}</details>`
         + '<small><a href="#" class="pp-story-raw">raw</a></small></div>';
@@ -6595,13 +6608,18 @@ async function storyOpenPanel() {
             const shown = story().displayState(storyDeck, card, state, storyView(context.chat), storyTurnOptions(card));
             const model = story().panelModel(storyDeck, card, shown.state);
             if (shown.unread) model.unread = true;
+            // in place: the popup stays open and keeps its scroll position (the popup is never closed or completed from here)
+            const scroller = container.closest?.('.popup-content, .popup-body') ?? container.parentElement;
+            const top = scroller?.scrollTop ?? 0;
             container.innerHTML = storyPanelHtml(model);
+            if (scroller) scroller.scrollTop = top;
         };
         render();
         container.addEventListener('click', async (event) => {
             const target = /** @type {HTMLElement} */ (event.target)?.closest?.('button, a');
             if (!target) return;
             event.preventDefault();
+            event.stopPropagation();
             try {
                 if (target.classList.contains('pp-story-cell') || target.classList.contains('pp-story-undo')) {
                     if (target.classList.contains('pp-story-cell')) story().cycleCell(state, target.dataset.item, target.dataset.field);
