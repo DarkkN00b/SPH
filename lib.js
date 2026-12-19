@@ -4663,6 +4663,99 @@ export function addPovAngle(prompt) {
     return tags.join(', ');
 }
 
+/** One woman, as words bring her in: a woman, a blonde woman, another girl, the other woman, a woman's hip (not her
+ * voice or her perfume, which aren't her) */
+const ONE_WOMAN_SAID = /\b(?:a|an|another|one|a second|the other)\s+(?:[\w'’-]+\s+){0,3}?(?:woman|girl|lady)\b(?!['’]s\s+(?:voice|perfume|scent|name|number|laugh|handwriting|smell)\b)/gi;
+/** Women said together: two women, both girls, the two naked women */
+const WOMEN_SAID = /\b(two|both|three|four|five|the two|the three)\s+(?:[\w'’-]+\s+){0,2}?(?:women|girls|ladies)\b/i;
+const WOMEN_NUMBER = { two: 2, both: 2, three: 3, four: 4, five: 5, 'the two': 2, 'the three': 3 };
+
+/**
+ * How many women some words put in a picture: those it names (of the names given), and each one it brings in as "a
+ * woman", "a blonde woman", "another girl" (two of those are two women: "a man's hand on a woman's hip, a blonde woman
+ * kneeling behind her"), or "two women". "Her" and "the woman" are someone already there and add no one.
+ * @param {string} text A description, or a prompt's closing sentence
+ * @param {string[]} [names] The women it may name, each with the names they go by
+ * @returns {number}
+ */
+export function womenSaid(text, names = []) {
+    const said = String(text ?? '');
+    const together = said.match(WOMEN_SAID);
+    const named = [...new Set(names.map(String).filter(Boolean))]
+        .filter(name => new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(said)).length;
+    return Math.max(together ? WOMEN_NUMBER[together[1].toLowerCase()] ?? 2 : 0, named + (said.match(ONE_WOMAN_SAID) ?? []).length);
+}
+
+/**
+ * How many women a picture has, as far as the extension can know it beyond the writer's count tags: the women with
+ * a base prompt who are in it as more than a hand or their own eyes, or, when the description brings in two or more
+ * women, as many as the writer's own words or the base prompts back it up with (its closing sentence telling of two
+ * women, two women in it with base prompts, or its own count). The writer's "1girl, 1boy, 1other" for "a man's hand on
+ * a woman's hip, a blonde woman kneeling behind her … her lips around his cock", its sentence telling of a
+ * purple-haired woman and a blonde one, drew one woman with both women's hair (Tash's photo, 2026-12-19).
+ * @param {{ description?: string, prompt?: string, names?: string[], inFrame?: number }} facts prompt: the writer's
+ *   (its closing sentence and count tags); names: the women the description may name; inFrame: how many women with a
+ *   base prompt are in it whole, cropped or seen from behind
+ * @returns {number} 0 when nothing says more than one
+ */
+export function womenInPicture({ description = '', prompt = '', names = [], inFrame = 0 } = {}) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const sentence = start < 0 ? '' : all.slice(start).join(', ');
+    const counted = tags.filter(tag => COUNT_TAG.test(tag)).reduce((sum, tag) => sum + [...tag.matchAll(/(\d+)\+?\s*girls?\b/gi)].reduce((n, match) => n + Number(match[1]), 0), 0);
+    const told = womenSaid(description, names);
+    const backed = told >= 2 ? Math.min(told, Math.max(womenSaid(sentence), inFrame, counted)) : 0;
+    const women = Math.max(inFrame, backed);
+    return women >= 2 ? women : 0;
+}
+
+/**
+ * The people count with every woman in the picture counted: when the extension knows more women are in it than the
+ * writer counted (see womenInPicture), its girls' count says so, and a writer's "1other" (someone it couldn't tell)
+ * is one of them. Without it the count kept one woman, and the negative prompt's multiple girls took the other out.
+ * @param {string} prompt
+ * @param {number} women How many women are in it; 0 leaves the count as it is
+ * @returns {string}
+ */
+export function countWomen(prompt, women) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const girls = tags.filter(tag => COUNT_TAG.test(tag)).reduce((sum, tag) => sum + [...tag.matchAll(/(\d+)\+?\s*girls?\b/gi)].reduce((n, match) => n + Number(match[1]), 0), 0);
+    if (!(women > girls)) {
+        return String(prompt ?? '');
+    }
+    const tag = women >= 6 ? '6+girls' : `${women}girls`;
+    let spare = women - girls;
+    let placed = false;
+    const kept = [];
+    for (const own of tags) {
+        if (COUNT_TAG.test(own) && /^\d+\+?\s*girls?$/i.test(own)) {
+            if (!placed) {
+                kept.push(tag);
+                placed = true;
+            }
+            continue;
+        }
+        const other = own.match(/^(\d+)\s*others?$/i);
+        if (other && spare > 0) {
+            const left = Number(other[1]) - Math.min(Number(other[1]), spare);
+            spare -= Number(other[1]) - left;
+            if (left > 0) {
+                kept.push(`${left}other${left > 1 ? 's' : ''}`);
+            }
+            continue;
+        }
+        kept.push(own);
+    }
+    if (!placed) {
+        const first = kept.findIndex(own => COUNT_TAG.test(own));
+        kept.splice(first < 0 ? 0 : first, 0, tag);
+    }
+    return [...kept, ...(start < 0 ? [] : all.slice(start))].join(', ');
+}
+
 /**
  * Negative tags that keep a picture to the people its count tags give: no second man in the background, no
  * man at all in a picture of women with nothing of a man in it, no second panel; and a man's dark skin off a
@@ -4687,7 +4780,11 @@ export function getPeopleGuards(prompt) {
     if (boys === 1) {
         add('multiple boys');
     }
-    if (girls === 1) {
+    // (never when its own closing sentence tells of two women: the guard took the second woman out of Tash's photo
+    // of Amber, and the two were drawn as one, 2026-12-19)
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    if (girls === 1 && womenSaid(start < 0 ? '' : all.slice(start).join(', ')) < 2) {
         add('multiple girls');
     }
     if (girls + boys > 0) {

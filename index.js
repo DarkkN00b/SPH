@@ -60,6 +60,8 @@ import {
     fixCamera,
     kindTagsFor,
     croppedMan,
+    countWomen,
+    womenInPicture,
     colorsFromMessage,
     fixLookTags,
     fixSelfiePhone,
@@ -2055,6 +2057,14 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         // ...so it's a plain photo of him, not a man's pov: his eyes on the camera stay (they were dropped as hers)
         cameraMode = 'other';
     }
+    // How many women are in it, when the description and the writer's own words, or the base prompts, say more than one:
+    // the count says so then, and no multiple girls in the negative takes one out (see womenInPicture)
+    const women = !!body && tagModel ? womenInPicture({
+        description: marker.description,
+        prompt: body,
+        names: bases.filter(base => guessGender(base.prompt) === 'female').flatMap(base => getNameVariants(String(base.name ?? ''))),
+        inFrame: bases.filter(base => guessGender(base.prompt) === 'female' && ['', 'body'].includes(framing[base.avatar] ?? '')).length,
+    }) : 0;
     // Her own shot in sex she can't take from her own eyes or at arm's length (under him, held against the wall): it's
     // drawn from the side, both of them in it, his face out of it. Decided here, so the camera's steps follow it: they
     // made it her selfie or her view, then herShotInSex took that out again; her looks are whole, his face goes
@@ -2186,6 +2196,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // A writer's note about someone's framing that leaked in as a tag ("john: silhouette"), first: "John with
             // clenched teeth" read as the start of the sentences, and every step before it took the tags after it for sentence
             ['dropFramingLeaks', prompt => dropFramingLeaks(prompt, [String(personaSubject()?.name ?? getContext().name1 ?? ''), ...bases.map(base => String(base.name ?? ''))])],
+            // Every woman in it counted (2girls, a writer's 1other among them), before any step reads the count
+            ['countWomen', prompt => countWomen(prompt, women)],
             // Her own view by the writer's sentence, without its tag: decided first, so the camera's steps follow it
             // (they made it her selfie, then this added her view beside it)
             ['herOwnEyes', (prompt) => {
