@@ -557,7 +557,7 @@ export function firstOf(beat, L, bare, key = null) {
  */
 export function rollMan(deck, { rng, bull = false, name = '', cardLooks = '', memory = {}, herAge = 0, her = null }) {
     const man = rollManBase(deck, { rng, bull, name, cardLooks, memory, herAge });
-    if (!obj(her) || !Array.isArray(her.likes) || !her.likes.length) return man;
+    if (!herValuesOk(her) || !her.likes.length) return man;
     return herOnMan(deck, man, her, seededRandom(Math.floor(rng() * 4294967296)), { bull, memory, ctx: { mode: bull ? 'with' : 'away', herAge: herAge >= 30 ? 'thirty plus' : 'under thirty' } });
 }
 function rollManBase(deck, { rng, bull = false, name = '', cardLooks = '', memory = {}, herAge = 0 }) {
@@ -650,6 +650,13 @@ export function herValues(her) {
     const v = (s) => (obj(her?.slots?.[s]) && typeof her.slots[s].v === 'string' ? her.slots[s].v : null);
     return { likes: [v('like1'), v('like2')].filter(Boolean), leadIn: v('leadIn'), lead: v('lead'), tone: v('tone'), fav: [v('fav1'), v('fav2'), v('fav3')].filter(Boolean),
         favNot: v('favNot'), pos: [v('pos1'), v('pos2')].filter(Boolean), posNot: v('posNot'), finish: v('finish'), voice: v('voice'), after: v('after'), curious: v('curious') };
+}
+/** Is a meeting's copy of her block of the right shape: three lists of text, the rest text or null */
+export function herValuesOk(v) {
+    if (!obj(v)) return false;
+    const list = (x) => Array.isArray(x) && x.length <= 3 && x.every(y => typeof y === 'string');
+    const one = (x) => x === null || typeof x === 'string';
+    return list(v.likes) && list(v.fav) && list(v.pos) && ['leadIn', 'lead', 'tone', 'favNot', 'posNot', 'finish', 'voice', 'after', 'curious'].every(k => one(v[k]));
 }
 /** Her lead-in, lead and tone as tag weights for a night's draws */
 export function herBoost(deck, her) {
@@ -916,7 +923,8 @@ export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, m
     const how = pins.how ?? (howOpt ? howFarOf(howOpt) : (rng() < 0.3 ? 'kiss' : 'all'));
     const kissOnly = how === 'kiss';
     // her block (a meeting planned since it exists): her lead-in, lead and tone weigh on the draws; your pins still win
-    const H = obj(her) ? herPrefer(deck, her, L) : null;
+    if (her !== null && !herValuesOk(her)) her = null;
+    const H = her ? herPrefer(deck, her, L) : null;
     const boost0 = manBoost(deck, man);
     if (H) for (const [tag, f] of Object.entries(herBoost(deck, her))) boost0[tag] = (boost0[tag] ?? 1) * f;
     const boost = { ...boost0, ...(pins.slow ? { slow: 3 } : {}) };
@@ -1056,8 +1064,8 @@ export function insertAsks(deck, plan, arc, { rng, bull, memory = {}, midScene =
             if (b.kind === 'finish') { out.push({ ...b, item: { id: 'card-finish', text: '' } }); continue; }
             if (b.kind === 'bare') { plan.bare = false; continue; }
             if (b.kind === 'inside') continue;
-            const alt = b.kind === 'foreplay' ? draw(deck.tables.foreplay.filter(x => !open({ kind: 'foreplay', item: x, tag: x.act ?? null }).length), { rng, memory, ctx: { mode: bull ? 'with' : 'away', kissOnly: plan.kissOnly }, ...(obj(plan.her) ? { prefer: herPrefer(deck, plan.her, L) } : {}) }) : null;
-            if (alt) { out.push({ ...b, item: alt, tag: alt.act ?? null, ...(obj(plan.her) ? { notFav: alt.id === plan.her.favNot } : {}) }); continue; }
+            const alt = b.kind === 'foreplay' ? draw(deck.tables.foreplay.filter(x => !open({ kind: 'foreplay', item: x, tag: x.act ?? null }).length), { rng, memory, ctx: { mode: bull ? 'with' : 'away', kissOnly: plan.kissOnly }, ...(herValuesOk(plan.her) ? { prefer: herPrefer(deck, plan.her, L) } : {}) }) : null;
+            if (alt) { out.push({ ...b, item: alt, tag: alt.act ?? null, ...(herValuesOk(plan.her) ? { notFav: alt.id === plan.her.favNot } : {}) }); continue; }
             plan.capped = closed ?? fs[0];
             out.push(plan.beats[plan.beats.length - 1]);
             break;
@@ -1929,7 +1937,7 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
 function herLines(deck, card, state, beat, v, mode, place, limits) {
     const plan = state.plan;
     const her = plan?.her;
-    if (!obj(her) || !beat) return [];
+    if (!herValuesOk(her) || !beat) return [];
     const say = (table, id) => { const x = item(deck, table, id); return x ? clean(fill(mode === 'with' ? (x.with ?? x.text) : x.text, v), { normal: !card.bull }) : ''; };
     const line = (s) => (s ? `${cap(s)}.` : '');
     const out = [];
@@ -1997,7 +2005,7 @@ export function fitBeat(deck, beat, place, limits, mode, plan = {}) {
         .filter(i => !(beat.kind === 'after' && !(i.when?.after ?? ['meeting']).includes(beat.branch ? 'branch' : 'meeting')))
         .filter(i => !(beat.kind === 'redirect' && ['stop', 'talk'].includes(i.follow)) && !(['foreplay'].includes(beat.kind) && (i.act ?? null) !== (beat.tag ?? null)));
     // her block: what she avoids only when nothing else fits; a favourite of hers first among equals
-    const H = obj(plan.her) ? plan.her : null;
+    const H = herValuesOk(plan.her) ? plan.her : null;
     const avoid = H ? [H.favNot, H.posNot] : [];
     const fav = H ? [...(H.fav ?? []), ...(H.pos ?? [])] : [];
     const pool = H && fits.some(i => !avoid.includes(i.id)) ? fits.filter(i => !avoid.includes(i.id)) : fits;
@@ -2317,7 +2325,7 @@ function startMeeting(deck, card, state, { rng, messageId, midScene, recent = []
         state.memory.recent = rolls.meetings[n].recent;
         if (!state.men[key]) {
             if (!rolls.men[key]) {
-                const likes = obj(rolls.meetings[n].her) ? rolls.meetings[n].her : null;
+                const likes = herValuesOk(rolls.meetings[n].her) ? rolls.meetings[n].her : null;
                 rolls.men[key] = rollMan(deck, { rng: seededRandom(hash32(`${state.seed}|man|${key}|${rolls.menRerolls?.[key] ?? 0}`)), bull: card.bull, name: who.name, cardLooks: who.looks, memory: state.memory, herAge: card.age, her: likes });
                 if (likes && validHer(rolls.her)) markHer(rolls.her, ['like1', 'like2']);
             }
@@ -2350,7 +2358,7 @@ function startMeeting(deck, card, state, { rng, messageId, midScene, recent = []
     // the chat began at the night of their first time (GREETING_STAGES): its first meeting may go as far as that
     const firstNight = n === 0 && greetingStage(card, state.greeting).firstNight;
     const pins0 = firstNight ? { ...state.pins, how: state.pins?.how ?? 'all', firstNight: true } : state.pins;
-    state.plan = buildPlan(deck, card, state.arc, { rng: planRng, man: state.man, memory: state.memory, pins: pins0, midScene, place: state.place, her: obj(rolls?.meetings?.[n]?.her) ? rolls.meetings[n].her : null });
+    state.plan = buildPlan(deck, card, state.arc, { rng: planRng, man: state.man, memory: state.memory, pins: pins0, midScene, place: state.place, her: herValuesOk(rolls?.meetings?.[n]?.her) ? rolls.meetings[n].her : null });
     if (firstNight) state.plan.firstNight = true;
     state.plan.n = n;
     if (bfDone.length) state.plan.bfDone = bfDone;
@@ -2422,7 +2430,7 @@ function applyPins(deck, card, state, rng) {
     if (pins.photos === false) p.photos = {};
     if (pins.slow) {
         // more time before the next step, never before the kiss is asked
-        const f = draw(deck.tables.foreplay.filter(x => !x.act && (!p.kissOnly || x.kissNight)), { rng, memory: state.memory, ctx: { mode: card.bull ? 'with' : 'away', kissOnly: p.kissOnly }, ...(obj(p.her) ? { prefer: herPrefer(deck, p.her, state.arc.ledger) } : {}) });
+        const f = draw(deck.tables.foreplay.filter(x => !x.act && (!p.kissOnly || x.kissNight)), { rng, memory: state.memory, ctx: { mode: card.bull ? 'with' : 'away', kissOnly: p.kissOnly }, ...(herValuesOk(p.her) ? { prefer: herPrefer(deck, p.her, state.arc.ledger) } : {}) });
         if (f) {
             const beat = { kind: 'foreplay', item: f, min: 1, tag: null, done: null };
             const needs = needsOf(beat, state.arc, p.bare, manKey(state.man), { card });
@@ -2438,7 +2446,7 @@ function applyPins(deck, card, state, rng) {
     }
     if (pins.how && pins.how !== p.how) {
         const done = p.beats.slice(0, p.at);
-        const fresh = buildPlan(deck, card, state.arc, { rng, man: state.man, memory: state.memory, pins: { how: pins.how }, midScene: true, place: state.place, her: obj(p.her) ? p.her : null });
+        const fresh = buildPlan(deck, card, state.arc, { rng, man: state.man, memory: state.memory, pins: { how: pins.how }, midScene: true, place: state.place, her: herValuesOk(p.her) ? p.her : null });
         state.plan = { ...fresh, beats: [...done, ...fresh.beats.filter(b => b.kind !== 'arrive')], at: done.length, firstMeeting: p.firstMeeting, started: p.started, seen: p.seen ?? [], tellAfter: p.tellAfter ?? [] };
     }
     state.pins = {};
@@ -2700,6 +2708,7 @@ function validPlan(p) {
         }
     }
     for (const k of ['photos']) if (p[k] !== undefined && !obj(p[k])) return false;
+    if (p.her !== undefined && !herValuesOk(p.her)) return false;
     for (const k of ['seen', 'tellAfter', 'tellNow', 'firsts', 'setAside']) if (p[k] !== undefined && (!Array.isArray(p[k]) || !p[k].every(x => typeof x === 'string'))) return false;
     return true;
 }
