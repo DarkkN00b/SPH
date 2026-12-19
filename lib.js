@@ -8928,7 +8928,10 @@ export const LORA_PRESETS = [
     // Pulling out right after he came inside her (civitai.com/models/467896, AnimaV5): a string of cum from her to his tip;
     // without it cum only dripped out of her (2 seeds of 2). Its triggers as its page gives them: ctrail_a, pulling out
     // penis, cum string for all, then vtp_a from her pussy, atp_a from her ass, mtp_a from her mouth; 0.8 to 1
-    { label: 'Cum Trail', match: /cum[\s_-]*trail|ctrail/i, architecture: 'anima',
+    // No longer added by itself (2026-12-19): the cum string it is for was clearly better in 2 of 2, but with it her pussy was
+    // drawn huge and gaping with a low close camera in 2 of 2, the look the user rejected when PS1 was retired. It could come
+    // back at a lower strength if that is tested; Cum Bubbles' "pulling out = 0" stays as it was
+    { label: 'Cum Trail', match: /cum[\s_-]*trail|ctrail/i, architecture: 'anima', retired: true,
         when: ['pulling out', 'pulling out penis'].flatMap(out => ['cum in pussy', 'cumdrip', 'cum string', 'cum in ass', 'cum in mouth'].map(cum => `${out} + ${cum}`)).join(', '),
         add: 'ctrail_a, pulling out penis, penis, cum string; cum in pussy, cumdrip = vtp_a, after sex; cum in ass = atp_a, after anal; cum in mouth = mtp_a, after oral',
         strength: 0.9 },
