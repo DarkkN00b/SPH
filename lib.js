@@ -3222,21 +3222,21 @@ export function addSexHeat(prompt, description = '') {
     const bounce = level !== 'soft' && tags.some(tag => BOUNCING.test(tag)) && !tags.some(tag => NO_BOUNCE.test(tag))
         && tags.some(tag => /^(?:nude|completely nude|topless|breasts out|nipples|bare breasts|breasts)$/i.test(tag)) ? ['bouncing breasts'] : [];
     // Him inside her where it shows: her lips stretched round him. In the user's Ayla chat it sat beside her pussy, dry;
-    // these tags and this sentence drew both (2026-12-17). (His cock wet with her is wetCock's, after the condom steps:
-    // said here, a bare cock got "glistening wet" and the condom went on it later)
+    // this sentence drew both (2026-12-17; its tags `vulva` and `pussy grip` went 2026-12-19: vulva was the retired PS1 LoRA's
+    // trigger, and with the tag alone her pussy was drawn larger or more open in 2 of 6 pairs, no different in 4 of 6; the
+    // grip tags were the retired Pussy Grip LoRA's, and so was `anal grip` for his ass). (His cock wet with her is wetCock's,
+    // after the condom steps: said here, a bare cock got "glistening wet" and the condom went on it later)
     const pov = tags.some(tag => POV_TAG.test(tag));
     const inside = level !== 'soft' && !anal && tags.some(tag => /^(?:vaginal|sex|sex from behind|doggystyle|missionary|cowgirl position|reverse cowgirl position|mating press|prone bone|standing sex)$/i.test(tag))
         && (shown || (pov && tags.some(tag => BOUNCING.test(tag) || /^(?:prone bone|all fours|on all fours)$/i.test(tag))));
     const stretched = inside && !all.some(piece => /\bstretched\b[^.]*\baround\b/i.test(piece))
         ? ['Her pussy lips are stretched tight around his cock.'] : [];
-    // (and in his ass where it shows, her ring gripping him: the Pussy Grip LoRA's anal grip)
-    const inAss = level !== 'soft' && anal && (tags.some(tag => /^anal$/i.test(tag)) || analSaid) && pov && tags.some(tag => BACK_TO_HIM.test(tag));
     // A sex position with a man in it is sex, his cock in her: the writer's "doggystyle, sex from behind" with neither drew her
     // alone on all fours (the user's Ayla chat, 2026-12-17)
     const posed = tags.some(tag => /^(?:doggystyle|sex from behind|missionary|cowgirl position|reverse cowgirl position|girl on top|mating press|prone bone|standing sex|spooning|amazon position|full nelson|suspended congress|leg lock)$/i.test(tag))
         && (facts.man || tags.some(tag => /^hetero$/i.test(tag))) && !tags.some(tag => /^(?:fellatio|deepthroat|paizuri|handjob|footjob|cunnilingus|anilingus|grinding|clothed sex|imminent penetration|after sex)$/i.test(tag));
     const act = posed && !tags.some(tag => /^(?:sex|vaginal|anal)$/i.test(tag)) ? ['sex', analSaid ? 'anal' : 'vaginal', 'penis'] : [];
-    const extra = [...act, ...sweat, ...wet, ...bounce, ...(inside ? ['vulva', 'pussy grip'] : []), ...(inAss ? ['anal grip'] : [])].filter(tag => !tags.some(own => own.toLowerCase() === tag));
+    const extra = [...act, ...sweat, ...wet, ...bounce].filter(tag => !tags.some(own => own.toLowerCase() === tag));
     return [...tags, ...extra, ...(start < 0 ? [] : all.slice(start)), ...stretched].join(', ');
 }
 
