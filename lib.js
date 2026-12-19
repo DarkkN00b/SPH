@@ -8866,9 +8866,14 @@ export const LORA_PRESETS = [
         wasWhen: ['female pov'] },
     // Fingers sinking into what they grab (civitai.com/models/894348, vAnima): each part has its own triggers. At 0.8
     // the hair drifted greenish; 0.6 squeezed as well
-    { label: 'Squishy', match: /squish/i, architecture: 'anima',
+    // No longer added by itself (2026-12-19): drawn with and without on 4 pairs, no worthwhile difference in 3 and a slight gain
+    // in 1, and it added a second hand where the scene has one and lost her hands on his forearms once; an earlier test: mixed
+    // over 4 pairs, her hand on his shaft lost once. It keeps its role (body) for one put back by hand
+    { label: 'Squishy', match: /squish/i, architecture: 'anima', retired: true,
         when: SQUISHY_PARTS.map(([tags]) => tags).join(', '), add: SQUISHY_PARTS.map(([tags, triggers]) => `${tags} = ${triggers}`).join('; '), strength: 0.6,
-        wasWhen: ['grabbing another\'s breast, grabbing another\'s breasts, grabbing own breast, grabbing own breasts, hand on another\'s breast, hands on another\'s breast, hands on another\'s breasts, hand on breast, hands on breasts, breast grab, breast hold, groping, grabbing another\'s ass, grabbing own ass, hand on another\'s ass, hands on another\'s ass, ass grab, grabbing another\'s thigh, grabbing own thigh, hand on another\'s thigh, hands on another\'s thighs, thigh grab'] },
+        wasWhen: ['grabbing another\'s breast, grabbing another\'s breasts, grabbing own breast, grabbing own breasts, hand on another\'s breast, hands on another\'s breast, hands on another\'s breasts, hand on breast, hands on breasts, breast grab, breast hold, groping, grabbing another\'s ass, grabbing own ass, hand on another\'s ass, hands on another\'s ass, ass grab, grabbing another\'s thigh, grabbing own thigh, hand on another\'s thigh, hands on another\'s thighs, thigh grab'],
+        // (the first version's tags, which a list never touched since still has: they move on, so the list can lose it as one that was never changed)
+        wasAdd: ['grabbing another\'s breast, grabbing another\'s breasts, grabbing own breast, grabbing own breasts, hand on another\'s breast, hands on another\'s breast, hands on another\'s breasts, hand on breast, hands on breasts, breast grab, breast hold, groping = breast grab, fingers_sinking_in_breast, breast_grab_skindentation; grabbing another\'s ass, grabbing own ass, hand on another\'s ass, hands on another\'s ass, ass grab = ass grab, fingers_sinking_in_ass, ass_grab_skindentation; grabbing another\'s thigh, grabbing own thigh, hand on another\'s thigh, hands on another\'s thighs, thigh grab = thigh grab, fingers_sinking_in_thigh, thigh_grab_skindentation'] },
     // Breasts sagging apart with their weight (civitai.com/models/139131, anima-v4.1, by Hanging Breasts' author).
     // The only one that spread them to the sides when she lies on her back, so it's used lying down. Elsewhere it
     // stretched them bigger (leaning over him they went round as balloons), and in her own view it drew a man in
@@ -9241,8 +9246,9 @@ export const RETIRED_AT_FIRST = ['Ass Grab', 'Pubic hair slider', 'Breast size s
 
 /**
  * The list without the built-in LoRAs that aren't added any more, when they still are as they were put in: one whose
- * fields someone changed stays, and so does one put back by hand after it was taken out (done). A missing "Add to the
- * prompt" and an empty one are the same (Pussy Grip has none, and the list's + and a saved field both write an empty one).
+ * fields someone changed stays, and so does one put back by hand after it was taken out (done). An older default of
+ * its fields (was, wasWhen, wasAdd) counts as put in, and a missing "Add to the prompt" and an empty one are the same
+ * (Pussy Grip has none, and the list's + and a saved field both write an empty one).
  * @param {any[]} added The LoRAs in the list
  * @param {string[]} [done] Labels of those already taken out of this list once, which are left alone
  * @returns {{ loras: any[], dropped: string[], labels: string[] }} dropped: the names of those taken out; labels: every
@@ -9252,8 +9258,14 @@ export function dropRetiredLoras(added, done = []) {
     const dropped = [];
     const before = new Set(Array.isArray(done) ? done : []);
     const loras = (Array.isArray(added) ? added : []).filter((lora) => {
-        const preset = findLoraPreset(lora?.name, lora?.architecture);
-        const untouched = preset && isRetired(preset.label) && !before.has(preset.label) && lora.when === preset.when && (lora.add ?? '') === (preset.add ?? '') && Number(lora.strength) === preset.strength;
+        const found = findLoraPreset(lora?.name, lora?.architecture);
+        const preset = found && LORA_PRESETS.find(item => item.label === found.label);
+        // (as put in: its fields are the preset's, or an older default of them that was never changed, which updatePresetLoras
+        // moves on only once for each set of values: a list checked before wasAdd was written still has the older tags)
+        const same = (/** @type {any} */ value, /** @type {any} */ now, /** @type {any[] | undefined} */ was) => value === now || !!was?.includes(value);
+        const untouched = preset && isRetired(preset.label) && !before.has(preset.label)
+            && same(String(lora.when ?? '').trim(), preset.when.trim(), preset.wasWhen) && same(String(lora.add ?? '').trim(), String(preset.add ?? '').trim(), preset.wasAdd)
+            && same(Number(lora.strength), preset.strength, preset.was);
         if (untouched) {
             dropped.push(lora.name);
         }
