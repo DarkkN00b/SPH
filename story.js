@@ -3304,7 +3304,7 @@ export function herModel(deck, card, state) {
     const st = her.card?.status;
     const why = typeof her.card?.why === 'string' ? her.card.why : '';
     const cardLine = st === 'done' ? (some ? 'Her card was read: what it says is used where nothing was in play yet; the rest is rolled or set by you.' : 'Her card was read; it says none of these, so they are rolled or set by you.')
-        : st === 'asked' ? 'Her card is being read; until then these are rolled.' : st === 'failed' ? `Her card could not be read${why ? ` (${why})` : ''}; these are rolled or set by you.` : 'Her card has not been read yet; these are rolled.';
+        : st === 'asked' ? 'Her card is being read; until then these are rolled.' : st === 'waiting' ? 'Her card will be read again in a moment, once no reply is being written; until then these stay as they are.' : st === 'failed' ? `Her card could not be read${why ? ` (${why})` : ''}; these are rolled or set by you.` : 'Her card has not been read yet; these are rolled.';
     return { rows, card: cardLine, note: 'A change counts from her next meeting on.' };
 }
 /** Her block in one short line (/ppstory show) */

@@ -781,8 +781,9 @@ function storePhoto(message, swipeId, marker, picture) {
  * @returns {Promise<string>}
  */
 function askPromptModel(systemPrompt, prompt, maxTokens, options = {}) {
-    // One request at a time: some services (Kyrune) refuse a second one while the first is being written
-    const run = modelQueue.then(() => askWhenFree(systemPrompt, prompt, maxTokens, options));
+    // One request at a time: some services (Kyrune) refuse a second one while the first is being written. options.when:
+    // asked when the request's turn comes; false, and it gives way unsent (resolves to null)
+    const run = modelQueue.then(() => (typeof options.when === 'function' && !options.when() ? null : askWhenFree(systemPrompt, prompt, maxTokens, options)));
     modelQueue = run.catch(() => {});
     return run;
 }
@@ -6337,51 +6338,193 @@ function storyKinksText() {
 }
 /** An ask that never came back (the page was closed meanwhile) is asked again after this long */
 const STORY_HER_STALE = 10 * 60 * 1000;
+/** After a chat is opened, her card's form waits this long before it looks whether the chat is idle; then it looks again every STORY_HER_RECHECK */
+const STORY_HER_SETTLE = 4000;
+const STORY_HER_RECHECK = 3000;
+/** The model was busy (most likely writing a reply): asked again after this long, at most this many times per chat and session */
+const STORY_HER_BUSY_WAIT = 30 * 1000;
+const STORY_HER_BUSY_TRIES = 3;
+/** The longest a reply waits for her card's form when its request is already out; then the form is dropped and asked again later */
+const STORY_HER_WAIT_MAX = 60 * 1000;
+/** A start without SillyTavern's own mark on the page (body data-generating) counts this long (a slash command ends one with no end event) */
+const STORY_GEN_MARK_WAIT = 15 * 1000;
+/** When SillyTavern last started a generation (a reply, a swipe, a continue, a quiet one; not a dry run), 0 when it ended or stopped */
+let storyGenStarted = 0;
+/** Her card's form waiting for the chat to be idle: { chatId, force } (a second ask for the same chat joins it) */
+let storyHerWanted = null;
+/** Her card's form in the request queue or out: { chatId, force, controller, sentAt, promise } */
+let storyHerOut = null;
+let storyHerTimer = null;
+/** Busy answers per chat this session */
+const storyHerBusy = new Map();
+/** The open panel's redraw when her card's answer comes (set while the panel is open) */
+let storyPanelHerHook = null;
+/** GENERATION_STARTED / ENDED / STOPPED: a form waiting for the chat to be idle looks again when one ends */
+function storyOnGeneration(started, dryRun = false) {
+    if (started) {
+        if (!dryRun) storyGenStarted = Date.now();
+        return;
+    }
+    storyGenStarted = 0;
+    if (storyHerWanted) storyHerLater(STORY_HER_RECHECK);
+}
+/** Is a generation running: SillyTavern's own mark on the page, else (no page, or before the mark is set) a start not yet ended */
+function storyGenerating() {
+    const data = typeof document !== 'undefined' ? document.body?.dataset : undefined;
+    if (data?.generating === 'true') return true;
+    return storyGenStarted > 0 && (!data || Date.now() - storyGenStarted < STORY_GEN_MARK_WAIT);
+}
+/** The chat is not idle: a generation runs, or a reply's sheets are being written (they go before her card's form) */
+function storyHerBlocked() {
+    return storyGenerating() || (typeof getChatSheetJobs === 'function' && getChatSheetJobs().length > 0);
+}
+function storyHerLater(ms) {
+    if (storyHerTimer) clearTimeout(storyHerTimer);
+    storyHerTimer = setTimeout(() => {
+        storyHerTimer = null;
+        storyHerKick();
+    }, ms);
+}
+/**
+ * Her card is to be read for the open chat (force: you asked to read it again). Never sent at once and never beside a
+ * reply: it waits until no generation runs and the reply's sheets are written, then goes into the request queue behind
+ * them; at its turn there it gives way again if a generation has started meanwhile. Asked twice before it is sent or
+ * while it is out: one request.
+ */
+function storyHerWant({ force = false, delay = 0 } = {}) {
+    if (!storyOn()) return;
+    const chatId = getContext().getCurrentChatId?.();
+    if (storyHerOut && storyHerOut.chatId === chatId) {
+        storyHerOut.force ||= force;
+        return;
+    }
+    if (storyHerWanted && storyHerWanted.chatId === chatId) storyHerWanted.force ||= force;
+    else storyHerWanted = { chatId, force };
+    storyHerLater(delay);
+}
+function storyHerKick() {
+    const want = storyHerWanted;
+    if (!want || storyHerOut) return;
+    // another chat by now: it is asked again when it is opened
+    if (getContext().getCurrentChatId?.() !== want.chatId) {
+        storyHerWanted = null;
+        return;
+    }
+    if (storyHerBlocked()) {
+        storyHerLater(STORY_HER_RECHECK);
+        return;
+    }
+    storyHerWanted = null;
+    storyHerSend(want.force);
+}
+/** A reply about to be generated (onBeforeReply) waits for her card's form when its request is out, at most STORY_HER_WAIT_MAX */
+async function storyHerSettle() {
+    const out = storyHerOut;
+    if (!out?.sentAt || !out.promise) return;
+    try {
+        toastr.info('Waiting a moment: her card is being read…', TOAST_TITLE, { timeOut: 4000 });
+        let timer = null;
+        const back = await Promise.race([out.promise.then(() => true, () => true), new Promise(resolve => { timer = setTimeout(() => resolve(false), STORY_HER_WAIT_MAX); })]);
+        clearTimeout(timer);
+        // too long: dropped (as if the model were busy), asked again later when the chat is idle
+        if (!back) {
+            out.busy = true;
+            out.controller.abort();
+        }
+    } catch (error) {
+        console.error(LOG_PREFIX, 'Story', error);
+    }
+}
 /**
  * Her card, read once per chat with Story on (force: you asked to read it again): one fixed form, one model call in the
- * extension's request queue, never awaited by a reply. The answer is checked strictly; refused or missing, the rolled
- * block stays as it is. Never throws.
+ * extension's request queue, sent only when the chat is idle (storyHerWant). The answer is checked strictly; refused or
+ * missing, the rolled block stays as it is. Never throws.
  */
-async function storyHerAsk(card, state, { force = false } = {}) {
+async function storyHerSend(force) {
     try {
-        if (!storyOn() || !storyDeck || !storyActiveFor(card, state) || typeof askPromptModel !== 'function') return;
+        if (!storyOn() || !storyDeck || typeof askPromptModel !== 'function') return;
+        const context = getContext();
+        const card = storyCard();
+        const state = card?.facts ? context.chatMetadata?.[story().STORY_KEY] : null;
+        if (!storyActiveFor(card, state)) return;
         const her = story().ensureHer(storyDeck, card, state);
         const status = her?.card?.status;
-        if (!her || (!force && !(status === 'none' || (status === 'asked' && Date.now() - (Number(her.card.at) || 0) > STORY_HER_STALE)))) return;
-        const context = getContext();
+        if (!her || (!force && !(status === 'none' || status === 'waiting' || (status === 'asked' && Date.now() - (Number(her.card.at) || 0) > STORY_HER_STALE)))) return;
         const character = context.groupId ? null : context.characters?.[context.characterId];
         if (!character) return;
         const chatId = context.getCurrentChatId?.();
-        her.card = { ...her.card, status: 'asked', at: Date.now() };
-        saveStory();
+        const before = her.card;
         const name = String(character.name ?? card.name ?? '');
         let text = [character.description, character.personality].map(part => String(part ?? '').trim()).filter(Boolean).join('\n\n').replace(/\{\{char\}\}|<char>/gi, name);
         if (typeof context.substituteParams === 'function') text = context.substituteParams(text);
         const request = story().herFormRequest(storyDeck, { name, card: text.slice(0, 12000), kinks: storyKinksText() });
-        let reply = '';
+        const out = { chatId, force, controller: new AbortController(), sentAt: 0, busy: false, promise: null };
+        storyHerOut = out;
+        let reply = null;
         let failed = '';
         try {
             const profileId = (typeof trackerProfileId === 'function' && trackerProfileId()) || (typeof promptProfileId === 'function' ? promptProfileId() : '');
-            reply = await askPromptModel(request.systemPrompt, request.prompt, request.maxTokens, { profileId });
+            out.promise = askPromptModel(request.systemPrompt, request.prompt, request.maxTokens, {
+                profileId,
+                signal: out.controller.signal,
+                // at its turn in the queue: a generation started meanwhile, or another chat is open: it gives way unsent
+                when: () => {
+                    if (storyHerBlocked() || getContext().getCurrentChatId?.() !== chatId) return false;
+                    out.sentAt = Date.now();
+                    her.card = { ...her.card, status: 'asked', at: out.sentAt };
+                    saveStory();
+                    return true;
+                },
+                // the model is busy (most likely with a reply): not asked again here, later when the chat is idle
+                onWait: () => {
+                    out.busy = true;
+                    out.controller.abort();
+                },
+            });
+            reply = await out.promise;
         } catch (error) {
             failed = 'no model answered';
-            console.warn(LOG_PREFIX, 'Story: her card could not be read', error);
+            if (!out.busy) console.warn(LOG_PREFIX, 'Story: her card could not be read', error);
+        } finally {
+            if (storyHerOut === out) storyHerOut = null;
         }
+        // gave way unsent, or the model was busy: wanted again (a busy model a few times only)
+        const busy = out.busy && (storyHerBusy.get(chatId) ?? 0) < STORY_HER_BUSY_TRIES;
+        if ((reply === null && !failed) || busy) {
+            if (out.busy) {
+                storyHerBusy.set(chatId, (storyHerBusy.get(chatId) ?? 0) + 1);
+                if (her.card.status === 'asked' && her.card.at === out.sentAt) her.card = before;
+            }
+            storyHerWant({ force: out.force, delay: out.busy ? STORY_HER_BUSY_WAIT : STORY_HER_RECHECK });
+            return;
+        }
+        if (out.busy) failed = 'the model was busy';
         // another chat by now: nothing is taken (this one is asked again once it is open and the ask is old)
         const now = getContext();
         if (now.getCurrentChatId?.() !== chatId || now.chatMetadata?.[story().STORY_KEY] !== state) return;
         const read = failed ? { error: failed } : story().readHerForm(storyDeck, reply);
         const block = story().ensureHer(storyDeck, card, state);
         if (read.said) {
-            story().applyHerForm(storyDeck, card, state, read.said, { force, at: Date.now() });
+            story().applyHerForm(storyDeck, card, state, read.said, { force: out.force, at: Date.now() });
         } else if (block) {
             block.card = { ...block.card, status: 'failed', why: read.error, at: Date.now() };
             console.warn(LOG_PREFIX, `Story: her card's form was not taken (${read.detail ?? read.error})`);
         }
         saveStory();
+        storyPanelHerHook?.();
     } catch (error) {
         console.error(LOG_PREFIX, 'Story', error);
     }
+}
+/** "Read her card again" (the panel, /ppstory readher): her block says it is waiting at once; the form goes when the chat is idle */
+function storyHerAgain(card, state) {
+    const her = story().ensureHer(storyDeck, card, state);
+    if (!her) return;
+    if (!storyHerOut || storyHerOut.chatId !== getContext().getCurrentChatId?.()) {
+        her.card = { ...her.card, status: 'waiting' };
+        saveStory();
+    }
+    storyHerWant({ force: true });
 }
 /** Brings the chat's state to the chat as it now reads (a swipe, an edit, a delete, another chat or branch); never awaited, never throws */
 function storySync(upto = null) {
@@ -6396,7 +6539,6 @@ function storySync(upto = null) {
         if (!storyActiveFor(card, state)) return;
         const result = story().sync(storyDeck, card, state, storyView(context.chat), upto ?? context.chat.length, storyTurnOptions(card));
         storyStripsAll();
-        storyHerAsk(card, state);
         if (result.couldNot) {
             console.warn(LOG_PREFIX, 'Story: that change is further back than the snapshots; replaying the chat from the start, outside the reply');
             const chatId = context.getCurrentChatId?.();
@@ -6419,6 +6561,8 @@ function storySync(upto = null) {
 }
 /** Before each reply (from onBeforeReply, after the sheets it reads are written): the state follows the chat up to this slot, then the note */
 async function storyBeforeReply(type) {
+    // her card's form, if its request is out now, comes back first: never two requests at once (Kyrune refuses the second)
+    await storyHerSettle();
     const context = getContext();
     if (!storyOn() || type === 'quiet' || type === 'impersonate') {
         if (context.extensionPrompts?.[STORY_NOTE_KEY]?.value) setStoryNote('');
@@ -6462,7 +6606,8 @@ async function storyAfterReply(messageId) {
         // the turn is taken in: the note before it and the reply (the same note, replayed from the chat)
         story().sync(storyDeck, card, state, storyView(context.chat), messageId + 1, storyTurnOptions(card));
         storyStripsAll();
-        storyHerAsk(card, state);
+        // her card's form, when not read yet: after this reply's sheets, never ahead of them
+        storyHerWant();
         if (state.reword) {
             console.info(LOG_PREFIX, 'Story: the reply repeated the note; it is reworded next time');
         }
@@ -6534,7 +6679,7 @@ async function storyCommand(text) {
         state.rolls.menRerolls = { ...(state.rolls.menRerolls ?? {}), [key]: (state.rolls.menRerolls?.[key] ?? 0) + 1 };
         command(cmd => ({ ...cmd, rerollhim: true, reroll: true }));
     } else if (verb === 'rerollher') story().rerollHer(storyDeck, card, state);
-    else if (verb === 'readher') await storyHerAsk(card, state, { force: true });
+    else if (verb === 'readher') storyHerAgain(card, state);
     else if (verb === 'skip') command(cmd => ({ ...cmd, pins: { ...(cmd.pins ?? {}), skip: true } }));
     else if (verb === 'pin') command(cmd => ({ ...cmd, pins: { ...(cmd.pins ?? {}), ...(story().readPins(`(${words})`) ?? {}) } }));
     else if (verb === 'ledger') {
@@ -6711,7 +6856,7 @@ async function storyOpenPanel() {
         }
         const state = storyState(card);
         story().sync(storyDeck, card, state, storyView(context.chat), context.chat.length, storyTurnOptions(card));
-        storyHerAsk(card, state);
+        if (storyActiveFor(card, state)) storyHerWant();
         const container = document.createElement('div');
         // which man's history the table shows (the switch); none picked: the man of the current or last meeting
         let shownMan = null;
@@ -6742,8 +6887,8 @@ async function storyOpenPanel() {
                     else story().undoHer(storyDeck, card, state, target.dataset.trait);
                     saveStory();
                 } else if (target.classList.contains('pp-story-verb') && target.dataset.verb === 'readher') {
-                    // the panel shows "being read" at once, and the answer when it comes (if the panel is still open)
-                    storyHerAsk(card, state, { force: true }).then(() => { if (container.isConnected) render(); });
+                    // the panel says it will be read; the answer is drawn in when it comes (if the panel is still open)
+                    storyHerAgain(card, state);
                 } else if (target.classList.contains('pp-story-man')) {
                     shownMan = target.dataset.man || null;
                 } else if (target.classList.contains('pp-story-cell') || target.classList.contains('pp-story-undo')) {
@@ -6810,6 +6955,15 @@ async function initStory() {
     // the state follows the chat: a swipe, an edit, a delete, another chat or a branch (each returns at once when switched off)
     for (const eventName of ['MESSAGE_SWIPED', 'MESSAGE_EDITED', 'MESSAGE_DELETED', 'MESSAGE_UPDATED', 'CHAT_CHANGED', 'CHAT_CREATED']) {
         if (context.eventTypes[eventName]) context.eventSource.on(context.eventTypes[eventName], () => storySync());
+    }
+    // a chat opened: her card's form when the chat is idle (never at once, never beside a reply)
+    for (const eventName of ['CHAT_CHANGED', 'CHAT_CREATED']) {
+        if (context.eventTypes[eventName]) context.eventSource.on(context.eventTypes[eventName], () => storyHerWant({ delay: STORY_HER_SETTLE }));
+    }
+    // a generation running: SillyTavern's start and end (her card's form waits for the end)
+    if (context.eventTypes.GENERATION_STARTED) context.eventSource.on(context.eventTypes.GENERATION_STARTED, (_type, _options, dryRun) => storyOnGeneration(true, dryRun === true));
+    for (const eventName of ['GENERATION_ENDED', 'GENERATION_STOPPED']) {
+        if (context.eventTypes[eventName]) context.eventSource.on(context.eventTypes[eventName], () => storyOnGeneration(false));
     }
     const { SlashCommandParser, SlashCommand, SlashCommandArgument, ARGUMENT_TYPE } = context;
     SlashCommandParser?.addCommandObject?.(SlashCommand.fromProps({
