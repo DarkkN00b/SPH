@@ -1135,6 +1135,26 @@ export function holderFraming(mode, prompt, sender, { female = false, descriptio
     }
     return tags.some(tag => BARING_ACT.test(tag)) || (mode === 'pov' && sender) ? 'pov' : 'hand';
 }
+/** The camera taken back over the shoulder of whoever holds it ("taken over a bare shoulder", "shot over her shoulder"),
+ * not someone looking over her own shoulder, nor his shoulder */
+const SHOT_OVER_SHOULDER = /(?:^\s*|\b(?:taken|shot|seen|snapped|photographed|filmed|held up|held back|from)\s+(?:back\s+)?)over\s+(?!(?:his|him|the man|a man|the guy|a guy)\b|[\w-]+['’]s\b)(?:(?:her|my|a|one|the)\s+)?(?:own\s+)?(?:[\w-]+\s+){0,2}?shoulder\b/i;
+
+/**
+ * Her own photo of the others, taken back over her shoulder: two women in it, the description not naming her or
+ * speaking as her ("taken over a bare shoulder, a man's hand on a woman's hip, a blonde woman kneeling behind her with
+ * her lips around his cock"). It isn't her eyes (female pov looks down her own body) nor a man's (pov drew his view of
+ * a blowjob, Tash's purple hair on the woman giving it); she is only at its edge, her back to it. Not with him inside
+ * someone: shot back over her shoulder, that can be her.
+ * @param {string} description
+ * @param {{ women?: number, named?: boolean, prompt?: string }} [facts] women: how many women are in it (see
+ *   womenInPicture); named: the description names her; prompt: the writer's
+ * @returns {boolean}
+ */
+export function shotPastHer(description, { women = 0, named = false, prompt = '' } = {}) {
+    const said = String(description ?? '');
+    return women >= 2 && !named && !speaksAsSender(said) && SHOT_OVER_SHOULDER.test(said) && !sceneFacts(prompt, said).intercourse;
+}
+
 /**
  * Tags with the first-person ones first (pov, female pov, pov hands), the rest in their order.
  * @param {string[]} tags
@@ -1285,10 +1305,10 @@ export function kindTagsFor(prompt, kindTags, description = '') {
  *   else in it (no one to look at the viewer), and self: whether it's the sender's own view at all (someone else in it
  *   too), which looking down is at herself; alone: only one person is in a picture no one holds the camera for, so it
  *   can be as close as the writer has it; setDown: where a phone set down stands, by the description and the Camera line
- *   (see standsAt)
+ *   (see standsAt); pastHer: her own photo of the others taken back past her shoulder (see shotPastHer), no one's eyes
  * @returns {{ prompt: string, negative: string[] }}
  */
-export function fixCamera(prompt, mode, { female = false, hands = false, own = false, self = own, alone = false, setDown = { description: '', line: '' } } = {}) {
+export function fixCamera(prompt, mode, { female = false, hands = false, own = false, self = own, alone = false, setDown = { description: '', line: '' }, pastHer = false } = {}) {
     // Held by someone, eye contact is with them; propped up, it's between the two in it
     const tags = mode && mode !== 'propped' && !own ? eyesOnCamera(splitTags(prompt)) : splitTags(prompt);
     const shortPhone = tag => PHONE_WORD.test(tag) && tag.split(/\s+/).length <= 7;
@@ -1368,6 +1388,13 @@ export function fixCamera(prompt, mode, { female = false, hands = false, own = f
     if (mode === 'other') {
         // Whoever took it isn't in it: no selfie, and none of their own hands or body
         // (and not posed as one: a woman lying back, looking at the camera, otherwise reaches out to it as if holding it)
+        // Her own photo of the others past her shoulder is no one's eyes either: its pov was a man's view, and with a blowjob
+        // in it the woman nearest the camera had his cock in her mouth (Tash's photo of Amber, 2026-12-19)
+        // ...and the writer's from behind is her back to the camera, not the others': they face it (her shoulder in front
+        // is the sentence's); the phone is in her hand, out of the picture
+        if (pastHer) {
+            return { prompt: dropTags(tags, tag => SELFIE_TAG.test(tag) || /^mirror selfie$/i.test(tag) || POV_TAG.test(tag) || BACK_VIEW.test(tag)).join(', '), negative: ['selfie', 'holding phone', 'pov', 'female pov', 'pov hands'] };
+        }
         return { prompt: dropTags(tags, tag => SELFIE_TAG.test(tag) || /^mirror selfie$/i.test(tag) || /^(?:female pov|pov hands)$/i.test(tag)).join(', '), negative: ['selfie'] };
     }
     return { prompt, negative: [] };
@@ -5052,7 +5079,8 @@ function showUndressedLooks(undressed, shown, view = [], allow = null) {
  * @typedef {{ looks: string, undressed?: string, outfit?: string, framing?: Framing }} PictureBase
  *   looks: the base prompt; undressed: what only shows undressed; outfit: what they wear in this picture;
  *   framing: how much of them the picture shows (see readFraming)
- * @typedef {'' | 'body' | 'pov' | 'hand' | 'out'} Framing '': all of them; body: their face is out of frame;
+ * @typedef {'' | 'body' | 'back' | 'pov' | 'hand' | 'out'} Framing '': all of them; body: their face is out of frame;
+ *   back: her own photo taken back past her shoulder of the others (see shotPastHer): only her hair and skin at its edge;
  *   pov: it's through their eyes, so only what they'd see of themself shows (their skin, a woman's chest, and
  *   what shows undressed); hand: only their hand or arm; out: they aren't in it
  */
@@ -5090,7 +5118,7 @@ export function readFraming(outfit) {
  */
 export function leastFraming(...framings) {
     /** @type {Framing[]} */
-    const order = ['', 'body', 'pov', 'hand', 'out'];
+    const order = ['', 'body', 'back', 'pov', 'hand', 'out'];
     return order[Math.max(0, ...framings.map(framing => order.indexOf(framing ?? '')))];
 }
 
@@ -7074,6 +7102,19 @@ const HER_FACE_LOOK = /\b(?:eyes?|eyebrows?|eyelashes|eyeliner|eyeshadow|mascara
 const ABOVE_HER_WAIST = /\b(?:breasts?|nipples?|areolae?|areolas|cleavage|chest|bra|topless|hair|ponytail|twintails|braids?|bun)\b/i;
 
 /**
+ * Tags put in last, just before a prompt's closing sentence, each once.
+ * @param {string[]} tags
+ * @param {string[]} added
+ * @returns {string[]}
+ */
+function lastBeforeSentence(tags, added) {
+    const start = sentenceStart(tags);
+    const words = start < 0 ? tags : tags.slice(0, start);
+    const fresh = added.filter((tag, i) => !words.some(own => own.toLowerCase() === tag.toLowerCase()) && added.findIndex(other => other.toLowerCase() === tag.toLowerCase()) === i);
+    return [...words, ...fresh, ...(start < 0 ? [] : tags.slice(start))];
+}
+
+/**
  * Puts the base prompts of the people in a picture into its tag prompt: the count tags first, then each
  * base prompt word for word, with the undressed looks the picture shows and has in view, and the outfit, then the writer's
  * scene tags. When every person in the picture has a base prompt, the writer's own hair colour, hair
@@ -7142,6 +7183,15 @@ export function mergeBasePrompts(prompt, bases, { rating = '', hisSilhouette = f
         const framing = framingOf(base);
         if (framing === 'hand') {
             return [handTag(base.looks)];
+        }
+        // Her own photo of the others past her shoulder: her hair (its colour, length and how it's worn) and skin at the
+        // edge of it, and nothing of her face, body or what shows undressed, which went to the woman it's of (see below)
+        if (framing === 'back') {
+            return [
+                ...splitTags(base.looks).filter(tag => /^(?:[\w-]+ )*hair$/i.test(tag) && !/\b(?:pubic|body|arm|chest|facial)\b/i.test(tag) && !FRINGE.test(tag)),
+                ...splitTags(base.outfit ?? '').filter(tag => HAIRSTYLE.test(tag)),
+                ...splitTags(base.looks).filter(tag => HAND_LOOK.test(tag) && !undressedPart(tag)),
+            ];
         }
         const gender = guessGender(base.looks);
         // With a man and a woman in it, his skin and body hair say they're his, and his small marks stay out
@@ -7238,8 +7288,13 @@ export function mergeBasePrompts(prompt, bases, { rating = '', hisSilhouette = f
         facesOut.add('lower body');
     }
     const faceTags = [...facesOut].filter(tag => !tags.some(own => own.toLowerCase() === tag));
+    // Whoever is only at the edge of her own photo of the others (back) comes after them and the scene, just before the
+    // closing sentence: first, her looks led as the looks of the woman it was of (Tash's photo of Amber, 2026-12-19)
+    // (emptied, not removed: the blocks stay in step with the people)
+    const behind = given.flatMap((base, i) => (framingOf(base) === 'back' ? blocks[i] : []));
+    given.forEach((base, i) => { if (framingOf(base) === 'back') blocks[i] = []; });
     const baseTags = [...blocks.flat(), ...faceTags];
-    if (!baseTags.length) {
+    if (!baseTags.length && !behind.length) {
         return tags.join(', ');
     }
     const counts = tags.filter(tag => COUNT_TAG.test(tag));
@@ -7262,6 +7317,9 @@ export function mergeBasePrompts(prompt, bases, { rating = '', hisSilhouette = f
         .filter(tag => !(noManFace && (MALE_FACE.test(tag) || (!mirrorSelfie && MIRROR_TAG.test(tag)))))
         .map(tag => (noManFace ? withoutMaleFace(tag) : tag))
         .filter(tag => !(mixed && TAN_SKIN.test(tag) && !/\b(?:male|female)\b/i.test(tag)));
+    if (behind.length) {
+        scene.splice(0, scene.length, ...lastBeforeSentence(scene, behind));
+    }
     // Two or more people in it whole: each one's tags follow their own count tag (1girl, her looks, 1boy, his
     // looks), which keeps a tag model from swapping their hair; anyone in it only as a hand or through their own
     // eyes is counted first

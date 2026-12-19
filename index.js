@@ -62,6 +62,7 @@ import {
     croppedMan,
     countWomen,
     womenInPicture,
+    shotPastHer,
     colorsFromMessage,
     fixLookTags,
     fixSelfiePhone,
@@ -2065,6 +2066,17 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         names: bases.filter(base => guessGender(base.prompt) === 'female').flatMap(base => getNameVariants(String(base.name ?? ''))),
         inFrame: bases.filter(base => guessGender(base.prompt) === 'female' && ['', 'body'].includes(framing[base.avatar] ?? '')).length,
     }) : 0;
+    // Her own photo of the others, taken back over her shoulder, another woman in it: not her eyes nor a man's, a plain
+    // photo, and of her only her hair and skin at its edge, after the others (see shotPastHer). Before, her looks led as
+    // the blonde woman's and its pov drew his view of one woman (Tash's photo of Amber, 2026-12-19)
+    const pastHer = !!holder && !!body && tagModel && cameraMode === 'pov' && marker.kind !== 'pov' && guessGender(holder.prompt) === 'female'
+        && framing[holder.avatar] !== 'out' && shotPastHer(marker.description, {
+        women, prompt: body, named: !['', 'owner'].includes(howNamed(marker.description, getNameVariants(String(holder.name ?? '')))),
+    });
+    if (pastHer) {
+        framing[holder.avatar] = 'back';
+        cameraMode = 'other';
+    }
     // Her own shot in sex she can't take from her own eyes or at arm's length (under him, held against the wall): it's
     // drawn from the side, both of them in it, his face out of it. Decided here, so the camera's steps follow it: they
     // made it her selfie or her view, then herShotInSex took that out again; her looks are whole, his face goes
@@ -2106,7 +2118,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     };
     const written = !!body;
     // A face that shows anyway brings its hair: everyone's when the phone is set down, or a smirk on someone alone
-    const inIt = bases.filter(base => framing[base.avatar] !== 'out' && framing[base.avatar] !== 'hand');
+    const inIt = bases.filter(base => !['out', 'hand', 'back'].includes(framing[base.avatar] ?? ''));
     let alone = false;
     let sideView = false;
     let bigCock = false;
@@ -2160,7 +2172,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         const viewer = marker.kind === 'pov' ? guessGender(String((persona && settings.basePrompts[persona.key]?.prompts?.[style]) ?? ''), persona?.text ?? '')
             : cameraMode === 'pov' && holder ? guessGender(holder.prompt) : '';
         const hisView = viewer === 'male' && !others.includes('male');
-        const hers = bases.filter(base => framing[base.avatar] !== 'out' && guessGender(base.prompt) === 'female');
+        // (not her at the edge of her own photo of the others: the story left on her stays on her)
+        const hers = bases.filter(base => !['out', 'back'].includes(framing[base.avatar] ?? '') && guessGender(base.prompt) === 'female');
         // What her pictures before left on her, and who the man with her is (his looks, or yours when it's you): hers, the
         // one woman in it (not on a photo of him alone, a screenshot, or another woman of a group chat or a narrator's cast)
         const fullChat = getContext().chat ?? [];
@@ -2201,7 +2214,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // Her own view by the writer's sentence, without its tag: decided first, so the camera's steps follow it
             // (they made it her selfie, then this added her view beside it)
             ['herOwnEyes', (prompt) => {
-                if (hisView || marker.kind === 'pov') {
+                if (hisView || marker.kind === 'pov' || pastHer) {
                     return null;
                 }
                 const own = herOwnEyes(prompt);
@@ -2241,7 +2254,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // else's photo of them isn't a selfie, or the phone ends up in their hand
             ['fixCamera', (prompt) => {
                 // (a phone set down sees from where it stands, the description's and the Camera line's words)
-                const fixed = fixCamera(prompt, cameraMode, { ...holderLooks, alone, setDown: { description: marker.description, line: camera } });
+                const fixed = fixCamera(prompt, cameraMode, { ...holderLooks, alone, setDown: { description: marker.description, line: camera }, pastHer });
                 // (runSteps puts its negatives at the end of avoid, right after this)
                 view.at = avoid.length;
                 view.negative = fixed.negative;
@@ -2435,8 +2448,9 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         throw new Error(`${young.join(' and ')} ${young.length > 1 ? 'are' : 'is'} never drawn nude or in sex, so this picture isn't made.`);
     }
     // A phone set down somewhere takes the room in: the picture lies on its side
-    // (and how the camera was held in the end, which decides whether it's upright)
-    return { ...finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating), outfits, avoid, intent, place), ...(cameraMode === 'propped' ? { propped: true } : {}), ...(sideView ? { sideView: true } : {}), ...(bigCock ? { bigCock: true } : {}), ...(cameraMode ? { camera: cameraMode } : {}), ...(writerTrouble ? { writerTrouble } : {}), ...(young.length ? { young } : {}), bodyOf };
+    // (and how the camera was held in the end, which decides whether it's upright; her own photo past her shoulder she
+    // held up herself, as her own view: wide or upright as that is, not as someone else's photo)
+    return { ...finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating), outfits, avoid, intent, place), ...(cameraMode === 'propped' ? { propped: true } : {}), ...(sideView ? { sideView: true } : {}), ...(bigCock ? { bigCock: true } : {}), ...(cameraMode ? { camera: pastHer ? 'pov' : cameraMode } : {}), ...(writerTrouble ? { writerTrouble } : {}), ...(young.length ? { young } : {}), bodyOf };
 }
 
 // ---------------------------------------------------------------------------------------------------------
