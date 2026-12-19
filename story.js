@@ -925,6 +925,8 @@ export function quoted(quote, user, { yes = false, onlyIf = false } = {}) {
         if (!spans.some(x => QNORM(x).trim() === q)) return false;
     }
     if (onlyIf && !AFFIRM.test(q) && !/\b(?:only if|as long as|on (?:one|the|a) condition|but only)\b/.test(q)) return false;
+    // a yes on a condition is a yes too: not when it is hedged, a joke, or plainly about something else
+    if (onlyIf) { const whole = QNORM(String(user ?? '').replace(/\*[^*]*\*/g, ' ')); if (YES_HEDGE.test(whole) || JOKE.test(String(user ?? '')) || OFF_TOPIC.test(whole)) return false; }
     if (yes) {
         // a yes: an affirmative word in the quote itself, nothing in it or its sentence saying no, wait or asking
         // ("you don't have to ask", "no need to ask" and the like are not a no)
