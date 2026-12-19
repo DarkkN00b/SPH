@@ -6667,28 +6667,6 @@ export function fixProneBone(prompt) {
     };
 }
 
-/** Tags that are his in reverse cowgirl, or that turn her round to face him */
-const NOT_REVERSE = /^(?:on back|lying|lying on back|straddling|kneeling|from below)$/i;
-
-/**
- * Reverse cowgirl seen from in front of her, outside her own view: the writer's tags for him (on back, lying) and
- * straddling turned her round to face him, every time; without them, with sex from behind, she faced the camera with
- * his head behind her on two seeds of two.
- * @param {string} prompt
- * @returns {string}
- */
-export function fixReverseCowgirl(prompt) {
-    const all = splitTags(prompt);
-    const start = sentenceStart(all);
-    const tags = start < 0 ? all : all.slice(0, start);
-    if (!tags.some(tag => /^reverse cowgirl position$/i.test(tag)) || tags.some(tag => POV_TAG.test(tag))) {
-        return String(prompt ?? '');
-    }
-    const kept = tags.filter(tag => !NOT_REVERSE.test(tag));
-    kept.push(...['sex from behind', 'spread legs'].filter(tag => !kept.some(own => own.toLowerCase() === tag)));
-    return [...kept, ...(start < 0 ? [] : all.slice(start))].join(', ');
-}
-
 /** Her head over the edge of the bed, in the writer's tags */
 const OVER_EDGE = /^(?:upside-down|upside down|upside-down head|head off edge of bed|head over edge of bed|head off bed|hanging head)$/i;
 /** What makes a first-person view from above, gone in the side view */

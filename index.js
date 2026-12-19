@@ -93,7 +93,6 @@ import {
     suckingHard,
     restingFront,
     seatedRide,
-    fixReverseCowgirl,
     fixProneBone,
     bentOverEdge,
     herShotInSex,
@@ -2255,7 +2254,6 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
                 setView(cameraMode, view.negative.filter(tag => tag !== 'looking at viewer'));
                 return ride.prompt;
             }],
-            ['fixReverseCowgirl', prompt => fixReverseCowgirl(prompt)],
             ['fixProneBone', prompt => fixProneBone(prompt)],
             // Bent over the edge of the bed or a table she stands at it, not on all fours on it
             ['bentOverEdge', prompt => bentOverEdge(prompt, marker.description)],
