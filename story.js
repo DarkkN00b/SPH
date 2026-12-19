@@ -1711,7 +1711,9 @@ function arrivalTell(deck, card, state, v) {
     // she asks him about it again tonight (your pin planned the night anew): that ask is what she tells; nothing is carried
     if (b && plan.beats.some((x, i) => i >= plan.at && x.kind === 'ask' && x.first === b.first && x.done === null)) { b.toldYou = true; return ''; }
     if (plan.beats[plan.at]?.kind === 'ask') return '';
-    const t = b ? askTell(deck, card, state, b) : null;
+    // her choice as that ask's note had it (a night planned anew by your pin has lost its meeting number: this meeting's)
+    const n = plan.n ?? (Number.isInteger(state.memory?.meeting) ? state.memory.meeting - 1 : 0);
+    const t = b ? askTell(deck, card, { ...state, plan: { ...plan, n } }, b) : null;
     const s = t ? (['no', 'notyet'].includes(b.answer) ? t.nowNo ?? t.beforeNo ?? t.no : t.now ?? t.before) : '';
     if (!s) return '';
     b.toldYou = true;
