@@ -1642,6 +1642,37 @@ function holdLine(place, v, mode) {
         ? `${v.she} is ${where}; she keeps to what fits there, talk, looks, a hand, a kiss, and she wants somewhere the two of you can be alone. She hints at it or asks you, and whether you go is yours.`
         : `${v.she} is ${where} with ${v.him}; she keeps to what fits there, talk, looks, a hand, a kiss, and what she wants next is somewhere they can be alone. She says so to him.`;
 }
+/** Her telling you, when the deck has no askTell table (an older deck): she tells you */
+const TELL_DEFAULT = {
+    id: 't-tells', panel: 'she tells you',
+    text: 'She tells you what she asked {partner}, naming it, and what he said',
+    no: 'She tells you what she asked {partner} and that it is not for tonight',
+    before: 'Once with you, she tells you what she asked {partner}, naming it, and what he said',
+    beforeNo: 'Once with you, she tells you what she asked {partner} and that it is not for tonight',
+};
+/**
+ * A Bull card, an ask she puts to her boyfriend: whether she tells you what she asked him and what he said, or keeps it
+ * to herself (the deck's askTell). Its own roll per ask, from the chat's seed, the meeting and the ask, so no other roll
+ * moves and it stays the same every turn of that ask. null where she asks him nothing (her question to you, her own
+ * decision).
+ */
+export function askTell(deck, card, state, beat) {
+    if (!card?.bull || beat?.kind !== 'ask' || beat.toUser || beat.second || beat.confirm) return null;
+    if (!beat.again && !beat.follow && ['bf-first', 'stays-ours'].includes(beat.who)) return null;
+    const n = state?.plan?.n ?? 0;
+    const rng = seededRandom(hash32(`${state?.seed}|tell|${n}|${state?.rolls?.meetings?.[n]?.reroll ?? 0}|${beat.first}|${beat.follow ? 'follow' : beat.again ? 'again' : 'first'}`));
+    const table = (Array.isArray(deck?.tables?.askTell) ? deck.tables.askTell : []).filter(i => obj(i) && typeof i.id === 'string' && typeof i.text === 'string');
+    return draw(table, { rng }) ?? TELL_DEFAULT;
+}
+/** His no or not yet to a first or a light check: tonight it does not happen, and she always tells you so (a no to her question about from now on changes nothing tonight) */
+const tellNo = (beat) => !beat.follow && ['no', 'notyet'].includes(beat.partner?.answer ?? 'notyet');
+/** The line after his answer: she tells you, or keeps it to herself; asked before she is with you, she tells you once she is */
+function tellLine(deck, card, state, beat, v) {
+    const no = tellNo(beat);
+    const before = beat.way?.pos === 'before';
+    const of = (t) => (no ? (before ? t.beforeNo ?? t.no : t.no) : (before ? t.before ?? t.text : t.text));
+    return `${cap(clean(fill(of(askTell(deck, card, state, beat)) ?? of(TELL_DEFAULT), v)))}.`;
+}
 function askLines(deck, card, state, beat, v) {
     const what0 = String(FIRST_WORDS[beat.first] ?? beat.first ?? 'that');
     const what = card.bull ? what0.replace(/\bhis\b/g, 'your').replace(/\bhim\b/g, 'you') : what0;
@@ -1670,7 +1701,7 @@ function askLines(deck, card, state, beat, v) {
         // her own question, some meetings after it went well with him: whether it should just be fine from now on
         if (card.bull) {
             const ans = clean(fill(beat.partner?.text, v)) || 'not yet';
-            return [`She asks, ${way}, whether ${what}${/\byou\b/.test(what) ? '' : ' with you'} could just be fine from now on, without asking each time.`, { keep: `${v.partner}'s answer, in this reply, is ${ans}.` }];
+            return [`She asks, ${way}, whether ${what}${/\byou\b/.test(what) ? '' : ' with you'} could just be fine from now on, without asking each time.`, { must: `${v.partner}'s answer, in this reply, is ${ans}. ${tellLine(deck, card, state, beat, v)}` }];
         }
         if (beat.turns >= 1 && beat.asked !== false) return [`She has asked you whether ${what} with ${v.him} should just be fine from now on, without asking you each time.`, { must: 'Only a clear yes in your own words counts; anything else and she keeps asking each time.' }, { keep: 'Then she waits.' }];
         return [`Since ${what} with ${v.him} went well, she asks you, ${way}, whether it should just be fine from now on, without asking you each time.`, cond ? { keep: cond } : '', { keep: 'It is a real question, and no is a real answer. Then she waits.' }].filter(Boolean);
@@ -1679,7 +1710,7 @@ function askLines(deck, card, state, beat, v) {
         // an act done with him before, no standing yes: one light check, one clear yes
         if (card.bull) {
             const ans = clean(fill(beat.partner?.text, v)) || 'not this time';
-            return [`Before ${what} again, not new with you, she checks, lightly, ${way}.`, cond ? { keep: cond } : '', { keep: `${v.partner}'s answer, in this reply, is ${ans}.` }, { keep: 'If your message already went there, she goes with you.' }].filter(Boolean);
+            return [`Before ${what} again, not new with you, she checks, lightly, ${way}.`, cond ? { keep: cond } : '', { must: `${v.partner}'s answer, in this reply, is ${ans}. ${tellLine(deck, card, state, beat, v)}` }, { keep: 'If your message already went there, she goes with you.' }].filter(Boolean);
         }
         if (beat.turns >= 1 && beat.asked !== false) return [`She has checked with you about ${what} with ${v.him} again tonight.`, cond ? { keep: cond } : '', { must: 'One clear yes in your own words is enough; a no or not yet she takes at once, and tonight it does not happen.' }, { keep: 'Anything else is no answer; she waits or asks once more.' }].filter(Boolean);
         return [`Before ${what} with ${v.him} again tonight, she checks with you, lightly, ${way}; it is not new with him.`, cond ? { keep: cond } : '', { keep: 'One clear yes is enough; a no or not yet she takes at once. Then she waits.' }].filter(Boolean);
@@ -1688,7 +1719,7 @@ function askLines(deck, card, state, beat, v) {
         const ans = clean(fill(beat.partner?.text, v)) || 'not this time';
         const decided = ['bf-first', 'stays-ours'].includes(beat.who);
         return [`Before ${what}, a first with you, ${who || `she checks with ${v.partner} first, since it was never agreed`}${decided ? '' : `, ${way}`}.`, cond ? { drop: cond } : '', { drop: `She is ${nerves}.` },
-            decided ? '' : { keep: `${v.partner}'s answer, in this reply, is ${ans}.` }, { keep: `If your message already went there, she goes with you and tells ${v.partner} afterwards.` }].filter(Boolean);
+            decided ? '' : { must: `${v.partner}'s answer, in this reply, is ${ans}. ${tellLine(deck, card, state, beat, v)}` }, { keep: `If your message already went there, she goes with you and tells ${v.partner} afterwards.` }].filter(Boolean);
     }
     if (beat.happened && !beat.answer) {
         beat.toldOnce = true;
@@ -2651,7 +2682,8 @@ export function panelModel(deck, card, state, { man = null } = {}) {
         himLines.push(`${cap(clean(fill(item(deck, 'liking', m.liking)?.[card.bull ? 'with' : 'text'], v)))}; ${clean(fill(item(deck, 'compare', m.compare)?.[card.bull ? 'with' : 'text'], { ...v, a: m.aspectA, b: m.aspectB }))}.`);
     }
     const planLines = (plan?.beats ?? []).map((b, i) => {
-        const what = b.kind === 'ask' ? `${W.asks[b.follow ? 'follow' : b.again ? 'again' : 'first']}: ${W.items[b.first] ?? b.first}${card.bull && !b.toUser ? `, to ${bf}` : ', to you'}` : `${W.beats[b.kind] ?? b.kind}${b.item?.text ? `: ${clean(fill(card.bull ? (b.item.with ?? b.item.text) : b.item.text, { she: card.name, him: cur, partner: bf }), { normal: !card.bull })}` : ''}`;
+        const told = b.kind === 'ask' ? askTell(deck, card, state, b) : null;
+        const what = b.kind === 'ask' ? `${W.asks[b.follow ? 'follow' : b.again ? 'again' : 'first']}: ${W.items[b.first] ?? b.first}${card.bull && !b.toUser ? `, to ${bf}${told ? `; ${(tellNo(b) && told.panelNo) || told.panel || 'she tells you'}` : ''}` : ', to you'}` : `${W.beats[b.kind] ?? b.kind}${b.item?.text ? `: ${clean(fill(card.bull ? (b.item.with ?? b.item.text) : b.item.text, { she: card.name, him: cur, partner: bf }), { normal: !card.bull })}` : ''}`;
         const held = i === plan.at && plan.heldAt === plan.at ? ' (waits until you are somewhere private)' : (i === plan.at && b.kind === 'ask' && card.bull && !b.toUser ? ` (waits for ${bf}'s answer)` : (i === plan.at && b.kind === 'ask' ? ' (waits for your answer)' : ''));
         return { text: `${cap(what)}${held}`, now: i === plan.at, done: b.done !== null && b.done !== undefined };
     });

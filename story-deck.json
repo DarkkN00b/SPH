@@ -2082,6 +2082,26 @@
                 "weight": 2
             }
         ],
+        "askTell": [
+            {
+                "id": "t-tells",
+                "text": "She tells you what she asked {partner}, naming it, and what he said",
+                "no": "She tells you what she asked {partner} and that it is not for tonight",
+                "before": "Once with you, she tells you what she asked {partner}, naming it, and what he said",
+                "beforeNo": "Once with you, she tells you what she asked {partner} and that it is not for tonight",
+                "panel": "she tells you",
+                "weight": 1
+            },
+            {
+                "id": "t-keeps",
+                "text": "She keeps the exchange to herself; it shows only in what she does",
+                "no": "She keeps the exchange to herself but tells you in a full sentence it is not for tonight",
+                "beforeNo": "She keeps the exchange to herself; once with you, she says plainly it is not for tonight",
+                "panel": "she keeps it to herself",
+                "panelNo": "she only tells you it is not for tonight",
+                "weight": 1
+            }
+        ],
         "nerves": [
             {
                 "id": "calm",
