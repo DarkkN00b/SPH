@@ -6407,8 +6407,7 @@ function storyPictureHint() {
     return state ? story().pictureHint(storyDeck, state) : null;
 }
 globalThis.phonePhotosStoryHint = storyPictureHint;
-const STORY_LEDGER_FIELDS = ['bf', 'other', 'agreed'];
-/** /ppstory on|off|force|start|end|reroll|rerollhim|skip|pin <words>|show|ledger <item> bf=yes other=no agreed=yes met=<name> */
+/** /ppstory on|off|force|start|end|reroll|rerollhim|skip|pin <words>|show|ledger <item> bf=yes other=no standing=yes man=<name> agreed=yes met=<name> */
 async function storyCommand(text) {
     const context = getContext();
     const [verb, ...rest] = String(text ?? '').trim().split(/\s+/);
@@ -6450,22 +6449,13 @@ async function storyCommand(text) {
     } else if (verb === 'skip') command(cmd => ({ ...cmd, pins: { ...(cmd.pins ?? {}), skip: true } }));
     else if (verb === 'pin') command(cmd => ({ ...cmd, pins: { ...(cmd.pins ?? {}), ...(story().readPins(`(${words})`) ?? {}) } }));
     else if (verb === 'ledger') {
-        const entry = story().LEDGER.includes(rest[0]) ? state.arc.ledger[rest[0]] : null;
-        if (!entry) {
-            toastr.warning(`Unknown ledger item. Known: ${story().LEDGER.join(', ')}`, TOAST_TITLE);
+        // your own edit stands whatever is replayed: other= and standing= for one man (man=<name>, else the current or last
+        // one), agreed= for every man, met=<name> (sex-bare: he met her own condition; you on a Bull card: met=you)
+        const wrong = story().editLedger(state, rest[0], rest.slice(1), card);
+        if (wrong) {
+            toastr.warning(wrong, TOAST_TITLE);
             return '';
         }
-        // your own edit stands whatever is replayed
-        state.overrides ??= { ledger: {} };
-        const own = { ...(state.overrides.ledger[rest[0]] ?? {}) };
-        for (const pair of rest.slice(1)) {
-            const [key, value] = pair.split('=');
-            if (STORY_LEDGER_FIELDS.includes(key)) own[key] = value === 'yes' ? true : value === 'no' ? false : (key === 'agreed' ? null : entry[key]);
-            // sex-bare met=<his name>: he met her own condition for going without (you on a Bull card: met=you)
-            if (key === 'met' && rest[0] === 'sex-bare' && value) own.met = [...new Set([...(own.met ?? entry.met ?? []), value])];
-        }
-        state.overrides.ledger = { ...state.overrides.ledger, [rest[0]]: own };
-        Object.assign(entry, own);
     } else if (verb === 'show' || !verb) {
         await storyOpenPanel();
         return story().describe(storyDeck, card, state);
@@ -6560,21 +6550,27 @@ function storyStripsAll() {
 function storyPanelHtml(model) {
     const e = (text) => escapeHtml(String(text ?? ''));
     const names = model.names ?? { bf: 'Her boyfriend', other: 'The other man' };
-    const columns = [['bf', names.bf, 'With'], ['other', names.other, 'With'], ['agreed', 'Allowed', 'Allowed with him']];
+    const allowedHead = names.other === 'You' ? 'Allowed with you' : `Allowed with ${names.other}`;
+    const columns = [['bf', names.bf, 'With'], ['other', names.other, 'With'], ['agreed', 'Allowed', allowedHead]];
     const value = (text) => String(text ?? '').replace(/^(yes) \(.*\)$/, '$1');
+    const man = model.man ?? '';
     const rowHtml = (row) => {
         const cells = columns.map(([field, short, long]) => {
             const text = value(row[field === 'agreed' ? 'allowed' : field]);
             const said = field === 'agreed' ? `${long}: ${text}. Tap to change.` : `${long} ${short}: ${text}. Tap to change.`;
-            return `<td class="pp-story-td"><button type="button" class="menu_button pp-story-cell" data-item="${e(row.item)}" data-field="${field}" title="${e(said)}" aria-label="${e(said)}"><span class="pp-story-short">${e(short)}: </span>${e(text)}</button></td>`;
+            return `<td class="pp-story-td"><button type="button" class="menu_button pp-story-cell" data-item="${e(row.item)}" data-field="${field}" data-man="${e(man)}" title="${e(said)}" aria-label="${e(said)}"><span class="pp-story-short">${e(short)}: </span>${e(text)}</button></td>`;
         }).join('');
         const condition = row.item === 'sex-bare' && model.condition ? `<tr class="pp-story-conditionrow"><td colspan="5" class="pp-story-line">${e(model.condition)}</td></tr>` : '';
         return `<tr class="pp-story-row${row.rolled ? ' pp-story-rolled' : ''}"><th scope="row" class="pp-story-item">${e(row.words)}${row.rolled ? ' <small>(rolled)</small>' : ''}</th>${cells}`
-            + `<td class="pp-story-td pp-story-sourcecell"><small class="pp-story-source">${e(row.source)}</small>${row.yours ? `<button type="button" class="menu_button pp-story-undo" data-item="${e(row.item)}" title="Undo your correction of ${e(row.words)}">Undo</button>` : ''}</td></tr>`
+            + `<td class="pp-story-td pp-story-sourcecell"><small class="pp-story-source">${e(row.source)}</small>${row.yours ? `<button type="button" class="menu_button pp-story-undo" data-item="${e(row.item)}" data-man="${e(man)}" title="Undo your correction of ${e(row.words)}">Undo</button>` : ''}</td></tr>`
             + condition;
     };
-    const head = `<thead><tr><th scope="col">The thing</th>${columns.map(([, short, long], i) => `<th scope="col" title="${e(i < 2 ? `${long} ${short}` : long)}">${e(i < 2 ? short : 'Allowed with him')}</th>`).join('')}<th scope="col">Where it comes from</th></tr></thead>`;
-    const rows = `<div class="pp-story-history"><table class="pp-story-table">${head}<tbody>${model.rows.map(rowHtml).join('')}</tbody></table></div>`;
+    const head = `<thead><tr><th scope="col">The thing</th>${columns.map(([, short, long], i) => `<th scope="col" title="${e(i < 2 ? `${long} ${short}` : long)}">${e(i < 2 ? short : long)}</th>`).join('')}<th scope="col">Where it comes from</th></tr></thead>`;
+    // her history is per man: a small switch when the chat knows more than one
+    const menSwitch = (model.men ?? []).length > 1
+        ? `<div class="pp-story-buttons pp-story-men"><small>Her history with:</small> ${model.men.map(m => `<button type="button" class="menu_button pp-story-man${m.shown ? ' pp-story-now' : ''}" data-man="${e(m.key)}" aria-pressed="${m.shown ? 'true' : 'false'}">${e(m.name)}</button>`).join('')}</div>`
+        : '';
+    const rows = `${menSwitch}<div class="pp-story-history"><table class="pp-story-table">${head}<tbody>${model.rows.map(rowHtml).join('')}</tbody></table></div>`;
     const plan = model.plan.length
         ? model.plan.map(line => `<div class="pp-story-line${line.now ? ' pp-story-now' : ''}">${line.now ? '▶ ' : line.done ? '✓ ' : '· '}${e(line.text)}</div>`).join('')
         : '<div class="pp-story-line">No meeting is on.</div>';
@@ -6615,9 +6611,11 @@ async function storyOpenPanel() {
         const state = storyState(card);
         story().sync(storyDeck, card, state, storyView(context.chat), context.chat.length, storyTurnOptions(card));
         const container = document.createElement('div');
+        // which man's history the table shows (the switch); none picked: the man of the current or last meeting
+        let shownMan = null;
         const render = () => {
             const shown = story().displayState(storyDeck, card, state, storyView(context.chat), storyTurnOptions(card));
-            const model = story().panelModel(storyDeck, card, shown.state);
+            const model = story().panelModel(storyDeck, card, shown.state, { man: shownMan });
             if (shown.unread) model.unread = true;
             // in place: the popup stays open and keeps its scroll position (the popup is never closed or completed from here)
             const scroller = container.closest?.('.popup-content, .popup-body') ?? container.parentElement;
@@ -6635,9 +6633,11 @@ async function storyOpenPanel() {
             try {
                 if (target.classList.contains('pp-story-back')) {
                     // nothing to do but draw the panel again from the kept state
+                } else if (target.classList.contains('pp-story-man')) {
+                    shownMan = target.dataset.man || null;
                 } else if (target.classList.contains('pp-story-cell') || target.classList.contains('pp-story-undo')) {
-                    if (target.classList.contains('pp-story-cell')) story().cycleCell(state, target.dataset.item, target.dataset.field);
-                    else story().undoCell(state, target.dataset.item);
+                    if (target.classList.contains('pp-story-cell')) story().cycleCell(state, target.dataset.item, target.dataset.field, target.dataset.man || null, card);
+                    else story().undoCell(state, target.dataset.item, target.dataset.man || null);
                     // the whole chat again from its start with your settings, so an undo brings back what was rolled or read
                     story().sync(storyDeck, card, state, storyView(context.chat), context.chat.length, { ...storyTurnOptions(card), unbounded: true, force: true, fromStart: true });
                     saveStory();
@@ -6680,7 +6680,7 @@ async function initStory() {
         <label class="checkbox_label" for="pp_story_enabled"><input type="checkbox" id="pp_story_enabled"><span>Story: plan meetings and firsts, one short note before each reply</span></label>
         <small class="pp_help" id="pp_story_status"></small>
         <label class="checkbox_label" for="pp_story_strip"><input type="checkbox" id="pp_story_strip"><span>Story: a line under her reply when that turn changed something</span></label>
-        <small class="pp_help">Off by default. For the netorase library's cards: who is who comes from <code>story-cards.local.json</code> beside the extension (kept on this PC); a card not in it doesn't run. Asks before every first; your answer is read by the chat model and recorded by the Scene sheet; your own message always wins. <code>/ppstory show|start|end|pin …|reroll|skip|off|on|force</code></small>`);
+        <small class="pp_help">Off by default. For the netorase library's cards: who is who comes from <code>story-cards.local.json</code> beside the extension (kept on this PC); a card not in it doesn't run. Asks before every first with each man, and from oral upward checks again until you say it's fine with him from now on; your answer is read by the chat model and recorded by the Scene sheet; your own message always wins. <code>/ppstory show|start|end|pin …|reroll|skip|off|on|force</code></small>`);
     $('#pp_story_enabled').prop('checked', settings.story?.enabled === true).on('input', async function () {
         settings.story = { ...(settings.story ?? {}), enabled: !!$(this).prop('checked') };
         if (!settings.story.enabled) setStoryNote('');
