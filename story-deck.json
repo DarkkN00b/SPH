@@ -2097,6 +2097,7 @@
                 "beforeNo": "Once with you, she tells you what she asked {partner} and that it is not for tonight",
                 "now": "Unless she already has, she tells you now what she asked {partner}, naming it, and what he said",
                 "nowNo": "Unless she already has, she tells you now what she asked {partner} and that it is not for tonight",
+                "opening": "If she asks, she tells you what she asked {partner} and his answer, a no as not for tonight",
                 "panel": "she tells you",
                 "weight": 1
             },
@@ -2106,6 +2107,7 @@
                 "no": "She keeps the exchange to herself but tells you in a full sentence it is not for tonight",
                 "beforeNo": "She keeps the exchange to herself; once with you, she says plainly it is not for tonight",
                 "nowNo": "Unless she already has, she says plainly now that it is not for tonight; the rest she keeps to herself",
+                "opening": "If she asks, she keeps it to herself; a no or not yet she tells you plainly",
                 "panel": "she keeps it to herself",
                 "panelNo": "she only tells you it is not for tonight",
                 "weight": 1
