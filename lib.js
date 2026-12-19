@@ -7375,6 +7375,13 @@ export function mergeBasePrompts(prompt, bases, { rating = '', hisSilhouette = f
     return ensureTags([...looks, ...scene].join(', '), lead);
 }
 
+/** Who the writer's people count counts: the count Tash's photo of Amber got, "1girl, 1boy, 1other", drew one woman
+ * (2026-12-19). (It reaches the model only when it next writes; whether it holds can't be told without asking it) */
+const peopleCounted = (/** @type {boolean} */ bases) => `count everyone in the frame, ${bases ? 'those with a base prompt below too, ' : ''}and anyone of whom only a part shows `
+    + '(a shoulder or a hip at the edge; not someone of whom only a hand shows): two women in it are 2girls, the one holding the camera among them '
+    + 'when a part of her is in it; '
+    + '1other only for someone you can\'t tell is a man or a woman';
+
 /** How the writer is told which moment zTracker's notes describe */
 const TRACKER_HEADINGS = {
     latest: 'Scene notes (latest):',
@@ -7424,10 +7431,10 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
     const still = narrator && !pov;
     const formatRules = {
         // (with base prompts, their people's looks and clothes are given: the rule below says to leave them out)
-        tags: `Write comma-separated Danbooru tags: the people count first (1girl, 1boy, 1girl 1boy, no humans), then for each person${bases.length ? ' without a base prompt below' : ''} their hair, eyes, face, skin and body, `
+        tags: `Write comma-separated Danbooru tags: the people count first (1girl, 1boy, 1girl 1boy, 2girls 1boy, no humans; ${peopleCounted(bases.length > 0)}), then for each person${bases.length ? ' without a base prompt below' : ''} their hair, eyes, face, skin and body, `
             + `then clothes${bases.length ? ' (those with a base prompt have their looks given, and their clothes go in their Outfit line)' : ''}, pose and expression, then the place, lighting and framing (selfie, mirror selfie, upper body, full body, close-up, from above, from below). `
             + DANBOORU_WORDS,
-        hybrid: `Write comma-separated Danbooru tags: the people count first (1girl, 1boy, no humans), then each person's hair, eyes, face, skin and body, clothes${bases.length ? ' (for each one without a base prompt below: those with one have their looks given, and their clothes go in their Outfit line)' : ''}, pose, place and framing. `
+        hybrid: `Write comma-separated Danbooru tags: the people count first (1girl, 1boy, 2girls 1boy, no humans; ${peopleCounted(bases.length > 0)}), then each person's hair, eyes, face, skin and body, clothes${bases.length ? ' (for each one without a base prompt below: those with one have their looks given, and their clothes go in their Outfit line)' : ''}, pose, place and framing. `
             + DANBOORU_WORDS + ' Then, on a line of its own, write "Sentence: " and one plain sentence that says who is where, as the description gives it: each one\'s position '
             + '(she sits upright on top of him, he lies on his back under her, she kneels between his legs), which way they face and where their hands are. '
             + 'Never leave it out: from tags alone the image model guesses who lies and who sits. With two or more people in it, the sentence tells them apart by their hair '
