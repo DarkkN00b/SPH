@@ -4598,6 +4598,9 @@ export function roomTellsStory(prompt, { outfitBefore = '', message = '', proppe
     return [...tags, ...(start < 0 ? [] : all.slice(start)), line].join(', ');
 }
 
+/** Words of his looks said as what he isn't: "not broad or bulky", "never muscular", "neither tall nor heavy" */
+const NOT_HIS_LOOK = /\b(?:not|never|nor|neither|no longer|isn['’]t|aren['’]t|wasn['’]t)\s+(?:(?:at all|too|very|overly|particularly|especially|remotely|really|that|a)\s+)?[\w-]+(?:\s+(?:or|nor|and)\s+(?:(?:too|very|overly)\s+)?[\w-]+)*/gi;
+
 /**
  * The man with her drawn the same from picture to picture: his skin and build from his looks (his base prompt, or
  * yours when it's you), even with his face out of the picture. Unnamed, he drifted: a silhouette drew him dark-skinned
@@ -4620,7 +4623,9 @@ export function hisLooks(prompt, looks) {
     const herView = tags.some(tag => /^female pov$/i.test(tag));
     const man = ownView ? tags.some(tag => /^(?:\d\+?boys?|1boy|multiple boys)$/i.test(tag))
         : tags.some(tag => /^(?:\d\+?boys?|1boy|multiple boys|hetero|faceless male|male focus)$/i.test(tag) || (!herView && /^pov hands$/i.test(tag)));
-    const text = String(looks ?? '');
+    // (what his looks say he isn't, he isn't: "slim build with slight muscle definition, not broad or bulky" made him
+    // muscular male, the user's persona on the Bull cards, 2026-12-19)
+    const text = String(looks ?? '').replace(NOT_HIS_LOOK, ' ');
     if (!man || !text.trim()) {
         return null;
     }
