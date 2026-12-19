@@ -2186,7 +2186,8 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
             b.done = messageId;
             live.at = live.beats.indexOf(b) + 1;
             live.turns = 0;
-        } else if (b && (['foreplay', 'her-mouth', 'his-mouth', 'act', 'position', 'finish', 'twist', 'redirect'].includes(b.kind) || (no === 'stop' && b.kind === 'ask'))) {
+        } else if (b && (['foreplay', 'her-mouth', 'his-mouth', 'act', 'position', 'finish', 'twist', 'redirect'].includes(b.kind) || (no === 'stop' && ['ask', 'arrive'].includes(b.kind)))) {
+            // (a stop as she arrives stops the night there too)
             // a no or a stop to an act in progress or just proposed: the night stops where it is, and a standing yes for it
             // with him is taken back (your no is stronger than any sheet)
             if (!card.bull && b.kind !== 'ask') state.tookBack = takeBackOn(state, crossesOf(b, live.bare));
