@@ -2688,7 +2688,7 @@
             },
             {
                 "id": "like-wanted",
-                "label": "being wanted openly",
+                "label": "a man who wants her openly",
                 "text": "being wanted openly",
                 "weight": 2,
                 "match": {
@@ -2723,7 +2723,7 @@
             },
             {
                 "id": "like-skilled",
-                "label": "good hands and a clever mouth",
+                "label": "a skilled lover",
                 "text": "a man who is good with his hands and his mouth",
                 "weight": 2,
                 "match": {
