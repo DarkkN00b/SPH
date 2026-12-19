@@ -883,7 +883,7 @@ function askStep(deck, plan, arc, beat, { outcome, messageId, rng, bull, clock =
         if (a && a.about === beat.first && earlier >= 1 && beat.asked === true) answer = a.is;
         if (!answer && shown(plan, beat.first)) {
             // it already happened: she tells you once, honestly; then it is passed as crossed, never asked after the fact
-            if (beat.toldOnce) { beat.answer = 'crossed'; beat.done = messageId; plan.at = plan.beats.indexOf(beat) + 1; plan.turns = 0; return 'told'; }
+            if (beat.toldOnce) { beat.answer = 'crossed'; beat.done = messageId; plan.tellAfter = [...new Set([...(plan.tellAfter ?? []), beat.first])]; plan.at = plan.beats.indexOf(beat) + 1; plan.turns = 0; return 'told'; }
             beat.happened = true;
         }
     }
@@ -1089,7 +1089,7 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
         // a closing that says nothing more happened takes no aftermath that says otherwise
         const fitsBranch = !branch || (beat.item?.when?.after ?? []).includes('branch');
         parts.push(`${branch || plan.setAside?.length || plan.capped ? (morning ? 'It goes no further than this. ' : 'Tonight goes no further than this. ') : ''}Afterwards, ${(fitsBranch && it(beat.item)) || 'she takes a moment'}.`);
-        if (plan.tellAfter?.length) parts.push(`She tells ${v.partner} honestly about ${plan.tellAfter.map(f => (FIRST_WORDS[f] ?? f).replace(/\bhis\b/g, 'your').replace(/\bhim\b/g, 'you')).join(' and ')}, which she never asked about first.`);
+        if (card.bull && plan.tellAfter?.length) parts.push(`She tells ${v.partner} honestly about ${plan.tellAfter.map(f => (FIRST_WORDS[f] ?? f).replace(/\bhis\b/g, 'your').replace(/\bhim\b/g, 'you')).join(' and ')}, which she never asked about first.`);
         if (branch) parts.push(card.bull ? `Nothing more happened${morning ? '' : ' tonight'}; she says honestly how she feels about that.` : `Nothing more happened${morning ? '' : ' tonight'}; she tells you honestly how she feels about that, and she is still yours.`);
         else if (!(plan.seen ?? []).length) {
             // nothing the sheet saw: no claim about a night that may not have happened
@@ -1339,7 +1339,8 @@ function extendLater(deck, card, state, rng) {
     // a night that stopped, was cut short or brought nothing: no second round, no night together
     const branch = ['no', 'notyet', 'bf-first', 'stays-ours', 'stopped'].includes(p.how) || p.beats.some(b => b.kind === 'after' && b.branch) || (!!p.capped && !(p.seen ?? []).length);
     const sexTonight = (p.seen ?? []).some(a => ['sex-condom', 'sex-bare'].includes(a)) || state.arc.yes?.['sex-condom'] === 'yes' || L['sex-condom'].agreed === true;
-    if (!branch && sexTonight && rng() < 0.3) add('l-second');
+    const second = table.find(i => i.id === 'l-second');
+    if (!branch && sexTonight && rng() < 0.3 && second && !firstsOf({ kind: 'later', item: second }, L, p.bare).length) add('l-second');
     const stayOk = L.overnight.agreed === true || state.arc.yes?.overnight === 'yes' || (L.overnight.other && L.overnight.agreed !== false);
     const morning = state.clock?.part === 'morning';
     if (!branch && stayOk) add(...(morning ? [] : ['l-sleep']), 'l-wake', 'l-breakfast');
@@ -1546,7 +1547,7 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
             b.done = messageId;
             live.at = live.beats.indexOf(b) + 1;
             live.turns = 0;
-        } else if (b && ['foreplay', 'her-mouth', 'his-mouth', 'act', 'position', 'finish', 'twist', 'redirect'].includes(b.kind)) {
+        } else if (b && (['foreplay', 'her-mouth', 'his-mouth', 'act', 'position', 'finish', 'twist', 'redirect'].includes(b.kind) || (no === 'stop' && b.kind === 'ask'))) {
             // a no or a stop to an act in progress or just proposed: the night stops where it is
             stopNight(deck, live, state.arc, 'no', rng, card.bull);
         } else if (no === 'stop') {
