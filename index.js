@@ -6588,6 +6588,17 @@ function storyPanelHtml(model) {
         + `<details><summary class="menu_button">What the story told the model</summary>${notes}</details>`
         + '<small><a href="#" class="pp-story-raw">raw</a></small></div>';
 }
+/** What went wrong, in one short escaped line (the message and the top line of the stack, at most 300 characters); no state, no dumps */
+function storyErrorText(error) {
+    const message = String(error?.message ?? error ?? '').trim();
+    const top = String(error?.stack ?? '').split('\n').map(line => line.trim()).find(line => line && !line.includes(message)) ?? '';
+    return `${message}${top ? ` | ${top}` : ''}`.slice(0, 300);
+}
+/** The panel's content after a failed tap: the plain sentence, the reason in small muted text, and a way back (a phone has no console) */
+function storyFailureHtml(error) {
+    return `<p>Something went wrong in the story details; nothing was changed.</p><p><small class="pp-story-muted">${escapeHtml(storyErrorText(error))}</small></p>`
+        + '<button type="button" class="menu_button pp-story-back">Back to the story details</button>';
+}
 /** The Story panel (modelled on openSheetViewer: a container in callGenericPopup TEXT, wide, scrolling); a fault shows a plain message */
 async function storyOpenPanel() {
     const context = getContext();
@@ -6620,8 +6631,11 @@ async function storyOpenPanel() {
             if (!target) return;
             event.preventDefault();
             event.stopPropagation();
+            const kept = structuredClone(state.overrides ?? null);
             try {
-                if (target.classList.contains('pp-story-cell') || target.classList.contains('pp-story-undo')) {
+                if (target.classList.contains('pp-story-back')) {
+                    // nothing to do but draw the panel again from the kept state
+                } else if (target.classList.contains('pp-story-cell') || target.classList.contains('pp-story-undo')) {
                     if (target.classList.contains('pp-story-cell')) story().cycleCell(state, target.dataset.item, target.dataset.field);
                     else story().undoCell(state, target.dataset.item);
                     // the whole chat again from its start with your settings, so an undo brings back what was rolled or read
@@ -6636,13 +6650,20 @@ async function storyOpenPanel() {
                 render();
             } catch (error) {
                 console.error(LOG_PREFIX, 'Story panel', error);
-                container.innerHTML = '<p>Something went wrong in the story details; nothing was changed.</p>';
+                // the failed change is taken back: your kept settings as they were, the state replayed from them
+                try {
+                    if (kept) state.overrides = kept; else delete state.overrides;
+                    story().sync(storyDeck, card, state, storyView(context.chat), context.chat.length, { ...storyTurnOptions(card), unbounded: true, force: true, fromStart: true });
+                } catch (again) {
+                    console.error(LOG_PREFIX, 'Story panel, taking the change back', again);
+                }
+                container.innerHTML = storyFailureHtml(error);
             }
         });
         await context.callGenericPopup(container, context.POPUP_TYPE.TEXT, '', { wide: true, large: true, allowVerticalScrolling: true, okButton: 'Close' });
     } catch (error) {
         console.error(LOG_PREFIX, 'Story panel', error);
-        toastr.warning('The story details could not be shown; everything else works as before.', TOAST_TITLE);
+        toastr.warning(`The story details could not be shown (${storyErrorText(error)}); everything else works as before.`, TOAST_TITLE);
     }
 }
 /** Called last at start-up, inside try/catch: loads story.js guarded, the switch, the listeners, /ppstory */

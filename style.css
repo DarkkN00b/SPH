@@ -757,7 +757,7 @@
 .pp-story-cell, .pp-story-undo { white-space: nowrap; width: auto; }
 .pp-story-panel summary, .pp-story-verb { white-space: normal; min-height: 44px; }
 .pp-story-short { display: none; }
-.pp-story-source { opacity: 0.8; }
+.pp-story-source, .pp-story-muted { opacity: 0.8; overflow-wrap: anywhere; }
 .pp-story-sourcecell { white-space: nowrap; }
 .pp-story-line { padding: 3px 0; overflow-wrap: anywhere; }
 .pp-story-now { font-weight: bold; }
