@@ -916,8 +916,8 @@ const NOT_A_NO = /\b(?:i )?don'?t mind\b|\bno problem\b|\bwhy not\b|\bnot a prob
 /**
  * A standing yes in your own words, from a closed list: "from now on", "any time", "always fine", "you don't have to ask",
  * "no need to ask", "whenever you want", "it's fine with him" and the like; with a yes or a permission in the quote, no
- * no-word, question, joke, hedge, condition or "just tonight" in its sentence. Bare and finishing inside: named in the
- * quote itself, or her question this reply answers was about exactly that.
+ * no-word, question, joke, hedge, condition or "just tonight" in its sentence. The act is named in the quote, or her
+ * question this reply answers was about exactly it (so bare and finishing inside are never inferred).
  */
 export const LONG_TERM = /\b(?:from now on|from here on(?: out)?|from this point on|going forward|from today on|any ?time(?: you (?:want|like))?|whenever (?:you|she) (?:wants?|likes?|feels? like it)|(?:don'?t|dont|do not|won'?t|will not|never) (?:even |ever )?(?:have|need) to (?:ask|check)|no need to (?:ask|check)|needn'?t (?:ask|check)|don'?t (?:even )?bother (?:asking|checking)|without (?:asking|checking)|stop asking|no more asking|always (?:fine|ok|okay|allowed|a yes|yes|good)|(?:fine|ok|okay|allowed|good) (?:every|each) time|for good|permanently|until (?:i say otherwise|further notice)|(?:a )?(?:standing|blanket|open) (?:yes|permission)|(?:it'?s|that'?s|it is|that is) fine with him|no questions asked)\b/;
 const PERMIT = /\b(?:fine|alright|allowed|good with (?:it|that|me)|cool with (?:it|that)|(?:he|she|you) can|go for it|be my guest|no need to (?:ask|check)|needn'?t (?:ask|check)|(?:don'?t|dont|do not|won'?t|never) (?:even |ever )?(?:have|need) to (?:ask|check)|don'?t (?:even )?bother (?:asking|checking)|without (?:asking|checking)|stop asking|no more asking|no questions asked|(?:standing|blanket|open) (?:yes|permission))\b/;
@@ -927,6 +927,16 @@ const IF_RX = /\b(?:if|unless|as long as|provided|only when|on (?:one|the|a) con
 const JOKE = /\b(?:lol|lmao|rofl|haha+|hehe+|jk|just kidding|kidding|joking|yeah right|as if|in your dreams|nice try)\b|😂|🤣|😜|🙄|\/s\b/i;
 const BARE_WORDS = /\b(?:bare(?:back)?|raw|no condoms?|without (?:a )?condoms?|condom ?less|condom off|unprotected|without protection|skin to skin|nothing between)\b/;
 const INSIDE_WORDS = /\b(?:inside(?: her| you| me)?|creampie|fill(?:s|ing)? her|cum in|come in(?:side)? her|finish(?:es|ing)? in)\b/;
+/** The words that name each act in your own message (a standing yes names its act, or answers her question about it) */
+const ITEM_WORDS = {
+    'kiss': /\bkiss(?:es|ing)?\b|\bmaking out\b|\bmake out\b/, 'hands': /\bhands?\b|\btouch(?:ing)?\b|\bhandjob\b|\bfinger(?:s|ing)?\b/,
+    'her-mouth': /\bblow ?jobs?\b|\bsuck(?:ing)?\b|\boral\b|\bher mouth\b|\bgo(?:ing)? down on him\b|\bbj\b|\bhead\b/,
+    'his-mouth': /\boral\b|\bhis mouth\b|\bgo(?:ing|es)? down on (?:her|you)\b|\beat(?:s|ing)? (?:her|you) out\b|\blick(?:s|ing)?\b/,
+    'sex-condom': /\bsex\b|\bfuck(?:ing)?\b|\bsleep(?:ing)? with\b|\bcondoms?\b|\bgo(?:ing)? all the way\b/, 'sex-bare': BARE_WORDS, 'finish-inside': INSIDE_WORDS,
+    'anal': /\banal\b|\bass\b|\bbutt\b/, 'toy': /\btoys?\b|\bvibrator\b|\bdildo\b|\bwand\b|\bplug\b/,
+    'overnight': /\bovernights?\b|\b(?:stay|staying|spend|spending|sleep|sleeping) (?:the night|over)\b|\bsleepovers?\b/,
+    'photos': /\bphotos?\b|\bpictures?\b|\bpics?\b|\bvideos?\b|\bselfies?\b/, 'second-man': /\b(?:second|another|other) (?:man|guy)\b|\bthreesome\b|\btwo (?:men|guys)\b/,
+};
 export function standingQuote(quote, user, { item = '', askedAbout = '' } = {}) {
     if (!quoted(quote, user)) return false;
     const q = QNORM(quote).trim();
@@ -935,8 +945,8 @@ export function standingQuote(quote, user, { item = '', askedAbout = '' } = {}) 
     if (/\?/.test(sentence) || JOKE.test(String(user ?? ''))) return false;
     if (!(AFFIRM.test(q) || PERMIT.test(q)) || !LONG_TERM.test(q)) return false;
     if (NO_WORD.test(all.replace(NOT_A_NO, ' ')) || ONLY_NOW.test(all) || HEDGE.test(all) || IF_RX.test(all)) return false;
-    if (item === 'sex-bare' && !BARE_WORDS.test(q) && askedAbout !== 'sex-bare') return false;
-    if (item === 'finish-inside' && !INSIDE_WORDS.test(q) && askedAbout !== 'finish-inside') return false;
+    // it names the act, or it answers her question about exactly that act (bare and finishing inside: never inferred)
+    if (!(ITEM_WORDS[item]?.test(q) || askedAbout === item)) return false;
     return true;
 }
 /** Your taking a standing yes back, in your own words: "not any more", "ask me first again", a no */
@@ -1934,7 +1944,8 @@ function noteStanding(card, state, outcome, { user = '', id = null } = {}) {
         Object.assign(m, { standing: null, by: null, standingAt: id });
         return out;
     }
-    if (refusal(user, { normal: true })) return { ...out, refused: 'your message says no' };
+    // a refusal anywhere in your message (the whole of it, or any sentence of it on its own) is stronger than the sheet
+    if (refusal(user, { normal: true }) || String(user ?? '').split(/(?<=[.!?…\n])/).some(x => refusal(x, { normal: true }))) return { ...out, refused: 'your message says no' };
     if (['sex-bare', 'finish-inside'].includes(k) && (card.bare === 'no' || (card.bare === 'agreed-if' && !metCondition(L, key)))) return { ...out, refused: 'her rule' };
     if (L[k].agreed === false) return { ...out, refused: 'closed' };
     if (m?.standing === true) return null;
