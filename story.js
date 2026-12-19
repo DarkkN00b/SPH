@@ -1570,6 +1570,9 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
         }
         if (beat.kind === 'act' && !card.bull && man?.cock === 'thicker') parts.push({ drop: 'He is thicker than she is used to, not longer, so the first push is slow.' });
     }
+    // asked before she was with you (in the taxi, at your door): she tells you in the first note after it, once, never cut
+    const toldNow = card.bull ? arrivalTell(deck, card, state, v) : '';
+    if (toldNow) parts.splice(1, 0, { must: toldNow });
     if (!hold && plan.yesFor && beat.kind !== 'ask' && !card.bull) parts.push({ keep: 'She stops at once if your last message does not mean it.' });
     // what happened before she asked: told once, honestly; never beside a question about another first; what was never
     // agreed (bare where her rule says no, a night she was not to stay) only as "if it happened"
@@ -1649,6 +1652,8 @@ const TELL_DEFAULT = {
     no: 'She tells you what she asked {partner} and that it is not for tonight',
     before: 'Once with you, she tells you what she asked {partner}, naming it, and what he said',
     beforeNo: 'Once with you, she tells you what she asked {partner} and that it is not for tonight',
+    now: 'Unless she already has, she tells you now what she asked {partner}, naming it, and what he said',
+    nowNo: 'Unless she already has, she tells you now what she asked {partner} and that it is not for tonight',
 };
 /**
  * Bull: her boyfriend's rolled answer as the engine keeps it. His "yes, on one condition" (a condition of his, about how she
@@ -1694,6 +1699,23 @@ function tellLine(deck, card, state, beat, v) {
     const before = beat.way?.pos === 'before';
     const of = (t) => (no ? (before ? t.beforeNo ?? t.no : t.no) : (before ? t.before ?? t.text : t.text));
     return `${cap(clean(fill(of(askTell(deck, card, state, beat)) ?? of(TELL_DEFAULT), v)))}.`;
+}
+/**
+ * Asked before she was with you (in the taxi, at your door) and answered by him: the first note after it, the first in
+ * which the plan has her with you, carries her telling, once (her askTell roll; his no or not yet she always tells); a
+ * note at another question of hers waits for the next one. '' when nothing is owed, or she keeps a yes to herself.
+ */
+function arrivalTell(deck, card, state, v) {
+    const plan = state.plan;
+    const b = plan.beats.find((x, i) => i < plan.at && x.kind === 'ask' && x.way?.pos === 'before' && x.asked === true && !x.toldYou && ['yes', 'only-if', 'no', 'notyet'].includes(x.answer));
+    // she asks him about it again tonight (your pin planned the night anew): that ask is what she tells; nothing is carried
+    if (b && plan.beats.some((x, i) => i >= plan.at && x.kind === 'ask' && x.first === b.first && x.done === null)) { b.toldYou = true; return ''; }
+    if (plan.beats[plan.at]?.kind === 'ask') return '';
+    const t = b ? askTell(deck, card, state, b) : null;
+    const s = t ? (['no', 'notyet'].includes(b.answer) ? t.nowNo ?? t.beforeNo ?? t.no : t.now ?? t.before) : '';
+    if (!s) return '';
+    b.toldYou = true;
+    return `${cap(clean(fill(s, v)))}.`;
 }
 function askLines(deck, card, state, beat, v) {
     const what0 = String(FIRST_WORDS[beat.first] ?? beat.first ?? 'that');
