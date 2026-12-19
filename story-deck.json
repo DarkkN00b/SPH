@@ -27,8 +27,8 @@
         }
     },
     "followUp": {
-        "about": "Her own question, some meetings after an act from oral upward went well with a man: whether it should just be fine with him from now on. chance: per meeting; after: meetings since it first happened with him; acts: how likely each act is the one she raises (sex without a condom and finishing inside rarest). Never again for an act and man after a no.",
-        "chance": 0.3,
+        "about": "Her own question, some meetings after an act from oral upward went well with a man: whether it should just be fine with him from now on. chance: per meeting, never in a night with a heavy first; after: meetings since it first happened with him; acts: how likely each act is the one she raises (sex without a condom and finishing inside rarest). Never again for an act and man after a no.",
+        "chance": 0.1,
         "after": 2,
         "acts": {
             "her-mouth": 3,
@@ -2172,28 +2172,38 @@
                 "answer": "no",
                 "text": "no, not that, and she accepts it at once",
                 "weight": 2
+            }
+        ],
+        "checkAnswer": [
+            {
+                "id": "ca-yes",
+                "answer": "yes",
+                "text": "a quick yes, it is nothing new",
+                "weight": 5
             },
             {
-                "id": "pa-from-now-on",
-                "answer": "standing",
-                "text": "a yes, and from now on she needn't ask him about that with you",
-                "weight": 0.6,
-                "when": {
-                    "weight": [
-                        "light"
-                    ]
-                }
+                "id": "ca-glad",
+                "answer": "yes",
+                "text": "a glad yes",
+                "weight": 2
             },
             {
-                "id": "pa-from-now-on-heavy",
-                "answer": "standing",
-                "text": "a yes after a long pause, and from now on she needn't ask him about that with you",
-                "weight": 0.25,
-                "when": {
-                    "weight": [
-                        "heavy"
-                    ]
-                }
+                "id": "ca-voice",
+                "answer": "yes",
+                "text": "a voice note from her first, then a yes",
+                "weight": 2
+            },
+            {
+                "id": "ca-not-now",
+                "answer": "notyet",
+                "text": "not tonight, and she respects it",
+                "weight": 0.6
+            },
+            {
+                "id": "ca-no",
+                "answer": "no",
+                "text": "no, not tonight, and she accepts it at once",
+                "weight": 0.4
             }
         ],
         "followAnswer": [
