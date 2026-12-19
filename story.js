@@ -1413,7 +1413,9 @@ function branchOn(deck, plan, arc, ask, answer, rng, bull) {
     const b = draw(deck.tables.answerBranch.filter(x => !ask.again || !x.home), { rng, ctx: { answer: kind, mode: bull ? 'with' : 'away' } }) ?? { id: 'branch', text: '' };
     const branch = { kind: 'branch', item: b, min: 1, done: null };
     if ((MAIN.includes(ask.first) && !ask.again) || b.home) {
-        // tonight goes no further: the branch, and its own aftermath (she comes home: nothing after it but that)
+        // tonight goes no further: the branch, and its own aftermath (she comes home: nothing after it but that); her check
+        // whether she understood your words about from now on waits for the next meeting with him
+        plan.carry = [...(plan.carry ?? []), ...plan.beats.slice(at + 1).filter(x => x.confirm && x.done === null).map(x => ({ about: x.first, is: x.wants, man: x.man }))];
         plan.beats.splice(at + 1, plan.beats.length, branch,
             { kind: 'after', item: draw(deck.tables.aftermath, { rng, ctx: { after: 'branch', mode: bull ? 'with' : 'away' } }) ?? { id: 'branch-after', text: '' }, min: 1, done: null, branch: true, home: !!b.home });
         plan.how = kind;
@@ -1841,6 +1843,9 @@ function endMeeting(state, why = '') {
     const p = state.plan;
     if (p && !p.over) {
         p.over = true;
+        // her check about your words that she did not get to ask tonight: at the next meeting with him
+        const carry = [...(p.carry ?? []), ...p.beats.filter(x => x.confirm && x.done === null).map(x => ({ about: x.first, is: x.wants, man: x.man }))];
+        if (carry.length) state.pendingConfirm = [...(Array.isArray(state.pendingConfirm) ? state.pendingConfirm : []), ...carry].filter((x, i, all) => all.findIndex(y => y.about === x.about && y.man === x.man) === i).slice(-6);
         // what was new with him tonight went well, unless the night stopped or turned on a no (her own question waits for that)
         const bad = ['no', 'notyet', 'stopped', 'stop', 'bf-first', 'stays-ours'].includes(p.how);
         const n = state.memory.meeting - 1;
