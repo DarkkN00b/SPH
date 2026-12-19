@@ -6519,8 +6519,12 @@ function storyStripIn(element) {
             return;
         }
         const card = storyCard();
-        const state = card?.facts ? getContext().chatMetadata?.[story().STORY_KEY] : null;
-        const text = state ? story().stripText(card, state, Number(element.getAttribute('mesid'))) : '';
+        const context = getContext();
+        const kept = card?.facts ? context.chatMetadata?.[story().STORY_KEY] : null;
+        const id = Number(element.getAttribute('mesid'));
+        // her latest reply: as soon as its sheet is in, shown at once (taken in on a copy; the kept state is untouched)
+        const state = kept && id === context.chat.length - 1 ? story().displayState(storyDeck, card, kept, storyView(context.chat), storyTurnOptions(card)).state : kept;
+        const text = state ? story().stripText(card, state, id) : '';
         if (!text) {
             old?.remove();
             return;
@@ -6564,7 +6568,7 @@ function storyPanelHtml(model) {
     const notes = model.notes.map(n => `<div class="pp-story-line"><b>Before message ${e(n.message)}:</b> ${e(n.note)} <i>(${e(n.came)})</i></div>`).join('') || '<div class="pp-story-line">None yet.</div>';
     return `<div class="pp-story-panel"><h3>Story</h3>`
         + `<h4>Now</h4>${model.now.map(line => `<div class="pp-story-line">${e(line)}</div>`).join('')}`
-        + `<h4>Her history</h4><small>Tap a box to correct it; what you set is kept and marked.</small>${rows}`
+        + `<h4>Her history</h4>${model.unread ? '<div class="pp-story-line">Her last reply has not been read yet.</div>' : ''}<small>Tap a box to correct it; what you set is kept and marked.</small>${rows}`
         + (model.condition ? `<div class="pp-story-line">${e(model.condition)}</div>` : '')
         + `<h4>Him</h4>${model.him.map(line => `<div class="pp-story-line">${e(line)}</div>`).join('') || '<div class="pp-story-line">Not met yet.</div>'}<button class="menu_button pp-story-verb" data-verb="rerollhim">Reroll him</button>`
         + `<details><summary class="menu_button">Show tonight's plan (spoilers)</summary>${plan}<div class="pp-story-buttons">${buttons}</div></details>`
@@ -6587,7 +6591,12 @@ async function storyOpenPanel() {
         const state = storyState(card);
         story().sync(storyDeck, card, state, storyView(context.chat), context.chat.length, storyTurnOptions(card));
         const container = document.createElement('div');
-        const render = () => { container.innerHTML = storyPanelHtml(story().panelModel(storyDeck, card, state)); };
+        const render = () => {
+            const shown = story().displayState(storyDeck, card, state, storyView(context.chat), storyTurnOptions(card));
+            const model = story().panelModel(storyDeck, card, shown.state);
+            if (shown.unread) model.unread = true;
+            container.innerHTML = storyPanelHtml(model);
+        };
         render();
         container.addEventListener('click', async (event) => {
             const target = /** @type {HTMLElement} */ (event.target)?.closest?.('button, a');

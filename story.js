@@ -2023,3 +2023,17 @@ export function cycleCell(state, item, field) {
 export function undoCell(state, item) {
     if (state?.overrides?.ledger?.[item]) delete state.overrides.ledger[item];
 }
+/**
+ * What the panel and the line under her reply show: the kept state, plus her latest reply taken in on a copy as soon as
+ * its Scene sheet is there (the kept state, the replay and the next note are untouched). unread: her latest reply has
+ * no sheet yet (still being written, sheets off, or it failed): nothing is assumed from it.
+ */
+export function displayState(deck, card, state, view, opts = {}) {
+    const last = view.length - 1;
+    const reply = last >= 1 && !view[last]?.user && !view[last]?.system;
+    if (!reply || last <= (state.appliedReply ?? -1)) return { state, unread: false };
+    if (!view[last].part) return { state, unread: true };
+    const work = { ...structuredClone(replayable(state)), seed: state.seed, start: state.start, rolls: structuredClone(state.rolls ?? {}), overrides: structuredClone(state.overrides ?? {}), off: state.off, forced: state.forced, log: structuredClone(state.log ?? []) };
+    turnBefore(deck, card, work, view, view.length, opts);
+    return { state: work, unread: false };
+}
