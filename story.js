@@ -1904,8 +1904,10 @@ export function applyReply(deck, card, state, { id = null, user = '', part = nul
     for (const k of firsts) state.arc.ledger[k].at = id;
     // what you set yourself is never overwritten by the sheet
     applyOverrides(state);
-    // your standing yes for this act with him (or your taking it back), from your own words
+    // your standing yes for this act with him (or your taking it back), from your own words; a question about it still ahead
+    // tonight goes (the one waiting now is answered by it)
     const standing = noteStanding(card, state, outcome, { user, id });
+    if (standing?.is === 'yes' && !standing.refused) plan.beats = plan.beats.filter((b, i) => i <= plan.at || !(b.kind === 'ask' && b.first === standing.about && b.done === null && !b.toUser));
     // a first with him that happened before she asked (normal card): she tells you honestly, in the next reply
     const pendingAsk = plan.beats[plan.at]?.kind === 'ask' ? plan.beats[plan.at].first : null;
     if (!card.bull) plan.tellNow = [...new Set([...(plan.tellNow ?? []), ...firsts.filter(k => (outcome?.happened ?? []).some(a => LEDGER_OF[a] === k) && yes[k] !== 'yes' && state.arc.ledger[k].agreed !== true && withMan(state.arc.ledger, k, key)?.standing !== true && k !== pendingAsk && k !== 'photos')])];
