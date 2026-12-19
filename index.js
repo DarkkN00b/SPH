@@ -58,7 +58,6 @@ import {
     getPhotoHour,
     dropTakenOff,
     fixCamera,
-    frameToThighs,
     kindTagsFor,
     croppedMan,
     colorsFromMessage,
@@ -2213,9 +2212,6 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['oralIsNotSex', prompt => oralIsNotSex(prompt)],
             // The moment before he pushes in isn't sex yet: the head of his cock at her opening
             ['atTheBrink', prompt => atTheBrink(prompt, marker.description)],
-            // Her thighs in the description (his hand up her hem high on her thigh) are in the picture: cowboy shot, not
-            // upper body or a close-up of her face (not through anyone's eyes, nor a phone set down)
-            ['frameToThighs', prompt => (['selfie', 'mirror', 'other'].includes(cameraMode) && marker.kind !== 'pov' ? frameToThighs(prompt, marker.description, { selfie: cameraMode === 'selfie' }) : null)],
             // An arm's-length selfie is taken with the phone, so none shows in it and it's no one's eyes; someone
             // else's photo of them isn't a selfie, or the phone ends up in their hand
             ['fixCamera', (prompt) => {
