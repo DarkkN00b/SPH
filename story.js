@@ -589,11 +589,11 @@ export function insertAsks(deck, plan, arc, { rng, bull, memory = {}, midScene =
     // the bare and inside finishes stay only behind their own asking beat
     if (!out.some(b => b.kind === 'ask' && b.first === 'sex-bare') && !plan.bare) for (const b of out) if (b.kind === 'finish' && (BARE_RX.test(b.item?.text ?? '') || INSIDE_RX.test(b.item?.text ?? ''))) b.item = { id: 'card-finish', text: '' };
     // a night with nothing on it (capped at its very first step): one more first may come, so a date is an evening
-    if (plan.capped && paceUp === 0 && !out.some(b => !['arrive', 'after', 'ask', 'redirect', 'twist'].includes(b.kind))) {
+    if (plan.capped && paceUp < 2 && !out.some(b => !['arrive', 'after', 'ask', 'redirect', 'twist'].includes(b.kind))) {
         delete plan.capped;
         plan.beats = beats0;
         plan.firsts = firsts0;
-        return insertAsks(deck, plan, arc, { rng, bull, memory, midScene, place, card, paceUp: 1 });
+        return insertAsks(deck, plan, arc, { rng, bull, memory, midScene, place, card, paceUp: paceUp + 1 });
     }
     if (plan.capped) plan.how = 'capped';
     plan.beats = out;
@@ -1549,7 +1549,11 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
         } else if (b && ['foreplay', 'her-mouth', 'his-mouth', 'act', 'position', 'finish', 'twist', 'redirect'].includes(b.kind)) {
             // a no or a stop to an act in progress or just proposed: the night stops where it is
             stopNight(deck, live, state.arc, 'no', rng, card.bull);
-        } else if (no === 'stop') live.noLater = true;
+        } else if (no === 'stop') {
+            // stop: nothing more is planned; a night together, a second round, an open question about it go
+            live.noLater = true;
+            live.beats = live.beats.filter((x, i) => i < live.at || !((x.kind === 'later' && (x.item?.where ?? []).includes('private')) || (x.kind === 'ask' && x.first === 'overnight')));
+        }
         // anywhere else a plain no ends nothing: only the sheet's "left him", your pin or /ppstory end end a meeting
         live.yesFor = null;
     }
