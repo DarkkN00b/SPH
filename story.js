@@ -2826,7 +2826,7 @@ export function panelModel(deck, card, state, { man = null } = {}) {
     const beat = plan?.beats?.[plan.at];
     if (beat?.kind === 'ask') {
         const what = `${W.items[beat.first] ?? beat.first}${beat.again ? ' again tonight' : beat.follow ? ', whether it can be fine from now on' : ''}`;
-        if (card.bull && !beat.toUser) now.push(`A question is waiting: ${what}, put to ${bf}. ${beat.answer ? `${bf} answered ${W.answers[beat.answer] ?? beat.answer}.` : `${bf}'s answer will be ${W.answers[beat.partner?.answer] ?? 'no'}.`}`);
+        if (card.bull && !beat.toUser) now.push(`A question is waiting: ${what}, put to ${bf}. ${beat.answer ? `${bf} answered ${W.answers[beat.answer] ?? beat.answer}.` : `${bf}'s answer will be ${W.answers[heldAnswer(beat.first, beat.partner?.answer, beat.follow)] ?? 'no'}.`}`);
         else now.push(`A question is waiting: ${what}, put to you. ${beat.asked ? 'She has asked; waiting for your answer.' : 'She is about to ask.'}`);
     }
     const own = state?.overrides?.ledger ?? {};
@@ -2877,7 +2877,7 @@ export function stripText(card, state, messageId) {
     if (turn?.started) parts.push(card.bull ? 'a meeting with you began' : `a meeting with ${turn.man ? manName(turn.man) : him} began${turn.guessed ? ' (no man was named, so the man of the last meeting, or her first; for another: /ppstory start and his name)' : ''}`);
     for (const f of taken?.withYou ?? []) parts.push(`${W.items[f]} with you`);
     for (const f of taken?.firsts ?? []) parts.push(`${W.items[f]}, a first with ${card.bull ? 'you' : him}`);
-    if (taken?.asked) parts.push(`she asked ${bf} about ${W.items[taken.asked.first]}: ${W.answers[taken.asked.answer] ?? 'no answer'}`);
+    if (taken?.asked) parts.push(`she asked ${bf} about ${W.items[taken.asked.first]}: ${W.answers[heldAnswer(taken.asked.first, taken.asked.answer)] ?? 'no answer'}`);
     if (taken?.answer) { const [about, is] = taken.answer.split(' '); parts.push(`your answer about ${W.items[about] ?? about}: ${W.answers[is] ?? is}`); }
     for (const s of [taken?.standing, ...(turn?.tookBack ?? [])]) {
         if (!obj(s) || s.refused || !W.items[s.about]) continue;
