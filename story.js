@@ -381,6 +381,8 @@ export const LEDGER = ['kiss', 'hands', 'her-mouth', 'his-mouth', 'sex-condom', 
 export const BARE_RX = /\bbare\b|no condom|without (?:a )?condom|condom off|nothing between|raw\b/i;
 export const INSIDE_RX = /\b(?:came|cum|comes|finish(?:ed|es)?) (?:deep )?inside (?:her|me)\b|\bcreampie|\bfilled (?:her|me)\b|\binside her\b/i;
 export const TOY_RX = /\b(?:toy|vibrator|dildo|wand|plug)s?\b/i;
+/** Card and deck finishes in her mouth or on her tongue (her mouth on him) */
+export const MOUTH_RX = /\b(?:in|into|on) her (?:mouth|tongue)\b|\bswallow\w*|\bwith her mouth\b/i;
 /**
  * Bare with this man under her own standing arrangement ("agreed-if": with a man who meets her condition): only when
  * the ledger says he has met it, which only you set (the 👁 editor, /ppstory ledger sex-bare met=<name>, or on a Bull
@@ -466,6 +468,8 @@ export function crossesOf(beat, bare) {
     if (['foreplay', 'her-mouth', 'his-mouth', 'act', 'position', 'redirect', 'twist'].includes(beat.kind)) cand.push('kiss');
     for (const a of tags) cand.push(ledgerItemOf(a, bare));
     if (beat.kind === 'finish' && bare && INSIDE_RX.test(beat.item?.text ?? '')) cand.push('finish-inside');
+    // a finish of her card's that is in her mouth or on her tongue is her mouth on him too (asked before it, or kept plain)
+    if (beat.kind === 'finish' && MOUTH_RX.test(beat.item?.text ?? '')) cand.push('her-mouth');
     if (beat.kind === 'later' && beat.item?.overnight) cand.push('overnight');
     if (['finish', 'foreplay', 'act', 'position'].includes(beat.kind) && TOY_RX.test(`${beat.item?.text ?? ''} ${beat.item?.with ?? ''}`)) cand.push('toy');
     return [...new Set(cand.filter(Boolean))];
@@ -512,18 +516,35 @@ export function assignHistory(L, key) {
     }
     return got;
 }
-/** How big a step an act is with this man: 0 when done with him; as weightOf when never with another man; lighter after another man */
+/**
+ * Settled with him: an act done with this man that needs no new question of its own: asked and answered yes with him
+ * (asked 'yes'; a chat kept before this was recorded: it happened with him in a meeting after a yes that night), behind
+ * them by the greeting's story, set by you, or fine from now on; never while your no to it with him stands (no). An act
+ * that only happened (the writer ran ahead, a sloppy sheet, the reply that began a meeting) is not settled: she asks
+ * before it happens again.
+ */
+export function settledWith(m) {
+    if (!obj(m) || m.done !== true || obj(m.no)) return false;
+    if (m.standing === true || m.asked === 'yes' || m.source === 'greeting' || m.source === 'you') return true;
+    if (m.asked !== undefined) return false;
+    // a record from before this was kept: from a sheet only when it happened in a meeting after a yes that night
+    return m.source !== 'sheet' || (m.yesMeetings ?? 0) > 0;
+}
+/** How big a step an act is with this man: 0 when settled with him; as weightOf when never with another man; lighter after another man (never below a first for bare and finishing inside that only happened) */
 export function weightFor(L, k, key) {
     const e = L[k];
-    if (!e || withMan(L, k, key)?.done) return 0;
+    const m = withMan(L, k, key);
+    if (!e || settledWith(m)) return 0;
     if (!e.other) return weightOf(L, k);
+    if (m?.done && ['sex-bare', 'finish-inside'].includes(k)) return 3;
     return ['sex-bare', 'finish-inside', 'anal', 'second-man'].includes(k) ? 2 : 1;
 }
 /**
- * Before an act with this man: 'first' (never done with him: she asks, whatever else is set; a new man starts fresh),
- * 'again' (done with him, from oral upward, no standing yes for him: she checks again, lightly), 'closed' (a no that
- * stands: her card's own no to bare, her own decision, yours), or null (nothing to ask: tonight's yes, a standing yes for
- * him, your own setting, her arrangement with a man who met her condition, or a kiss or hands already done with him).
+ * Before an act with this man: 'first' (not settled with him: never done with him, done only without his answer, or your
+ * no to it with him stands from an earlier night: she asks, whatever else is set; a new man starts fresh), 'again' (settled
+ * with him, from oral upward, no standing yes for him: she checks again, lightly), 'closed' (a no that stands: her card's
+ * own no to bare, her own decision, yours, or your no to it tonight), or null (nothing to ask: tonight's yes, a standing
+ * yes for him, your own setting, her arrangement with a man who met her condition, or a kiss or hands settled with him).
  * Your setting for him wins over everything but a first: a standing yes never skips one.
  */
 export function askNeed(arc, k, key, { card = null } = {}) {
@@ -534,11 +555,31 @@ export function askNeed(arc, k, key, { card = null } = {}) {
     const m = withMan(L, k, key);
     if (m?.by === 'you' && m.standing === false) return 'closed';
     if (m?.by !== 'you' && (e.agreed === false || m?.standing === false)) return 'closed';
+    // your no to it tonight (to her question, or your short no): not again tonight
+    if (obj(arc?.no) && arc.no[k] === true) return 'closed';
     if (arc.yes?.[k] === 'yes') return null;
-    if (!m?.done) return 'first';
+    if (!m?.done || !settledWith(m)) return 'first';
     if (m.standing === true || e.agreed === true) return null;
     if (k === 'sex-bare' && card?.bare === 'agreed-if' && metCondition(L, key)) return null;
     return CHECK_AGAIN.includes(k) ? 'again' : null;
+}
+/**
+ * Your no (or not yet) to an act with this man (to her question, read from the form, or your short no at it): kept for
+ * him (no) until her next question about it gets a clear yes, and closed for the rest of tonight (arc.no). An act that was
+ * settled with him is no longer: she asks again before it.
+ */
+export function noteRefusal(arc, k, key, { is = 'no', at = null, meeting = null } = {}) {
+    if (!LEDGER.includes(k) || !obj(arc?.ledger?.[k])) return;
+    arc.no = { ...(obj(arc.no) ? arc.no : {}), [k]: true };
+    if (!goodKey(key)) return;
+    manEntry(arc.ledger, k, key).no = { is: is === 'notyet' ? 'notyet' : 'no', at: Number.isInteger(at) ? at : null, meeting: Number.isInteger(meeting) ? meeting : null };
+}
+/** Her question about an act with this man answered yes (tonight, on a condition, or from now on): your earlier no to it is lifted, and once it is done with him it is settled */
+function noteYes(L, k, key) {
+    const m = withMan(L, k, key);
+    if (!m) return;
+    delete m.no;
+    if (m.done) m.asked = 'yes';
 }
 /** What a beat needs asked with this man: { k, need } for each act it crosses that needs anything, in order (kiss first) */
 export function needsOf(beat, arc, bare, key, opts = {}) {
@@ -951,10 +992,10 @@ export function howFarOf(option) {
     if (/kiss|a drink|wanting more|works for the rest/.test(o)) return 'kiss';
     return 'all';
 }
-/** What is agreed or already done with this man (twists that name an act need it) */
+/** What is agreed, yes tonight or settled with this man (twists that name an act need it): never what only happened, nor what you said no to */
 function allowedActs(arc, plan, key = null) {
     const L = arc.ledger;
-    const ok = (k) => !!withMan(L, k, key)?.done || withMan(L, k, key)?.standing === true || L[k]?.agreed === true || arc.yes?.[k] === 'yes';
+    const ok = (k) => { const m = withMan(L, k, key); return !(obj(arc.no) && arc.no[k] === true) && (settledWith(m) || m?.standing === true || (L[k]?.agreed === true && !obj(m?.no)) || arc.yes?.[k] === 'yes'); };
     return [ok('his-mouth') && 'his-mouth', ok('her-mouth') && 'her-mouth', ok('hands') && 'hands', plan?.how === 'all' && !plan?.bare && 'condom'].filter(Boolean);
 }
 /** The stage of the night just after a beat of this kind (where a twist or a redirect lands) */
@@ -1273,12 +1314,13 @@ export function sheetPart(card, state, { userName = '', meeting = true } = {}) {
         // no meeting running: whether one has begun (a few lines), and what the reply that began it already brought
         const names = (card.men ?? []).map(m => m.name).filter(Boolean);
         const properties = card.bull
-            ? { meeting: { type: 'string', enum: ['no', 'on her way', 'with you'], description: `Is ${card.name} with ${you} now, or on her way to ${you}, at the end of the latest message?` } }
-            : { meeting: { type: 'string', enum: ['no', 'on her way to him', 'with him'], description: `Is ${card.name}, at the end of the latest message, with a man other than ${you}, or on her way to meet one?` },
+            ? { meeting: { type: 'string', enum: MEETING_VALUES.bull, description: `Is ${card.name} with ${you} now, or on her way to ${you}, at the end of the latest message?` } }
+            : { meeting: { type: 'string', enum: MEETING_VALUES.normal, description: `At the end of the latest message, is ${card.name} with a man other than ${you}, or on her way to one?` },
                 man: { type: 'string', description: `Which man: ${names.length ? `${names.join(', ')}, or ` : ''}"a new man"; "" if none` },
-                withYou: { type: 'string', description: `Items that happened between her and ${you} in the latest exchange; comma-separated, "" if none` } };
-        properties.happened = { type: 'array', items: { type: 'string' }, description: `Items that happened between her and ${card.bull ? you : 'him'}` };
-        if (!card.bull) properties.asked = { type: 'string', description: `The item she asks ${you} a yes for; else ""` };
+                withYou: { type: 'string', description: `Items that happened between her and ${you}; comma-separated, "" if none` } };
+        // (whose acts: on a normal card the man named in "man", never you, whose acts are "withYou")
+        properties.happened = { type: 'array', items: { type: 'string', enum: BEGUN_ITEMS }, description: card.bull ? `A kiss or hands that happened between her and ${you}` : `Only a kiss or hands that happened between her and the man in "man", never ${you}` };
+        if (!card.bull) properties.asked = { type: 'string', description: `The item she asks ${you} a yes for, with that man; else ""` };
         properties.where = { type: 'string', description: 'Where she is' };
         // after a meeting (normal card): your words at home that seem to say "from now on" about the last man (only a trigger
         // for her question, two short fields)
@@ -1534,11 +1576,14 @@ export function noteHappened(L, outcome, key = null, { meeting = null, at = null
                 if (yes?.[k] === 'yes') m.yesMeetings = (m.yesMeetings ?? 0) + 1;
             }
             if (m.done) continue;
-            Object.assign(m, { done: true, source: 'sheet' }, Number.isInteger(meeting) ? { meeting } : {}, Number.isInteger(at) ? { at } : {});
+            // asked and answered: only when nothing needed asking then (a yes tonight, fine from now on, agreed, her arrangement
+            // with a man who met her condition); else it only happened, and she asks before it happens again
+            const free = (x) => ['yes', 'only-if'].includes(yes?.[x]) || withMan(L, x, key)?.standing === true || L[x]?.agreed === true || (x === 'sex-bare' && metCondition(L, key));
+            Object.assign(m, { done: true, source: 'sheet', asked: free(k) ? 'yes' : 'none' }, Number.isInteger(meeting) ? { meeting } : {}, Number.isInteger(at) ? { at } : {});
             // sex without a condom with him is sex with him: next time sex is no first with him (never the other way round)
             if (k === 'sex-bare' && !list.includes('sex-condom')) {
                 const c = manEntry(L, 'sex-condom', key);
-                if (!c.done) Object.assign(c, { done: true, source: 'sheet' }, Number.isInteger(meeting) ? { meeting } : {}, Number.isInteger(at) ? { at } : {});
+                if (!c.done) Object.assign(c, { done: true, source: 'sheet', asked: free('sex-bare') || free('sex-condom') ? 'yes' : 'none' }, Number.isInteger(meeting) ? { meeting } : {}, Number.isInteger(at) ? { at } : {});
                 L['sex-condom'].other = true;
             }
         } else if (e.other) continue;
@@ -1677,11 +1722,9 @@ function askStep(deck, plan, arc, beat, { outcome, messageId, rng, bull, clock =
         if (a && a.about === beat.first && earlier >= 1 && beat.asked === true) answer = a.is;
         // your standing yes for him came in this reply: her question is answered
         if (!answer && !beat.toUser && withMan(arc.ledger, beat.first, plan.manKey)?.standing === true) answer = 'yes';
-        if (!answer && shown(plan, beat.first)) {
-            // it already happened: she tells you once, honestly; then it is passed as crossed, never asked after the fact
-            if (beat.toldOnce) { beat.answer = 'crossed'; beat.done = messageId; plan.tellAfter = [...new Set([...(plan.tellAfter ?? []), beat.first])]; plan.at = plan.beats.indexOf(beat) + 1; plan.turns = 0; return 'told'; }
-            beat.happened = true;
-        }
+        // it already happened before she asked: she tells you honestly and asks how you feel about it; the question stays
+        // open until your own answer comes through the form, as any other (never passed by itself)
+        if (!answer && shown(plan, beat.first)) beat.happened = true;
     }
     if (beat.toUser) {
         // on a Bull card, whether you met her condition: your own yes marks it in the ledger; anything else, a condom
@@ -1708,6 +1751,8 @@ function askStep(deck, plan, arc, beat, { outcome, messageId, rng, bull, clock =
     if (answer === 'only-if' && ['sex-bare', 'finish-inside'].includes(beat.first)) answer = 'no';
     if (answer === 'no' || answer === 'notyet') {
         beat.answer = answer;
+        // kept for him: no note offers or directs it, nor calls it fine, until her next question about it gets a clear yes
+        noteRefusal(arc, beat.first, plan.manKey ?? null, { is: answer, at: messageId, meeting: plan.n ?? null });
         branchOn(deck, plan, arc, beat, answer, rng, bull);
         beat.done = messageId;
         plan.at = plan.beats.indexOf(beat) + 1;
@@ -1716,6 +1761,7 @@ function askStep(deck, plan, arc, beat, { outcome, messageId, rng, bull, clock =
     }
     if (answer === 'yes' || answer === 'only-if') {
         beat.answer = answer;
+        noteYes(arc.ledger, beat.first, plan.manKey ?? null);
         arc.yes[beat.first] = answer;
         if (answer === 'only-if') arc.conditions = [...(arc.conditions ?? []), { first: beat.first, condition: bull ? '' : (outcome?.answer?.condition ?? '') }];
         if (beat.first === 'sex-bare' && answer === 'yes') { plan.bare = true; plan.bareCondition = beat.condition ?? ''; }
@@ -1765,6 +1811,8 @@ function settleFollow(plan, arc, beat, answer, messageId, { bull = false, quote 
         plan.beats.splice(plan.at, 0, { ...structuredClone(beat), done: null, answer: null, turns: 0, asked: null, second: true, _seen: undefined });
         return;
     }
+    // a yes of any kind to her question about it with him: your earlier no to it is lifted, and done with him it is settled
+    if (answer === 'yes' || answer === 'standing') noteYes(L, beat.first, key);
     if (answer === 'yes' && !bull) {
         // a yes for tonight only: tonight's yes (if it is no first with him), and she keeps checking
         if (m.done && key === plan.manKey) {
@@ -2046,10 +2094,14 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     }
     const slot = plan.photos?.[beat.kind];
     if (slot && !hold) parts.push(photoLine(slot, v, mode));
-    // under the word cap: the colour lines go first (last first), then the latest plain lines; the first line, the lines
-    // that must stay (the wait, what is no answer, what she must tell) and the guard are never cut
+    // a colour line that names an act you said no to with him (tonight, or before and not asked again since) is left out
+    const refused = refusedRx(state);
+    if (refused) for (let i = parts.length - 1; i >= 1; i--) if (parts[i]?.drop !== undefined && refused.test(parts[i].drop)) parts.splice(i, 1);
+    // under the word cap, what goes first: the colour lines (nerves, favourites, him; last first), then tonight's plain lines,
+    // then the kept lines (the wait, what is no answer, what she tells). Never cut: the first line (the beat or her question),
+    // what must stay (his answer, her own condition, how it is done tonight), the line that keeps your steering, and the guard
     let guard = GUARD[mode][k];
-    const text = () => [...parts.map(x => (typeof x === 'string' ? x : x?.drop ?? x?.keep ?? x?.must)), guard, CLOSE[k]].filter(Boolean).join(' ');
+    const text = () => [...parts.map(x => (typeof x === 'string' ? x : x?.drop ?? x?.keep ?? x?.must ?? x?.steer)), guard, CLOSE[k]].filter(Boolean).join(' ');
     let note = text();
     for (let i = parts.length - 1; words(note) > 94 && i >= 1; i--) if (parts[i]?.drop !== undefined) { parts.splice(i, 1); note = text(); }
     for (let i = parts.length - 1; words(note) > 94 && i >= 1; i--) if (typeof parts[i] === 'string') { parts.splice(i, 1); note = text(); }
@@ -2326,26 +2378,69 @@ function askLines(deck, card, state, beat, v) {
     if (card.bull) {
         const ans = answerWords(deck, beat, v, 'not this time');
         const decided = ['bf-first', 'stays-ours'].includes(beat.who);
-        return [`Before ${what}, a first with you, ${who || `she checks with ${v.partner} first, since it was never agreed`}${decided ? '' : `, ${way}`}.`, cond ? { drop: cond } : '', { drop: `She is ${nerves}.` },
-            decided ? '' : { must: `${v.partner}'s answer, in this reply, is ${ans}. ${tellLine(deck, card, state, beat, v)}` }, { keep: `If your message already went there, she goes with you and tells ${v.partner} afterwards.` }].filter(Boolean);
+        const priorB = priorOf(state, beat);
+        return [`${priorB && withMan(state.arc?.ledger ?? {}, beat.first, 'you')?.done ? `Before ${what} with you again,` : `Before ${what}, a first with you,`} ${who || `she checks with ${v.partner} first, since it was never agreed`}${decided ? '' : `, ${way}`}.`, priorB ? { keep: PRIOR_BULL[priorB] } : '', cond ? { must: cond } : '', { drop: `She is ${nerves}.` },
+            decided ? '' : { must: `${v.partner}'s answer, in this reply, is ${ans}. ${tellLine(deck, card, state, beat, v)}` }, { steer: `If your message already went there, she goes with you and tells ${v.partner} afterwards.` }].filter(Boolean);
     }
     if (beat.happened && !beat.answer) {
+        // it happened before she asked: told once, honestly, as her question; it stays open until your own answer
+        if (beat.toldOnce && beat.turns >= 1 && beat.asked !== false) {
+            return [`She has told you that ${what} with ${v.him} happened without your answer, and asked how you really feel about it and whether it is all right with you.`, cond ? { keep: cond } : '',
+                { must: 'Only a clear yes in your own words counts; a no or not yet she takes at once, and tonight it does not happen again.' },
+                { keep: 'Anything else is no answer; she waits or asks once more.' }].filter(Boolean);
+        }
         beat.toldOnce = true;
         const also = (state.plan?.tellNow ?? []).filter(f => f !== beat.first && !forbidden(card, state, f)).map(f => FIRST_WORDS[f] ?? f);
-        return [`${cap([what, ...also].join(' and '))} already happened without your answer. She tells you honestly, in her own words, and asks how you really feel about it.`, { keep: 'Then she waits.' }];
+        return [`${cap([what, ...also].join(' and '))} already happened without your answer. She tells you honestly, in her own words, and asks how you really feel about it and whether it is all right with you.`, cond ? { keep: cond } : '',
+            { keep: 'Only a clear yes in your own words counts. Then she waits.' }].filter(Boolean);
     }
+    // never settled with him: it happened before without your answer, or your no to it stands from an earlier night ("again"
+    // only for what did happen with him)
+    const prior = priorOf(state, beat);
+    const before = prior && withMan(state.arc?.ledger ?? {}, beat.first, state.plan?.manKey ?? null)?.done ? `Before ${what} with ${v.him} again` : `Before ${what}, a first with ${v.him},`;
     if (beat.turns >= 1 && beat.asked !== false) {
         const heavy = beat.weight >= 3;
-        return [`She has asked you, or asks now, about ${what}, a first with ${v.him}.`, cond ? { drop: cond } : '',
+        return [`She has asked you, or asks now, about ${what}${prior ? ` with ${v.him}` : `, a first with ${v.him}`}.`, cond ? { keep: cond } : '',
             { must: `She judges your last message strictly; only a clear yes in your own words to exactly that counts${heavy && !cond ? ', and then she makes sure you mean it' : ''}.` },
             { keep: cond ? 'A no or not yet she takes at once.' : 'A no or not yet she takes at once; tonight it does not happen.' },
             { keep: cond ? 'Anything else is no answer; she waits or asks once more.' : 'A question, a joke, another subject or something about yourself is no answer; she waits or asks once more.' }].filter(Boolean);
     }
     const heavy = beat.weight >= 3;
-    if (['bf-first', 'stays-ours'].includes(beat.who) && who) return [`Before ${what}, a first with ${v.him}, ${who}, ${way}.`, { drop: `She is ${nerves}.` }, 'She tells you how she feels about it; tonight goes on without it.'];
-    return [`Before ${what}, a first with ${v.him}, she asks you ${way}${beat.who === 'may-i' || !who ? '' : `; ${who}`}.`, cond ? { drop: cond } : '', { drop: `She is ${nerves}.` },
-        heavy && !cond ? { drop: 'She says what it would mean, that it cannot be undone, and what she needs from you.' } : '',
+    if (['bf-first', 'stays-ours'].includes(beat.who) && who) return [`${before} ${who}, ${way}.`, { drop: `She is ${nerves}.` }, 'She tells you how she feels about it; tonight goes on without it.'];
+    return [`${before} she asks you ${way}${beat.who === 'may-i' || !who ? '' : `; ${who}`}.`, prior ? { keep: PRIOR_WORDS[prior] } : '', cond ? { keep: cond } : '', { drop: `She is ${nerves}.` },
+        heavy && !cond && !prior ? { drop: 'She says what it would mean, that it cannot be undone, and what she needs from you.' } : '',
         { keep: 'She asks how you really feel; no, not yet or only if are all real answers. Then she waits.' }].filter(Boolean);
+}
+/** The same on a Bull card (her boyfriend's answer) */
+const PRIOR_BULL = {
+    unasked: 'It happened with you once before, without his answer.',
+    no: 'Last time it was a no.',
+    notyet: 'Last time it was a not yet.',
+    open: 'It is not settled yet.',
+};
+/** Words in the note's own lines (the deck's and her block's) that name an act */
+const ACT_WORDS = { kiss: /\bkiss\w*/i, hands: /\bhands?\b|\btouch\w*/i, 'her-mouth': /\bher mouth\b|\bgoes down on (?:him|you)\b/i, 'his-mouth': /\bhis mouth\b|\byour mouth\b|\bgoes down on her\b/i, toy: TOY_RX, anal: /\banal\b/i, overnight: /\bthe (?:whole )?night\b|\bfalls? asleep\b/i };
+/** Acts you said no to with the man of this meeting (tonight, or before and not asked again since): their words, or null */
+function refusedRx(state) {
+    const key = state?.plan?.manKey ?? manKey(state?.man);
+    const L = state?.arc?.ledger ?? {};
+    const acts = Object.keys(ACT_WORDS).filter(k => (obj(state?.arc?.no) && state.arc.no[k] === true) || obj(withMan(L, k, key)?.no));
+    return acts.length ? new RegExp(acts.map(k => ACT_WORDS[k].source).join('|'), 'i') : null;
+}
+/** Why a question about an act done with him before is asked as a real question: in words for the note */
+const PRIOR_WORDS = {
+    unasked: 'It happened with him once before, without your answer.',
+    no: 'Last time it was a no; a no again she takes at once.',
+    notyet: 'Last time it was a not yet; a no or not yet she takes at once.',
+    open: 'It is not settled with him yet.',
+};
+/** An asking beat about an act already done with this man, not settled with him: why ('unasked', 'no', 'notyet', 'open'), or '' */
+function priorOf(state, beat) {
+    if (beat?.kind !== 'ask' || beat.again || beat.follow) return '';
+    const m = withMan(state?.arc?.ledger ?? {}, beat.first, state?.plan?.manKey ?? manKey(state?.man));
+    if (obj(m?.no)) return m.no.is === 'notyet' ? 'notyet' : 'no';
+    if (!m?.done || settledWith(m)) return '';
+    return m.asked === 'none' ? 'unasked' : 'open';
 }
 function manLine(deck, man, v) {
     if (man.fromCard) return `${v.him} looks as he always does; ${clean(item(deck, 'personality', man.personality)?.text)}.`;
@@ -2697,8 +2792,10 @@ function startMeeting(deck, card, state, { rng, messageId, midScene, recent = []
     // what she did with another man before the chat (its greeting) is his only when he is the man of the greeting's story
     // (on a Bull card, you); otherwise it only makes a first lighter
     if (greetingMan && key === greetingMan) assignHistory(state.arc.ledger, key);
-    // a yes is for tonight, and so is your raising bare: a new meeting starts with neither
+    // a yes is for tonight, and so is your raising bare: a new meeting starts with neither (your no to an act stays with
+    // that man, in her history, until her next question about it gets a clear yes; only tonight's closing of it goes)
     state.arc.yes = {};
+    delete state.arc.no;
     // a Bull card: her "with my boyfriend first" happens with him a rolled number of meetings later; she tells you so
     const bfDone = [];
     for (const k of LEDGER) {
@@ -2829,6 +2926,9 @@ function applyPins(deck, card, state, rng) {
         }
     }
     if (pins.how && pins.how !== p.how) {
+        // your pin plans the night anew: what was closed tonight by a no may be asked once more (a question, never assumed:
+        // your no stays with him in her history until a clear yes)
+        delete state.arc.no;
         const done = p.beats.slice(0, p.at);
         const fresh = buildPlan(deck, card, state.arc, { rng, man: state.man, memory: state.memory, pins: { how: pins.how }, midScene: true, place: state.place, her: herValuesOk(p.her) ? p.her : null });
         state.plan = { ...fresh, beats: [...done, ...fresh.beats.filter(b => b.kind !== 'arrive')], at: done.length, firstMeeting: p.firstMeeting, started: p.started, seen: p.seen ?? [], tellAfter: p.tellAfter ?? [] };
@@ -2844,7 +2944,10 @@ export function applyReply(deck, card, state, { id = null, user = '', part = nul
     if (Number.isInteger(id)) state.appliedReply = id;
     state.clock = tickClock(state.clock, { hour, time, elapsed, text });
     const plan = state.plan && !state.plan.over && !state.home ? state.plan : null;
-    const outcome = readMeetingPart(card, state, plan, part, user);
+    // no meeting running: a small part whose "meeting" is not one of this card kind's own values (a normal card never says
+    // "with you", a Bull card never "with him") is refused as a whole: nothing in it is read
+    const wrongKind = !plan && obj(part) && Object.hasOwn(part, 'meeting') && !MEETING_VALUES[card.bull ? 'bull' : 'normal'].includes(typeof part.meeting === 'string' ? part.meeting.trim().toLowerCase() : '');
+    const outcome = wrongKind ? null : readMeetingPart(card, state, plan, part, user);
     state.arc.bareRaisedNow = false;
     if (!plan) {
         // no meeting: the Scene sheet's small part says whether she is with a man of hers, or on her way to one; only one of
@@ -2888,6 +2991,10 @@ function readMeetingPart(card, state, plan, part, user) {
  * a normal card what she asked you. Only these, never an answer, a standing yes, "left him" or anything else a sheet put
  * there; null when it carries none of them (a stored chat's parts never do).
  */
+/** What a meeting takes from the reply that began it: at most a kiss or hands (as only happened) */
+const BEGUN_ITEMS = ['kiss', 'hands'];
+/** The small part's "meeting" values, per card kind: a part with any other value (the other kind's, or none of the form's) is refused as a whole */
+const MEETING_VALUES = { normal: ['no', 'on her way to him', 'with him'], bull: ['no', 'on her way', 'with you'] };
 function beganWith(card, part) {
     if (!obj(part)) return null;
     const keys = card.bull ? ['happened'] : ['happened', 'asked'];
@@ -2905,6 +3012,9 @@ function takeBegun(deck, card, state, begun, rng, slot) {
     const plan = state.plan && !state.plan.over && !state.home ? state.plan : null;
     if (!plan || !obj(begun?.part)) return;
     const outcome = readMeetingPart(card, state, plan, begun.part, begun.user);
+    // from the reply that began it at most a kiss or hands, as acts that only happened (never asked or answered there);
+    // nothing further is taken from that one sheet, never sex, never without a condom, never inside her
+    if (outcome) outcome.happened = outcome.happened.filter(a => BEGUN_ITEMS.includes(a));
     // only when the meeting would take something from it: what happened, or her question where the plan asks it first
     // (a question anywhere else a meeting never reads; that reply then only counts as before)
     if (!outcome || (!outcome.happened.length && !(outcome.asked && plan.beats[plan.at]?.kind === 'ask'))) return;
@@ -2925,13 +3035,18 @@ function takeMeetingReply(deck, card, state, plan, outcome, { id = null, rng = M
     if (outcome?.withHim) state.withHim = outcome.withHim;
     const yes = { ...state.arc.yes };
     const key = manKey(state.man);
+    // (acts that happened with him before, never settled with him, seen for the first time tonight in this reply)
+    const seen0 = new Set(plan.seen ?? []);
+    const unsettled0 = [...new Set((outcome?.happened ?? []).filter(a => !seen0.has(a)).map(a => LEDGER_OF[a]).filter(k => k && withMan(state.arc.ledger, k, key)?.done && !settledWith(withMan(state.arc.ledger, k, key))))];
     const firsts = outcome ? noteHappened(state.arc.ledger, outcome, key, { meeting: state.memory.meeting - 1, at: id, yes }) : [];
     for (const k of firsts) state.arc.ledger[k].at = id;
     // what you set yourself is never overwritten by the sheet
     applyOverrides(state);
-    // a first with him that happened before she asked (normal card): she tells you honestly, in the next reply
+    // a first with him that happened before she asked, or again an act that only ever happened without your answer (normal
+    // card): she tells you honestly, in the next reply
     const pendingAsk = plan.beats[plan.at]?.kind === 'ask' ? plan.beats[plan.at].first : null;
-    if (!card.bull) plan.tellNow = [...new Set([...(plan.tellNow ?? []), ...firsts.filter(k => (outcome?.happened ?? []).some(a => LEDGER_OF[a] === k) && yes[k] !== 'yes' && state.arc.ledger[k].agreed !== true && withMan(state.arc.ledger, k, key)?.standing !== true && k !== pendingAsk && k !== 'photos')])];
+    if (!card.bull) plan.tellNow = [...new Set([...(plan.tellNow ?? []), ...firsts.filter(k => (outcome?.happened ?? []).some(a => LEDGER_OF[a] === k) && yes[k] !== 'yes' && state.arc.ledger[k].agreed !== true && withMan(state.arc.ledger, k, key)?.standing !== true && k !== pendingAsk && k !== 'photos'),
+        ...unsettled0.filter(k => !firsts.includes(k) && yes[k] !== 'yes' && k !== pendingAsk && k !== 'photos')])];
     const beat = plan.beats[plan.at];
     const yesBefore = plan.yesFor;
     const res = advance(deck, plan, state.arc, { outcome, messageId: id, rng, bull: card.bull, clock: state.clock });
@@ -3025,6 +3140,7 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
             settleFollow(live, state.arc, b, kind, messageId, { bull: card.bull });
         } else if (b?.kind === 'ask' && (b.turns ?? 0) >= 1) {
             b.answer = kind;
+            noteRefusal(state.arc, b.first, live.manKey ?? null, { is: kind, at: messageId, meeting: live.n ?? null });
             branchOn(deck, live, state.arc, b, kind, rng, card.bull);
             b.done = messageId;
             live.at = live.beats.indexOf(b) + 1;
@@ -3032,8 +3148,9 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
         } else if (b && (['foreplay', 'her-mouth', 'his-mouth', 'act', 'position', 'finish', 'twist', 'redirect'].includes(b.kind) || (no === 'stop' && ['ask', 'arrive'].includes(b.kind)))) {
             // (a stop as she arrives stops the night there too)
             // a no or a stop to an act in progress or just proposed: the night stops where it is, and a standing yes for it
-            // with him is taken back (your no is stronger than any sheet)
+            // with him is taken back (your no is stronger than any sheet); the act the moment was about is kept as refused with him
             if (!card.bull && b.kind !== 'ask') state.tookBack = takeBackOn(state, crossesOf(b, live.bare));
+            if (b.kind !== 'ask') for (const k of new Set([b.tag, b.item?.act].map(a => ledgerItemOf(a, live.bare)).filter(Boolean))) noteRefusal(state.arc, k, live.manKey ?? null, { is: kind, at: messageId, meeting: live.n ?? null });
             stopNight(deck, live, state.arc, 'no', rng, card.bull);
         } else if (no === 'stop') {
             // stop: nothing more is planned; a night together, a second round, an open question about it go
@@ -3401,7 +3518,8 @@ export const PANEL_WORDS = {
     sources: { rolled: 'rolled when this chat began', greeting: 'her card (the story before this greeting)', rules: 'her card\'s rules', sheet: 'this chat', you: 'you set it', repaired: 'reset (the saved story was broken)', card: 'her card',
         her: 'her own decision', migrated: 'from before her history was kept per man' },
     her: { rolled: 'rolled', card: 'her card', you: 'you set it' },
-    allowed: { yes: 'fine from now on', tonight: 'asked: yes for tonight', no: 'no', null: 'not asked yet', condition: 'under her condition', again: 'she checks each time', done: 'no need to ask' },
+    allowed: { yes: 'fine from now on', tonight: 'asked: yes for tonight', no: 'no', null: 'not asked yet', condition: 'under her condition', again: 'she checks each time', done: 'no need to ask',
+        unasked: 'it happened without your yes; she asks first', refused: 'your no stands; she asks first', unaskedBull: 'it happened without {bf}\'s yes; she asks him first', refusedBull: 'a no stands; she asks {bf} first' },
     standing: { sheet: 'fine from now on: your yes to her question', rolled: 'fine from now on: {bf}\'s answer to her question', you: 'you set it' },
     beats: { arrive: 'she arrives', foreplay: 'closer', 'her-mouth': 'her mouth on him', 'his-mouth': 'his mouth on her', act: 'sex', position: 'another position', twist: 'something goes differently', redirect: 'she says what she wants', finish: 'the finish', after: 'afterwards', branch: 'after an answer', later: 'later', ask: 'a question' },
     asks: { first: 'a question', again: 'a check, again tonight', follow: 'her question, whether it can be fine from now on' },
@@ -3442,6 +3560,9 @@ function allowedWords(card, state, k, key) {
     if (m?.standing === true || e.agreed === true || (k === 'sex-bare' && card.bare === 'agreed-if' && m?.done)) return W.allowed.yes;
     if (state?.arc?.yes?.[k] === 'yes' && manKey(state?.man) === key) return W.allowed.tonight;
     if (k === 'sex-bare' && card.bareCondition && !m?.done) return W.allowed.condition;
+    // your no with him stands until her next question gets a clear yes; what only happened, without your yes, is asked first
+    if (obj(m?.no)) return card.bull ? fill(W.allowed.refusedBull, { bf: card.partner || 'her boyfriend' }) : W.allowed.refused;
+    if (m?.done && !settledWith(m)) return card.bull ? fill(W.allowed.unaskedBull, { bf: card.partner || 'her boyfriend' }) : W.allowed.unasked;
     if (m?.done) return CHECK_AGAIN.includes(k) ? W.allowed.again : W.allowed.done;
     return W.allowed.null;
 }
