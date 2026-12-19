@@ -838,7 +838,9 @@ export function advance(deck, plan, arc, { outcome = null, messageId = null, rng
 function askStep(deck, plan, arc, beat, { outcome, messageId, rng, bull, clock = null }) {
     const earlier = beat.turns ?? 0;
     // staying the night is asked before the night: once it is morning or a later day, that question is gone
-    if (beat.first === 'overnight' && clock && clock.from !== 'start' && (clock.part === 'morning' || (Number.isInteger(plan.day) && clock.day > plan.day))) {
+    // and any question of the night is gone by the next morning
+    const pastNight = clock && clock.from !== 'start' && Number.isInteger(plan.day) && clock.day > plan.day && clock.part === 'morning';
+    if (pastNight || (beat.first === 'overnight' && clock && clock.from !== 'start' && (clock.part === 'morning' || (Number.isInteger(plan.day) && clock.day > plan.day)))) {
         setAside(deck, plan, arc, beat, messageId);
         return 'set aside, the night is past';
     }
@@ -1058,9 +1060,12 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
         if (man?.drawnTo) parts.push({ drop: `What draws her to ${card.bull ? 'you' : 'him'} is ${it(item(deck, 'drawnTo', man.drawnTo))}.` });
     } else if (beat.kind === 'after') {
         const branch = beat.branch || ['no', 'notyet', 'bf-first', 'stays-ours', 'stopped'].includes(plan.how) || (!!plan.capped && !(plan.seen ?? []).length);
-        parts.push(`${branch || plan.setAside?.length || plan.capped ? 'Tonight goes no further than this. ' : ''}Afterwards, ${it(beat.item) || 'she takes a moment'}.`);
+        const morning = state.clock?.part === 'morning';
+        // a closing that says nothing more happened takes no aftermath that says otherwise
+        const fitsBranch = !branch || (beat.item?.when?.after ?? []).includes('branch');
+        parts.push(`${branch || plan.setAside?.length || plan.capped ? (morning ? 'It goes no further than this. ' : 'Tonight goes no further than this. ') : ''}Afterwards, ${(fitsBranch && it(beat.item)) || 'she takes a moment'}.`);
         if (plan.tellAfter?.length) parts.push(`She tells ${v.partner} honestly about ${plan.tellAfter.map(f => (FIRST_WORDS[f] ?? f).replace(/\bhis\b/g, 'your').replace(/\bhim\b/g, 'you')).join(' and ')}, which she never asked about first.`);
-        if (branch) parts.push(card.bull ? 'Nothing more happened tonight; she says honestly how she feels about that.' : 'Nothing more happened tonight; she tells you honestly how she feels about that, and she is still yours.');
+        if (branch) parts.push(card.bull ? `Nothing more happened${morning ? '' : ' tonight'}; she says honestly how she feels about that.` : `Nothing more happened${morning ? '' : ' tonight'}; she tells you honestly how she feels about that, and she is still yours.`);
         else if (!(plan.seen ?? []).length) {
             // nothing the sheet saw: no claim about a night that may not have happened
             parts.push(card.bull ? `She tells ${v.partner} honestly how it went.` : 'She tells you honestly how the evening went, and she is still yours.');
