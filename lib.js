@@ -8943,7 +8943,10 @@ export const LORA_PRESETS = [
         when: 'ass ripple', strength: 0.6, was: [0.8] },
     // Rough Sex / Fucked Senseless (civitai.com/models/1332917, Anima version; the user's upload "Fsenseless"): the
     // pounded look of rough sex; FSSV1 its trigger. 0.5: higher, it browned him, greyed her and tinted condoms green
-    { label: 'Fucked Senseless', match: /fsenseless|fucked[\s_-]*sens(?:e)?less|fucked[\s_-]*silly/i, architecture: 'anima',
+    // No longer added by itself (2026-12-19): drawn with and without on 2 scenes x 2 seeds, worse with it in 4 of 4 (a phone
+    // drawn in her hand twice, the condom green or pink-purple twice, her leg lost once), and the face it is for showed in
+    // 0 of 4; an earlier test: no difference in 4 of 4
+    { label: 'Fucked Senseless', match: /fsenseless|fucked[\s_-]*sens(?:e)?less|fucked[\s_-]*silly/i, architecture: 'anima', retired: true,
         when: 'rough sex', add: 'FSSV1, fucked senseless', strength: 0.5, was: [0.8] },
     // Vacuum Rimjob (civitai.com/models/2753299, Anima; the user's upload "Anning"): her mouth on his ass, him on his back
     // with his knees up or bent forward; "rimming, tongue" shows her tongue, about 1 by its author. Him on her is the
