@@ -2594,7 +2594,7 @@
         "herLikes": [
             {
                 "id": "like-laugh",
-                "label": "a man who makes her laugh",
+                "label": "a sense of humour",
                 "text": "a man who makes her laugh",
                 "weight": 3,
                 "match": {
@@ -2613,7 +2613,7 @@
             },
             {
                 "id": "like-calm",
-                "label": "a calm, steady man",
+                "label": "a calm, steady manner",
                 "text": "a calm, steady man",
                 "weight": 3,
                 "match": {
@@ -2633,7 +2633,7 @@
             },
             {
                 "id": "like-kind",
-                "label": "a kind, gentle man",
+                "label": "a kind, gentle nature",
                 "text": "a kind, gentle man",
                 "weight": 3,
                 "match": {
@@ -2653,7 +2653,7 @@
             },
             {
                 "id": "like-sure",
-                "label": "a man who is sure of himself",
+                "label": "self-confidence",
                 "text": "a man who is sure of himself",
                 "weight": 2,
                 "match": {
@@ -2671,7 +2671,7 @@
             },
             {
                 "id": "like-listens",
-                "label": "a man who listens",
+                "label": "attentiveness",
                 "text": "a man who listens and pays attention",
                 "weight": 3,
                 "match": {
@@ -2688,7 +2688,7 @@
             },
             {
                 "id": "like-wanted",
-                "label": "a man who wants her openly",
+                "label": "open desire for her",
                 "text": "being wanted openly",
                 "weight": 2,
                 "match": {
@@ -2703,7 +2703,7 @@
             },
             {
                 "id": "like-lasts",
-                "label": "a man who lasts",
+                "label": "stamina",
                 "text": "a man who lasts",
                 "weight": 2,
                 "match": {
@@ -2723,7 +2723,7 @@
             },
             {
                 "id": "like-skilled",
-                "label": "a skilled lover",
+                "label": "skill in bed",
                 "text": "a man who is good with his hands and his mouth",
                 "weight": 2,
                 "match": {
@@ -2738,7 +2738,7 @@
             },
             {
                 "id": "like-broad",
-                "label": "a big, broad man",
+                "label": "a big, broad build",
                 "text": "a big, broad man",
                 "weight": 2,
                 "match": {
@@ -2753,7 +2753,7 @@
             },
             {
                 "id": "like-slim",
-                "label": "a slim man",
+                "label": "a slim build",
                 "text": "a slim man",
                 "weight": 2,
                 "match": {
@@ -2769,7 +2769,7 @@
             },
             {
                 "id": "like-soft",
-                "label": "a soft, warm man",
+                "label": "a soft, warm body",
                 "text": "a soft, warm man to lie on",
                 "weight": 1,
                 "match": {
@@ -2783,7 +2783,7 @@
             },
             {
                 "id": "like-looks",
-                "label": "a good-looking man",
+                "label": "good looks",
                 "text": "a good-looking man",
                 "weight": 2,
                 "match": {
@@ -2797,7 +2797,7 @@
             },
             {
                 "id": "like-older",
-                "label": "an older man",
+                "label": "maturity",
                 "text": "an older man",
                 "weight": 1,
                 "match": {
@@ -2812,7 +2812,7 @@
             },
             {
                 "id": "like-eager",
-                "label": "a man who is eager for her",
+                "label": "eagerness for her",
                 "text": "a man who is eager for her",
                 "weight": 2,
                 "match": {
@@ -2832,9 +2832,9 @@
         "herLeadIn": [
             {
                 "id": "li-quick",
-                "label": "little, she warms up fast",
-                "text": "she warms up fast and needs no long start",
-                "with": "she warms up fast and needs no long start",
+                "label": "very little, she warms up fast",
+                "text": "she warms up fast and doesn't need a long start",
+                "with": "she warms up fast and doesn't need a long start",
                 "weight": 2,
                 "n": -1,
                 "boost": {
@@ -2866,7 +2866,7 @@
             },
             {
                 "id": "li-long",
-                "label": "a lot, a long slow start",
+                "label": "a lot, a long, slow start",
                 "text": "she needs a long, slow start before anything more",
                 "with": "she needs a long, slow start before anything more",
                 "weight": 3,
@@ -2882,7 +2882,7 @@
             },
             {
                 "id": "li-talk",
-                "label": "talking and laughing first",
+                "label": "some talking and laughing first",
                 "text": "she needs to talk and laugh a while before she wants to be touched",
                 "with": "she needs to talk and laugh a while before she wants to be touched",
                 "weight": 2,
@@ -2931,17 +2931,17 @@
             },
             {
                 "id": "ld-shifts",
-                "label": "it shifts",
-                "text": "she leads some of the time and is happy to follow the rest",
-                "with": "she leads some of the time and is happy to follow the rest",
+                "label": "it varies",
+                "text": "she sometimes leads and is just as happy to follow",
+                "with": "she sometimes leads and is just as happy to follow",
                 "weight": 4,
                 "boost": {}
             },
             {
                 "id": "ld-led",
-                "label": "she likes being led",
-                "text": "she likes being led, and follows gladly",
-                "with": "she likes being led, and follows gladly",
+                "label": "she likes to be led",
+                "text": "she likes being led and follows gladly",
+                "with": "she likes being led and follows gladly",
                 "weight": 3,
                 "boost": {
                     "lead": 0.5
@@ -2967,8 +2967,8 @@
             {
                 "id": "tn-playful",
                 "label": "playful",
-                "text": "she likes it playful, laughing in the middle of it",
-                "with": "she likes it playful, laughing in the middle of it",
+                "text": "she likes it playful and laughs in the middle of it",
+                "with": "she likes it playful and laughs in the middle of it",
                 "weight": 3,
                 "boost": {
                     "play": 1.8
@@ -2976,7 +2976,7 @@
             },
             {
                 "id": "tn-hungry",
-                "label": "hungry",
+                "label": "hungry and urgent",
                 "text": "she likes it hungry and urgent",
                 "with": "she likes it hungry and urgent",
                 "weight": 3,
@@ -2997,7 +2997,7 @@
             {
                 "id": "tn-rough",
                 "label": "a little rough",
-                "text": "she likes it a little rough, firm hands on her hips and a hard pace",
+                "text": "she likes it a little rough, with firm hands on her hips and a hard pace",
                 "with": "she likes it a little rough and fast, and she pushes back hard",
                 "weight": 2,
                 "boost": {
@@ -3037,9 +3037,9 @@
             {
                 "id": "f-kiss-slow",
                 "table": "foreplay",
-                "label": "long slow kisses",
-                "text": "long slow kisses",
-                "with": "long slow kisses",
+                "label": "long, slow kisses",
+                "text": "long, slow kisses",
+                "with": "long, slow kisses",
                 "weight": 3,
                 "avoid": false
             },
@@ -3047,8 +3047,8 @@
                 "id": "f-kiss-talk",
                 "table": "foreplay",
                 "label": "kissing and talking",
-                "text": "kissing between sentences, talking and laughing",
-                "with": "kissing between sentences, talking and laughing",
+                "text": "kissing in between talking and laughing",
+                "with": "kissing in between talking and laughing",
                 "weight": 2,
                 "avoid": false
             },
@@ -3056,6 +3056,7 @@
                 "id": "f-undress-him",
                 "table": "foreplay",
                 "label": "undressing him herself",
+                "withLabel": "undressing you herself",
                 "text": "undressing him herself, one piece at a time",
                 "with": "undressing you herself, one piece at a time",
                 "weight": 2,
@@ -3065,17 +3066,18 @@
                 "id": "f-his-mouth",
                 "table": "foreplay",
                 "label": "his mouth on her first",
-                "text": "his mouth on her before anything else",
-                "with": "your mouth on her before anything else",
+                "withLabel": "your mouth on her first",
+                "text": "having his mouth on her before anything else",
+                "with": "having your mouth on her before anything else",
                 "weight": 2,
                 "avoid": true
             },
             {
                 "id": "f-over-clothes",
                 "table": "foreplay",
-                "label": "a long time with clothes on",
-                "text": "a long time with her clothes still on and a hand over them",
-                "with": "a long time with her clothes still on and a hand over them",
+                "label": "being touched over her clothes",
+                "text": "being touched over her clothes for a long time",
+                "with": "being touched over her clothes for a long time",
                 "weight": 2,
                 "avoid": true
             },
@@ -3083,8 +3085,8 @@
                 "id": "f-shower",
                 "table": "foreplay",
                 "label": "a shower together first",
-                "text": "a shower together first",
-                "with": "a shower together first",
+                "text": "showering together first",
+                "with": "showering together first",
                 "weight": 1,
                 "avoid": true
             },
@@ -3100,7 +3102,8 @@
             {
                 "id": "f-tease-mouth",
                 "table": "foreplay",
-                "label": "teasing with her mouth through clothes",
+                "label": "teasing him with her mouth through his clothes",
+                "withLabel": "teasing you with her mouth through your clothes",
                 "text": "teasing him with her mouth through his clothes",
                 "with": "teasing you with her mouth through your clothes",
                 "weight": 2,
@@ -3110,6 +3113,7 @@
                 "id": "f-wait",
                 "table": "foreplay",
                 "label": "making him wait",
+                "withLabel": "making you wait",
                 "text": "making him wait while she undresses slowly",
                 "with": "making you wait while she undresses slowly",
                 "weight": 2,
@@ -3127,18 +3131,17 @@
             {
                 "id": "f-toy",
                 "table": "foreplay",
-                "label": "her toy",
-                "text": "her toy, and showing how she likes it",
-                "with": "her toy, and showing you how she likes it",
+                "label": "using her toy",
+                "text": "using her toy and showing him how she likes it",
+                "with": "using her toy and showing you how she likes it",
                 "weight": 1,
-                "avoid": true,
-                "noun": "showing him her toy and how she likes it",
-                "withNoun": "showing you her toy and how she likes it"
+                "avoid": true
             },
             {
                 "id": "f-lap",
                 "table": "foreplay",
                 "label": "grinding in his lap",
+                "withLabel": "grinding in your lap",
                 "text": "grinding in his lap, still dressed",
                 "with": "grinding in your lap, still dressed",
                 "weight": 2,
@@ -3147,9 +3150,10 @@
             {
                 "id": "f-down-her",
                 "table": "foreplay",
-                "label": "his mouth slowly down her body",
-                "text": "his mouth slowly down her body",
-                "with": "your mouth slowly down her body",
+                "label": "his mouth moving down her body",
+                "withLabel": "your mouth moving down her body",
+                "text": "his mouth moving slowly down her body",
+                "with": "your mouth moving slowly down her body",
                 "weight": 2,
                 "avoid": true
             },
@@ -3157,8 +3161,9 @@
                 "id": "a-her-mouth-slow",
                 "table": "act",
                 "label": "her mouth on him, slow",
-                "text": "her mouth on him, slow, watching his face",
-                "with": "her mouth on you, slow, watching your face",
+                "withLabel": "her mouth on you, slow",
+                "text": "using her mouth on him slowly while watching his face",
+                "with": "using her mouth on you slowly while watching your face",
                 "weight": 2,
                 "avoid": true
             },
@@ -3166,8 +3171,9 @@
                 "id": "a-her-mouth-fast",
                 "table": "act",
                 "label": "her mouth on him, quick and playful",
-                "text": "her mouth on him, quick and playful",
-                "with": "her mouth on you, quick and playful",
+                "withLabel": "her mouth on you, quick and playful",
+                "text": "using her mouth on him, quick and playful",
+                "with": "using her mouth on you, quick and playful",
                 "weight": 1,
                 "avoid": true
             },
@@ -3175,8 +3181,9 @@
                 "id": "a-her-hands",
                 "table": "act",
                 "label": "her hands on him",
-                "text": "her hands on him, slow",
-                "with": "her hands on you, slow",
+                "withLabel": "her hands on you",
+                "text": "using her hands on him, slowly",
+                "with": "using her hands on you, slowly",
                 "weight": 1,
                 "avoid": true
             },
@@ -3184,17 +3191,19 @@
                 "id": "a-his-mouth-long",
                 "table": "act",
                 "label": "his mouth on her for a long time",
-                "text": "his mouth on her for a long time",
-                "with": "your mouth on her for a long time",
+                "withLabel": "your mouth on her for a long time",
+                "text": "having his mouth on her for a long time",
+                "with": "having your mouth on her for a long time",
                 "weight": 2,
                 "avoid": true
             },
             {
                 "id": "a-his-mouth-hands",
                 "table": "act",
-                "label": "his mouth and fingers together",
-                "text": "his mouth and his fingers on her together",
-                "with": "your mouth and your fingers on her together",
+                "label": "his mouth and fingers at once",
+                "withLabel": "your mouth and fingers at once",
+                "text": "having his mouth and fingers on her at once",
+                "with": "having your mouth and fingers on her at once",
                 "weight": 1,
                 "avoid": true
             }
@@ -3207,103 +3216,86 @@
                 "text": "being on top and setting the pace",
                 "with": "being on top and setting the pace",
                 "weight": 3,
-                "avoid": true,
-                "noun": "being on top and setting the pace",
-                "withNoun": "being on top and setting the pace"
+                "avoid": true
             },
             {
                 "id": "p-behind",
                 "table": "position",
                 "label": "from behind",
-                "text": "from behind",
-                "with": "from behind",
+                "text": "being taken from behind",
+                "with": "being taken from behind",
                 "weight": 3,
-                "avoid": true,
-                "noun": "it from behind",
-                "withNoun": "it from behind"
+                "avoid": true
             },
             {
                 "id": "p-missionary",
                 "table": "position",
                 "label": "on her back, close",
-                "text": "on her back with him over her, slow and close",
-                "with": "on her back with you over her, slow and close",
+                "text": "lying on her back with him over her, slow and close",
+                "with": "lying on her back with you over her, slow and close",
                 "weight": 3,
-                "avoid": true,
-                "noun": "lying on her back with him over her, slow and close",
-                "withNoun": "lying on her back with you over her, slow and close"
+                "avoid": true
             },
             {
                 "id": "p-wall",
                 "table": "position",
                 "label": "standing against a wall",
-                "text": "standing against the wall",
-                "with": "standing against the wall",
+                "text": "having sex standing against a wall",
+                "with": "having sex standing against a wall",
                 "weight": 1,
-                "avoid": true,
-                "noun": "it standing against the wall",
-                "withNoun": "it standing against the wall"
+                "avoid": true
             },
             {
                 "id": "p-edge",
                 "table": "position",
                 "label": "at the edge of the bed",
-                "text": "at the edge of the bed",
-                "with": "at the edge of the bed",
+                "text": "lying at the edge of the bed with him standing",
+                "with": "lying at the edge of the bed with you standing",
                 "weight": 2,
-                "avoid": true,
-                "noun": "it at the edge of the bed",
-                "withNoun": "it at the edge of the bed"
+                "avoid": true
             },
             {
                 "id": "p-spoon",
                 "table": "position",
-                "label": "on their sides",
-                "text": "on their sides, his arm around her",
-                "with": "on her side with your arm around her",
+                "label": "spooning, on their sides",
+                "text": "lying on her side with his arm around her",
+                "with": "lying on her side with your arm around her",
                 "weight": 2,
-                "avoid": true,
-                "noun": "lying on their sides, his arm around her",
-                "withNoun": "lying on her side with your arm around her"
+                "avoid": true
             },
             {
                 "id": "p-lap",
                 "table": "position",
                 "label": "in his lap, face to face",
-                "text": "in his lap, face to face",
-                "with": "in your lap, face to face",
+                "withLabel": "in your lap, face to face",
+                "text": "sitting in his lap, face to face",
+                "with": "sitting in your lap, face to face",
                 "weight": 2,
-                "avoid": true,
-                "noun": "sitting in his lap, face to face",
-                "withNoun": "sitting in your lap, face to face"
+                "avoid": true
             },
             {
                 "id": "p-reverse",
                 "table": "position",
                 "label": "on top, facing away",
-                "text": "on top facing away, looking back over her shoulder",
-                "with": "on top facing away, looking back over her shoulder",
+                "text": "being on top facing away, looking back over her shoulder",
+                "with": "being on top facing away, looking back over her shoulder",
                 "weight": 1,
-                "avoid": true,
-                "noun": "being on top facing away, looking back over her shoulder",
-                "withNoun": "being on top facing away, looking back over her shoulder"
+                "avoid": true
             },
             {
                 "id": "p-sofa-arm",
                 "table": "position",
                 "label": "over the arm of the sofa",
-                "text": "bent over the arm of the sofa",
-                "with": "bent over the arm of the sofa",
+                "text": "being bent over the arm of the sofa",
+                "with": "being bent over the arm of the sofa",
                 "weight": 1,
-                "avoid": true,
-                "noun": "being bent over the arm of the sofa",
-                "withNoun": "being bent over the arm of the sofa"
+                "avoid": true
             }
         ],
         "herFinish": [
             {
                 "id": "fn-her-first",
-                "label": "she comes first",
+                "label": "coming first",
                 "text": "she likes to come first, before he does",
                 "with": "she likes to come first",
                 "weight": 3,
@@ -3311,32 +3303,34 @@
             },
             {
                 "id": "fn-together",
-                "label": "close together",
-                "text": "she likes them to come close together",
-                "with": "she likes to come close together with you",
+                "label": "coming at the same time",
+                "text": "she likes to come at about the same time as he does",
+                "with": "she likes to come at about the same time as you",
                 "weight": 3,
                 "where": false
             },
             {
                 "id": "fn-held",
-                "label": "held close as it ends",
-                "text": "she likes to be held close right as it ends",
-                "with": "she likes to be held close right as it ends",
+                "label": "being held close",
+                "text": "she likes to be held close just as it ends",
+                "with": "she likes to be held close just as it ends",
                 "weight": 2,
                 "where": false
             },
             {
                 "id": "fn-condom",
-                "label": "him staying in her, condom on",
-                "text": "she likes him to stay in her as he comes, the condom on",
-                "with": "she likes to keep you in her right to the end, the condom on",
+                "label": "him staying in her, with a condom on",
+                "withLabel": "you staying in her, with a condom on",
+                "text": "she likes him to stay in her when he comes, with the condom on",
+                "with": "she likes to keep you in her right to the end, with the condom on",
                 "weight": 2,
                 "where": true,
                 "needs": "condom"
             },
             {
                 "id": "fn-on-her",
-                "label": "on her skin",
+                "label": "him finishing on her skin",
+                "withLabel": "you finishing on her skin",
                 "text": "she likes him to finish on her skin",
                 "with": "she likes it on her skin at the end",
                 "weight": 2,
@@ -3344,7 +3338,8 @@
             },
             {
                 "id": "fn-mouth",
-                "label": "with her mouth",
+                "label": "finishing him with her mouth",
+                "withLabel": "finishing you with her mouth",
                 "text": "she likes to finish him with her mouth",
                 "with": "she likes to finish you with her mouth",
                 "weight": 1,
@@ -3356,8 +3351,8 @@
             {
                 "id": "vc-quiet",
                 "label": "quiet, small gasps",
-                "text": "she is quiet, small gasps and very few words",
-                "with": "she is quiet, small gasps and very few words",
+                "text": "she stays quiet, with small gasps and few words",
+                "with": "she stays quiet, with small gasps and few words",
                 "weight": 2,
                 "clash": {
                     "act": [
@@ -3368,21 +3363,21 @@
             },
             {
                 "id": "vc-whisper",
-                "label": "whispers what she wants",
+                "label": "whispering what she wants",
                 "text": "she whispers what she wants, close to his ear",
                 "with": "she whispers what she wants, close to your ear",
                 "weight": 2
             },
             {
                 "id": "vc-talks",
-                "label": "talks through it",
+                "label": "talking through it",
                 "text": "she talks through it, telling him what feels good",
                 "with": "she talks through it, telling you what feels good",
                 "weight": 2
             },
             {
                 "id": "vc-laughs",
-                "label": "laughs easily",
+                "label": "laughing easily",
                 "text": "she laughs easily, even in the middle of it",
                 "with": "she laughs easily, even in the middle of it",
                 "weight": 2
@@ -3396,23 +3391,24 @@
             },
             {
                 "id": "vc-name",
-                "label": "says his name",
-                "text": "she says his name, often",
-                "with": "she says your name, often",
+                "label": "saying his name",
+                "withLabel": "saying your name",
+                "text": "she says his name often",
+                "with": "she says your name often",
                 "weight": 2
             },
             {
                 "id": "vc-asks",
-                "label": "asks for more",
-                "text": "she asks for more, in plain words",
-                "with": "she asks for more, in plain words",
+                "label": "asking for more",
+                "text": "she asks for more in plain words",
+                "with": "she asks for more in plain words",
                 "weight": 2
             },
             {
                 "id": "vc-swears",
-                "label": "swears softly",
-                "text": "she swears softly when it is good",
-                "with": "she swears softly when it is good",
+                "label": "swearing softly",
+                "text": "she swears softly when it feels good",
+                "with": "she swears softly when it feels good",
                 "weight": 1
             }
         ],
@@ -3445,7 +3441,7 @@
             },
             {
                 "id": "af-reassure",
-                "label": "reassurance",
+                "label": "reassurance that nothing has changed",
                 "text": "she needs reassurance that nothing has changed, and asks for it",
                 "with": "she needs reassurance from {partner} that nothing has changed",
                 "weight": 2,
@@ -3476,9 +3472,9 @@
             },
             {
                 "id": "af-honest",
-                "label": "to say honestly how it was",
-                "text": "she needs to say honestly how it was",
-                "with": "she needs to say honestly how it was",
+                "label": "to say how it really felt",
+                "text": "she needs to say how it really felt",
+                "with": "she needs to say how it really felt",
                 "weight": 2,
                 "aftermath": [
                     "am-fine"
@@ -3492,16 +3488,16 @@
             {
                 "id": "af-food",
                 "label": "food and sleep",
-                "text": "she is starving and sleepy",
-                "with": "she is starving and sleepy",
+                "text": "she needs food, then sleep",
+                "with": "she needs food, then sleep",
                 "weight": 1,
                 "aftermath": []
             },
             {
                 "id": "af-more",
-                "label": "the next time already",
-                "text": "she already wants the next time",
-                "with": "she already wants the next time",
+                "label": "to plan the next time",
+                "text": "she already wants to plan the next time",
+                "with": "she already wants to plan the next time",
                 "weight": 1,
                 "aftermath": [
                     "am-more"
@@ -3518,55 +3514,57 @@
             {
                 "id": "her-mouth",
                 "label": "her mouth on him",
-                "text": "her mouth on him",
-                "with": "her mouth on you",
+                "withLabel": "her mouth on you",
+                "text": "using her mouth on him",
+                "with": "using her mouth on you",
                 "weight": 2
             },
             {
                 "id": "his-mouth",
                 "label": "his mouth on her",
-                "text": "his mouth on her",
-                "with": "your mouth on her",
+                "withLabel": "your mouth on her",
+                "text": "having his mouth on her",
+                "with": "having your mouth on her",
                 "weight": 2
             },
             {
                 "id": "anal",
                 "label": "anal",
-                "text": "anal",
-                "with": "anal",
+                "text": "trying anal",
+                "with": "trying anal",
                 "weight": 2
             },
             {
                 "id": "toy",
                 "label": "a toy",
-                "text": "a toy",
-                "with": "a toy",
+                "text": "using a toy with him",
+                "with": "using a toy with you",
                 "weight": 2
             },
             {
                 "id": "overnight",
                 "label": "staying the whole night",
-                "text": "staying the whole night",
-                "with": "staying the whole night",
+                "text": "staying the whole night with him",
+                "with": "staying the whole night with you",
                 "weight": 2
             },
             {
                 "id": "photos",
-                "label": "photos or video of it",
-                "text": "photos or video of it",
-                "with": "photos or video of it",
+                "label": "photos or video",
+                "text": "photos or video of her with him",
+                "with": "photos or video of her with you",
                 "weight": 1
             },
             {
                 "id": "second-man",
-                "label": "a second man",
-                "text": "a second man",
-                "with": "a second man",
+                "label": "two men at once",
+                "text": "being with two men at once",
+                "with": "being with two men at once",
                 "weight": 1
             },
             {
                 "id": "nothing",
-                "label": "nothing new in particular",
+                "label": "nothing in particular",
                 "text": "",
                 "with": "",
                 "weight": 2
