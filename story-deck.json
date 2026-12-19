@@ -2712,7 +2712,12 @@
                 },
                 "drawnTo": [
                     "stamina"
-                ]
+                ],
+                "unless": {
+                    "flaw": [
+                        "early"
+                    ]
+                }
             },
             {
                 "id": "like-skilled",
@@ -2886,6 +2891,11 @@
                 "weight": 3,
                 "boost": {
                     "lead": 1.8
+                },
+                "clash": {
+                    "drawnTo": [
+                        "led"
+                    ]
                 }
             },
             {
@@ -2904,6 +2914,11 @@
                 "weight": 3,
                 "boost": {
                     "lead": 0.5
+                },
+                "clash": {
+                    "drawnTo": [
+                        "leading"
+                    ]
                 }
             }
         ],

@@ -557,7 +557,7 @@ export function firstOf(beat, L, bare, key = null) {
  */
 export function rollMan(deck, { rng, bull = false, name = '', cardLooks = '', memory = {}, herAge = 0, her = null }) {
     const man = rollManBase(deck, { rng, bull, name, cardLooks, memory, herAge });
-    if (!herValuesOk(her) || !her.likes.length) return man;
+    if (!herValuesOk(her) || (!her.likes.length && !herClashes(deck, 'herLead', her.lead, 'drawnTo', man.drawnTo))) return man;
     return herOnMan(deck, man, her, seededRandom(Math.floor(rng() * 4294967296)), { bull, memory, ctx: { mode: bull ? 'with' : 'away', herAge: herAge >= 30 ? 'thirty plus' : 'under thirty' } });
 }
 function rollManBase(deck, { rng, bull = false, name = '', cardLooks = '', memory = {}, herAge = 0 }) {
@@ -860,15 +860,30 @@ export function readHerForm(deck, reply) {
     if (said.posNot && [said.pos1, said.pos2].includes(said.posNot)) return no('avoidsPosition repeats a position');
     return { said };
 }
-/** A man rolled with her block: what draws her leans toward his traits that match what she likes; two matches may lift her liking one step */
+/**
+ * A man rolled with her block. A like of hers matches when one of his rolled traits is in its match and none in its unless
+ * (a man who finishes early sometimes is no man who lasts). What draws her leans toward his traits that match what she
+ * likes, and never goes against who she likes to lead (drawn again when it would). An item only for her block (herOnly:
+ * how long he lasts) only where she likes it and he has it, never on a Bull card (nothing of you is rolled or stated), and
+ * kept apart as drawnLater: she can only know it from bed, so it is said only once she has been with him (drawnNow).
+ * Two matches may lift her liking one step, at even odds; one match does not.
+ */
 function herOnMan(deck, man, her, rng, { bull, memory, ctx }) {
     const likes = (her.likes ?? []).map(id => item(deck, 'herLikes', id)).filter(Boolean);
-    const matched = bull ? [] : likes.filter(l => Object.entries(obj(l.match) ? l.match : {}).some(([k, ids]) => Array.isArray(ids) && ids.includes(man[k])));
+    const has = (spec) => Object.entries(obj(spec) ? spec : {}).some(([k, ids]) => Array.isArray(ids) && ids.includes(man[k]));
+    const matched = bull ? [] : likes.filter(l => has(l.match) && !has(l.unless));
     const out = { ...man, herMatch: matched.map(l => l.id) };
     // on a Bull card you are the man and nothing of you is rolled: her likes only lean what draws her to you
     const toward = new Set((bull ? likes : matched).flatMap(l => (Array.isArray(l.drawnTo) ? l.drawnTo : [])));
-    if (toward.size) {
-        const d = draw(deck.tables.drawnTo.map(i => (toward.has(i.id) ? { ...i, weight: (i.weight ?? 1) * 4 } : i)), { rng, memory, ctx });
+    const later = new Set(bull ? [] : matched.flatMap(l => (Array.isArray(l.drawnTo) ? l.drawnTo : [])).filter(id => item(deck, 'drawnTo', id)?.herOnly === true));
+    const clash = (i) => herClashes(deck, 'herLead', her.lead, 'drawnTo', i.id);
+    if (toward.size || clash({ id: man.drawnTo })) {
+        const pool = deck.tables.drawnTo.filter(i => (!i.herOnly || later.has(i.id)) && !clash(i)).map(i => (toward.has(i.id) ? { ...i, weight: (i.weight ?? 1) * 4 } : i));
+        let d = draw(pool, { rng, memory, ctx });
+        if (d?.herOnly) {
+            out.drawnLater = d.id;
+            d = draw(pool.filter(i => !i.herOnly), { rng, memory, ctx });
+        }
         if (d) {
             out.drawnTo = d.id;
             if (!bull) {
@@ -877,12 +892,24 @@ function herOnMan(deck, man, her, rng, { bull, memory, ctx }) {
             }
         }
     }
-    if (matched.length && rng() < (matched.length >= 2 ? 2 / 3 : 1 / 3)) {
+    if (matched.length >= 2 && rng() < 1 / 2) {
         const levels = deck.tables.liking.map(i => i.id);
         const at = levels.indexOf(out.liking);
         if (at >= 0 && at < levels.length - 1) out.liking = levels[at + 1];
     }
     return out;
+}
+
+/** Does her value of one her table (lead-in, lead, tone) clash with this item of another table (its deck clash list) */
+export function herClashes(deck, table, id, kind, other) {
+    const c = item(deck, table, id)?.clash?.[kind];
+    return Array.isArray(c) && typeof other === 'string' && c.includes(other);
+}
+/** What draws her to him as the note and the panel say it now: what she can only know from bed (drawnLater) once she has been with him */
+export function drawnNow(man, L) {
+    const key = manKey(man);
+    const been = ['sex-condom', 'sex-bare'].some(k => withMan(L ?? {}, k, key)?.done === true);
+    return typeof man?.drawnLater === 'string' && been ? man.drawnLater : man?.drawnTo ?? null;
 }
 
 // ---------------------------------------------------------------------------------------------------- the plan
@@ -1858,7 +1885,8 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
         if (card.bull && plan.bfDone?.length) parts.push({ keep: `She tells you that ${plan.bfDone.map(f => { const w0 = FIRST_WORDS[f] ?? f; return /\b(?:him|his)\b/.test(w0) ? w0.replace(/\bhim\b/g, v.partner).replace(/\bhis\b/g, `${v.partner}'s`) : `${w0} with ${v.partner}`; }).join(' and ')} has happened by now.` });
         if (beat.item) parts.push({ drop: `The mood is ${it(beat.item)}.` });
         if (!card.bull && man) parts.push({ drop: manLine(deck, man, v) });
-        if (man?.drawnTo) parts.push({ drop: `What draws her to ${card.bull ? 'you' : 'him'} is ${it(item(deck, 'drawnTo', man.drawnTo))}.` });
+        const drawn = man ? drawnNow(man, state.arc?.ledger) : null;
+        if (drawn) parts.push({ drop: `What draws her to ${card.bull ? 'you' : 'him'} is ${it(item(deck, 'drawnTo', drawn))}.` });
     } else if (beat.kind === 'after') {
         const branch = beat.branch || ['no', 'notyet', 'bf-first', 'stays-ours', 'stopped'].includes(plan.how) || (!!plan.capped && !(plan.seen ?? []).length);
         const morning = state.clock?.part === 'morning';
@@ -2862,7 +2890,7 @@ export function validState(s) {
     for (const m of [s.man, ...Object.values(s.men)]) {
         if (m === null || m === undefined) continue;
         if (!obj(m) || typeof m.name !== 'string') return false;
-        for (const k of ['body', 'cock', 'personality', 'bedStyle', 'stamina', 'skill', 'flaw', 'drawnTo', 'compare', 'liking']) if (m[k] !== null && m[k] !== undefined && typeof m[k] !== 'string') return false;
+        for (const k of ['body', 'cock', 'personality', 'bedStyle', 'stamina', 'skill', 'flaw', 'drawnTo', 'drawnLater', 'compare', 'liking']) if (m[k] !== null && m[k] !== undefined && typeof m[k] !== 'string') return false;
     }
     return true;
 }
@@ -3175,7 +3203,7 @@ export function panelModel(deck, card, state, { man = null } = {}) {
     if (m) {
         if (!card.bull) himLines.push(m.fromCard ? `${cur}: as his card describes him; ${clean(item(deck, 'personality', m.personality)?.text)}.` : `${cur}: ${clean(item(deck, 'body', m.body)?.text)}; ${clean(item(deck, 'personality', m.personality)?.text)}; as a lover ${clean(item(deck, 'bedStyle', m.bedStyle)?.text)}.`);
         const v = { she: card.name, him: card.bull ? 'you' : cur, partner: card.partner || 'her boyfriend' };
-        himLines.push(`What draws her: ${clean(fill(item(deck, 'drawnTo', m.drawnTo)?.[card.bull ? 'with' : 'text'], v))}.`);
+        himLines.push(`What draws her: ${clean(fill(item(deck, 'drawnTo', drawnNow(m, L))?.[card.bull ? 'with' : 'text'], v))}.`);
         const match = (Array.isArray(m.herMatch) ? m.herMatch : []).map(id => item(deck, 'herLikes', id)?.label).filter(Boolean);
         if (match.length) himLines.push(`He has what she likes in a man: ${match.join(' and ')}.`);
         himLines.push(`${cap(clean(fill(item(deck, 'liking', m.liking)?.[card.bull ? 'with' : 'text'], v)))}; ${clean(fill(item(deck, 'compare', m.compare)?.[card.bull ? 'with' : 'text'], { ...v, a: m.aspectA, b: m.aspectB }))}.`);
