@@ -694,7 +694,8 @@ function makeAsk(deck, L, f, { rng, bull, memory = {}, place = null, early = fal
     const withBf = L[f].bf || (f === 'sex-condom' && L['sex-bare']?.bf);
     const who = again || follow || withBf || L[f].other || f === 'sex-bare' || f === 'finish-inside' ? 'may-i' : draw(deck.tables.whoFirst, { rng, memory, ctx: { mode: bull ? 'with' : 'away' } })?.id ?? 'may-i';
     const table = follow ? (deck.tables.followAnswer ?? []) : again && deck.tables.checkAnswer?.length ? deck.tables.checkAnswer : deck.tables.partnerAnswer;
-    const partner = bull ? (draw(table, { rng, ctx: { weight: w >= 3 || (follow && ['sex-bare', 'finish-inside'].includes(f)) ? 'heavy' : 'light' } }) ?? { id: 'pa-none', answer: 'notyet', text: 'not this time' }) : null;
+    const level = ['sex-bare', 'finish-inside'].includes(f) ? 'heaviest' : ['overnight', 'anal', 'second-man'].includes(f) ? 'more' : 'ordinary';
+    const partner = bull ? (draw(table, { rng, ctx: follow ? { level } : { weight: w >= 3 ? 'heavy' : 'light' } }) ?? { id: 'pa-none', answer: 'notyet', text: 'not this time' }) : null;
     return { kind: 'ask', first: f, weight: w, who, min: 1, done: null, answer: null, turns: 0, asked: null, way,
         nerves: draw(deck.tables.nerves, { rng, ctx: { weight: w } }), partner, condition: f === 'sex-bare' && card?.bare === 'ask' ? (card?.bareCondition ?? '') : '',
         ...(again ? { again: true } : {}), ...(follow ? { follow: true } : {}) };
@@ -1846,6 +1847,8 @@ function endMeeting(state, why = '') {
         for (const k of LEDGER) {
             const m = withMan(state.arc.ledger, k, p.manKey);
             if (m?.done && m.meeting === n && m.well === undefined) m.well = !bad;
+            // meetings it happened in with him and went well (on a Bull card, her question to her boyfriend waits for two)
+            if (m?.seen === n && !bad) m.wellMeetings = (m.wellMeetings ?? 0) + 1;
         }
     }
     if (state.home) return;
@@ -1992,15 +1995,17 @@ function followUp(deck, card, state, rng, n) {
     const p = state.plan;
     const key = manKey(state.man);
     if (!obj(f) || !obj(f.acts) || !p || !key || !Array.isArray(p.beats)) return;
-    if (rng() >= (Number(f.chance) || 0)) return;
+    // a Bull card: once it has happened with you on two meetings that went well, she asks her boyfriend with good odds
+    if (rng() >= (Number(card.bull ? f.bullChance ?? f.chance : f.chance) || 0)) return;
     // never in the same night as a heavy first
     if (p.beats.some(b => b.kind === 'ask' && !b.again && !b.follow && (b.weight ?? 0) >= 3)) return;
     const L = state.arc.ledger;
     const cands = Object.entries(f.acts).filter(([k, w]) => {
         const m = withMan(L, k, key);
-        if (!(Number(w) > 0 && CHECK_AGAIN.includes(k) && !!m?.done && m.standing !== true && m.by !== 'you' && m.offered !== 'no' && (m.followed ?? 0) < 2 && askNeed(state.arc, k, key, { card }) === 'again')) return false;
+        if (!(Number(w) > 0 && CHECK_AGAIN.includes(k) && !!m?.done && m.standing !== true && m.by !== 'you' && m.offered !== 'no' && (m.followed ?? 0) < (Number(f.times) || 2) && askNeed(state.arc, k, key, { card }) === 'again')) return false;
         // sex without a condom and finishing inside: never by herself unless it happened with him on two meetings, after a yes each time
         if (['sex-bare', 'finish-inside'].includes(k) && (m.yesMeetings ?? 0) < 2) return false;
+        if (card.bull) return (m.wellMeetings ?? 0) >= (Number(f.bullAfter) || 2);
         return m.well !== false && Number.isInteger(m.meeting) && n - m.meeting >= (Number(f.after) || 2);
     });
     if (!cands.length) return;

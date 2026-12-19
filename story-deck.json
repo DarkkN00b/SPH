@@ -27,7 +27,7 @@
         }
     },
     "followUp": {
-        "about": "Her own question, some meetings after an act from oral upward went well with a man: whether it should just be fine with him from now on. chance: per meeting, never in a night with a heavy first; after: meetings since it first happened with him; acts: how likely each act is the one she raises (sex without a condom and finishing inside rarest). Never again for an act and man after a no.",
+        "about": "Her own question whether an act from oral upward should just be fine with a man from now on. chance: per meeting on a normal card (some meetings after it went well: after), never in a night with a heavy first; bullChance: per meeting on a Bull card once it happened with you on bullAfter meetings that went well; times: at most this often per act and man; acts: how likely each act is the one she raises. Sex without a condom and finishing inside only after it happened with him on two meetings with a yes each time. Never again for an act and man after a no.",
         "chance": 0.1,
         "after": 2,
         "acts": {
@@ -40,7 +40,10 @@
             "second-man": 1,
             "sex-bare": 1,
             "finish-inside": 0.5
-        }
+        },
+        "bullChance": 0.6,
+        "bullAfter": 2,
+        "times": 3
     },
     "tables": {
         "mood": [
@@ -2208,38 +2211,103 @@
         ],
         "followAnswer": [
             {
-                "id": "fa-yes",
+                "id": "fa-yes-ordinary",
                 "answer": "standing",
                 "text": "yes, from now on she needn't ask him about that with you",
-                "weight": 4,
+                "weight": 8,
                 "when": {
-                    "weight": [
-                        "light"
+                    "level": [
+                        "ordinary"
                     ]
                 }
             },
             {
-                "id": "fa-yes-heavy",
-                "answer": "standing",
-                "text": "a slow yes, and from now on she needn't ask him about that with you",
-                "weight": 2,
-                "when": {
-                    "weight": [
-                        "heavy"
-                    ]
-                }
-            },
-            {
-                "id": "fa-keep",
+                "id": "fa-keep-ordinary",
                 "answer": "no",
                 "text": "he would rather she keeps asking him each time, and she accepts that at once",
-                "weight": 3
+                "weight": 1,
+                "when": {
+                    "level": [
+                        "ordinary"
+                    ]
+                }
             },
             {
-                "id": "fa-later",
+                "id": "fa-later-ordinary",
                 "answer": "notyet",
                 "text": "not yet; for now she keeps asking him each time",
-                "weight": 3
+                "weight": 1,
+                "when": {
+                    "level": [
+                        "ordinary"
+                    ]
+                }
+            },
+            {
+                "id": "fa-yes-more",
+                "answer": "standing",
+                "text": "yes, from now on she needn't ask him about that with you",
+                "weight": 5,
+                "when": {
+                    "level": [
+                        "more"
+                    ]
+                }
+            },
+            {
+                "id": "fa-keep-more",
+                "answer": "no",
+                "text": "he would rather she keeps asking him each time, and she accepts that at once",
+                "weight": 2.5,
+                "when": {
+                    "level": [
+                        "more"
+                    ]
+                }
+            },
+            {
+                "id": "fa-later-more",
+                "answer": "notyet",
+                "text": "not yet; for now she keeps asking him each time",
+                "weight": 2.5,
+                "when": {
+                    "level": [
+                        "more"
+                    ]
+                }
+            },
+            {
+                "id": "fa-yes-heaviest",
+                "answer": "standing",
+                "text": "a slow yes, and from now on she needn't ask him about that with you",
+                "weight": 3.5,
+                "when": {
+                    "level": [
+                        "heaviest"
+                    ]
+                }
+            },
+            {
+                "id": "fa-keep-heaviest",
+                "answer": "no",
+                "text": "he would rather she keeps asking him each time, and she accepts that at once",
+                "weight": 3.25,
+                "when": {
+                    "level": [
+                        "heaviest"
+                    ]
+                }
+            },
+            {
+                "id": "fa-later-heaviest",
+                "answer": "notyet",
+                "text": "not yet; for now she keeps asking him each time",
+                "weight": 3.25,
+                "when": {
+                    "level": [
+                        "heaviest"
+                    ]
+                }
             }
         ],
         "answerBranch": [
