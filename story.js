@@ -831,6 +831,8 @@ export function applyHerForm(deck, card, state, said, { force = false, at = 0 } 
     const old = JSON.parse(before);
     return HER_SLOTS.filter(s => changed.has(s) || JSON.stringify(old[s]) !== JSON.stringify(after[s]));
 }
+/** The longest form answer that is read at all, in characters (the request allows 400 tokens) */
+export const HER_FORM_MAX = 8000;
 /** The form's request: her card (and the chat's Kinks and desire sheet, as text), every trait with its listed choices */
 export function herFormRequest(deck, { name = 'her', card = '', kinks = '' } = {}) {
     const lines = HER_TRAITS.map((t) => {
@@ -855,7 +857,8 @@ export function herFormRequest(deck, { name = 'her', card = '', kinks = '' } = {
  */
 export function readHerForm(deck, reply) {
     const no = (detail) => ({ error: 'the answer did not follow the form', detail });
-    let text = String(reply ?? '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    // capped first (a full answer is under two thousand characters; the think-stripping below is slow on a long unclosed one)
+    let text = String(reply ?? '').slice(0, HER_FORM_MAX).replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
     const fence = /^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n?```$/i.exec(text);
     if (fence) text = fence[1].trim();
     if (!text) return { error: 'no answer came', detail: 'empty' };

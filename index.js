@@ -6328,7 +6328,9 @@ function storyKinksText() {
     try {
         if (typeof getChatNotes !== 'function' || typeof findNotes !== 'function' || typeof buildSheetInjection !== 'function') return '';
         const context = getContext();
-        const sheet = (getSheets() ?? []).find(item => item?.keep === 'chat' && /kink/i.test(`${item.id} ${item.name}`));
+        // the Kinks sheet as fixKinksSheet knows it (its id, or imported from it); by its name only when neither is there
+        const sheets = (getSheets() ?? []).filter(item => item?.keep === 'chat');
+        const sheet = sheets.find(item => item.id === 'gf-kinks' || item.importFrom === 'gf-kinks') ?? sheets.find(item => /kink/i.test(`${item.id} ${item.name}`));
         const value = sheet ? findNotes(context.chat ?? [], (context.chat?.length ?? 1) - 1, [sheet], getChatNotes(), { lookback: Infinity })?.values?.[0]?.value : null;
         return value && typeof value === 'object' ? buildSheetInjection([{ header: '', value }]).trim().slice(0, 6000) : '';
     } catch (error) {
