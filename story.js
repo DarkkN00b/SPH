@@ -2271,7 +2271,7 @@ function askWaits(deck, card, state, beat, place) {
     const plan = state.plan;
     if (beat?.kind !== 'ask' || beat.first === 'kiss' || beat.follow || beat.confirm || beat.way?.pos === 'before' || (beat.turns ?? 0) > 0 || beat.happened) return '';
     // (only a place known to be public, or on the way, holds it: a place the reader cannot name counts as private enough to ask)
-    if (PRIVATE_ASKS.includes(beat.first) && !!place?.known && (place.facts?.public === true || place.facts?.moving === true)) return 'place';
+    if (PRIVATE_ASKS.includes(beat.first) && !!place?.known && !place.unread && (place.facts?.public === true || place.facts?.moving === true)) return 'place';
     return (plan.closer ?? 0) > 0 || (plan.seen ?? []).some(a => a !== 'kiss') ? '' : 'closer';
 }
 /** A kiss with him is fine tonight (asked and answered, or done with him): the lines of a waiting question may name it */
@@ -3168,6 +3168,11 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
     for (const p of (Array.isArray(pending) ? pending : []).slice(-20)) applyReply(deck, card, state, p, rng, messageId);
     const seen = readPlace({ user, sheetPlace: state.sheetWhere || sheetPlace, picturePlace, replies: replies ?? [lastReply], greeting, bull: card.bull });
     if (seen.known || !state.place) state.place = seen;
+    // the Scene sheet names where she is now in words the reader cannot classify ("the cabin"): the place kept from older
+    // words is marked unread, so it never holds her question as if they were still somewhere public
+    const fresh = String(state.sheetWhere || sheetPlace || '').trim();
+    if (fresh && !placeIn(fresh) && seen.from !== 'your message') state.place = { ...state.place, unread: true };
+    else if (state.place?.unread) { state.place = { ...state.place }; delete state.place.unread; }
     if (timeWords(user)) state.clock = tickClock(state.clock, { text: user, from: 'your message' });
     const pins = readPins(user);
     if (pins) state.pins = { ...state.pins, ...pins };
