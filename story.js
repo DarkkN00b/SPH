@@ -1897,6 +1897,9 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
         }
         if (beat.kind === 'act' && !card.bull && man?.cock === 'thicker') parts.push({ drop: 'He is thicker than she is used to, not longer, so the first push is slow.' });
     }
+    // asked before she was with you (in the taxi, at your door): she tells you in the first note after it, once, never cut
+    const toldNow = card.bull ? arrivalTell(deck, card, state, v) : '';
+    if (toldNow) parts.splice(1, 0, { must: toldNow });
     if (!hold && plan.yesFor && beat.kind !== 'ask' && !card.bull) parts.push({ keep: 'She stops at once if your last message does not mean it.' });
     // what happened before she asked: told once, honestly; never beside a question about another first; what was never
     // agreed (bare where her rule says no, a night she was not to stay) only as "if it happened"
@@ -2030,7 +2033,31 @@ const TELL_DEFAULT = {
     no: 'She tells you what she asked {partner} and that it is not for tonight',
     before: 'Once with you, she tells you what she asked {partner}, naming it, and what he said',
     beforeNo: 'Once with you, she tells you what she asked {partner} and that it is not for tonight',
+    now: 'Unless she already has, she tells you now what she asked {partner}, naming it, and what he said',
+    nowNo: 'Unless she already has, she tells you now what she asked {partner} and that it is not for tonight',
 };
+/**
+ * Bull: her boyfriend's rolled answer as the engine keeps it. His "yes, on one condition" (a condition of his, about how she
+ * tells him afterwards) is a yes for a first or a light check; for going without a condom or him finishing inside only a
+ * plain yes counts, so there it is his no for tonight (askStep); to her question about from now on it changes nothing, as
+ * not yet (settleFollow).
+ */
+const heldAnswer = (first, answer, follow = false) => (answer !== 'only-if' ? answer : follow ? 'notyet' : ['sex-bare', 'finish-inside'].includes(first) ? 'no' : answer);
+/** How a note says his "yes, on one condition", as the engine keeps it (the deck's partnerCondition; these for a deck without it) */
+const CONDITION_WORDS = {
+    text: 'yes, on one condition {partner} names, about telling him afterwards',
+    no: 'no, not tonight; he wants to talk it through first, and she accepts it',
+    notYet: 'not yet; for now she keeps asking him each time',
+};
+/** His answer in the note's words, always the answer the engine keeps */
+function answerWords(deck, beat, v, none) {
+    const p = beat.partner;
+    if (p?.answer !== 'only-if') return clean(fill(p?.text, v)) || none;
+    const held = heldAnswer(beat.first, p.answer, beat.follow);
+    const field = held === 'no' ? 'no' : held === 'notyet' ? 'notYet' : 'text';
+    const own = obj(deck?.partnerCondition) && typeof deck.partnerCondition[field] === 'string' ? deck.partnerCondition[field] : CONDITION_WORDS[field];
+    return clean(fill(own, v)) || none;
+}
 /**
  * A Bull card, an ask she puts to her boyfriend: whether she tells you what she asked him and what he said, or keeps it
  * to herself (the deck's askTell). Its own roll per ask, from the chat's seed, the meeting and the ask, so no other roll
@@ -2046,13 +2073,32 @@ export function askTell(deck, card, state, beat) {
     return draw(table, { rng }) ?? TELL_DEFAULT;
 }
 /** His no or not yet to a first or a light check: tonight it does not happen, and she always tells you so (a no to her question about from now on changes nothing tonight) */
-const tellNo = (beat) => !beat.follow && ['no', 'notyet'].includes(beat.partner?.answer ?? 'notyet');
+const tellNo = (beat) => !beat.follow && ['no', 'notyet'].includes(heldAnswer(beat.first, beat.partner?.answer ?? 'notyet'));
 /** The line after his answer: she tells you, or keeps it to herself; asked before she is with you, she tells you once she is */
 function tellLine(deck, card, state, beat, v) {
     const no = tellNo(beat);
     const before = beat.way?.pos === 'before';
     const of = (t) => (no ? (before ? t.beforeNo ?? t.no : t.no) : (before ? t.before ?? t.text : t.text));
     return `${cap(clean(fill(of(askTell(deck, card, state, beat)) ?? of(TELL_DEFAULT), v)))}.`;
+}
+/**
+ * Asked before she was with you (in the taxi, at your door) and answered by him: the first note after it, the first in
+ * which the plan has her with you, carries her telling, once (her askTell roll; his no or not yet she always tells); a
+ * note at another question of hers waits for the next one. '' when nothing is owed, or she keeps a yes to herself.
+ */
+function arrivalTell(deck, card, state, v) {
+    const plan = state.plan;
+    const b = plan.beats.find((x, i) => i < plan.at && x.kind === 'ask' && x.way?.pos === 'before' && x.asked === true && !x.toldYou && ['yes', 'only-if', 'no', 'notyet'].includes(x.answer));
+    // she asks him about it again tonight (your pin planned the night anew): that ask is what she tells; nothing is carried
+    if (b && plan.beats.some((x, i) => i >= plan.at && x.kind === 'ask' && x.first === b.first && x.done === null)) { b.toldYou = true; return ''; }
+    if (plan.beats[plan.at]?.kind === 'ask') return '';
+    // her choice as that ask's note had it (a night planned anew by your pin has lost its meeting number: this meeting's)
+    const n = plan.n ?? (Number.isInteger(state.memory?.meeting) ? state.memory.meeting - 1 : 0);
+    const t = b ? askTell(deck, card, { ...state, plan: { ...plan, n } }, b) : null;
+    const s = t ? (['no', 'notyet'].includes(b.answer) ? t.nowNo ?? t.beforeNo ?? t.no : t.now ?? t.before) : '';
+    if (!s) return '';
+    b.toldYou = true;
+    return `${cap(clean(fill(s, v)))}.`;
 }
 function askLines(deck, card, state, beat, v) {
     const what0 = String(FIRST_WORDS[beat.first] ?? beat.first ?? 'that');
@@ -2081,7 +2127,7 @@ function askLines(deck, card, state, beat, v) {
     if (beat.follow) {
         // her own question, some meetings after it went well with him: whether it should just be fine from now on
         if (card.bull) {
-            const ans = clean(fill(beat.partner?.text, v)) || 'not yet';
+            const ans = answerWords(deck, beat, v, 'not yet');
             return [`She asks, ${way}, whether ${what}${/\byou\b/.test(what) ? '' : ' with you'} could just be fine from now on, without asking each time.`, { must: `${v.partner}'s answer, in this reply, is ${ans}. ${tellLine(deck, card, state, beat, v)}` }];
         }
         if (beat.turns >= 1 && beat.asked !== false) return [`She has asked you whether ${what} with ${v.him} should just be fine from now on, without asking you each time.`, { must: 'Only a clear yes in your own words counts; anything else and she keeps asking each time.' }, { keep: 'Then she waits.' }];
@@ -2090,14 +2136,14 @@ function askLines(deck, card, state, beat, v) {
     if (beat.again) {
         // an act done with him before, no standing yes: one light check, one clear yes
         if (card.bull) {
-            const ans = clean(fill(beat.partner?.text, v)) || 'not this time';
+            const ans = answerWords(deck, beat, v, 'not this time');
             return [`Before ${what} again, not new with you, she checks, lightly, ${way}.`, cond ? { keep: cond } : '', { must: `${v.partner}'s answer, in this reply, is ${ans}. ${tellLine(deck, card, state, beat, v)}` }, { keep: 'If your message already went there, she goes with you.' }].filter(Boolean);
         }
         if (beat.turns >= 1 && beat.asked !== false) return [`She has checked with you about ${what} with ${v.him} again tonight.`, cond ? { keep: cond } : '', { must: 'One clear yes in your own words is enough; a no or not yet she takes at once, and tonight it does not happen.' }, { keep: 'Anything else is no answer; she waits or asks once more.' }].filter(Boolean);
         return [`Before ${what} with ${v.him} again tonight, she checks with you, lightly, ${way}; it is not new with him.`, cond ? { keep: cond } : '', { keep: 'One clear yes is enough; a no or not yet she takes at once. Then she waits.' }].filter(Boolean);
     }
     if (card.bull) {
-        const ans = clean(fill(beat.partner?.text, v)) || 'not this time';
+        const ans = answerWords(deck, beat, v, 'not this time');
         const decided = ['bf-first', 'stays-ours'].includes(beat.who);
         return [`Before ${what}, a first with you, ${who || `she checks with ${v.partner} first, since it was never agreed`}${decided ? '' : `, ${way}`}.`, cond ? { drop: cond } : '', { drop: `She is ${nerves}.` },
             decided ? '' : { must: `${v.partner}'s answer, in this reply, is ${ans}. ${tellLine(deck, card, state, beat, v)}` }, { keep: `If your message already went there, she goes with you and tells ${v.partner} afterwards.` }].filter(Boolean);
