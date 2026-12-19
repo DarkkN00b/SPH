@@ -6309,6 +6309,67 @@ function storyTurnOptions(card) {
     const chat = getContext().chat;
     return { recent: getSettings().story?.recent?.[card.name] ?? [], placeAt: (slot) => findLatestPlace(chat, slot) };
 }
+/** The chat's Kinks and desire sheet, when one is kept for this chat, as text for the form's model only (no code reads it) */
+function storyKinksText() {
+    try {
+        if (typeof getChatNotes !== 'function' || typeof findNotes !== 'function' || typeof buildSheetInjection !== 'function') return '';
+        const context = getContext();
+        const sheet = (getSheets() ?? []).find(item => item?.keep === 'chat' && /kink/i.test(`${item.id} ${item.name}`));
+        const value = sheet ? findNotes(context.chat ?? [], (context.chat?.length ?? 1) - 1, [sheet], getChatNotes(), { lookback: Infinity })?.values?.[0]?.value : null;
+        return value && typeof value === 'object' ? buildSheetInjection([{ header: '', value }]).trim().slice(0, 6000) : '';
+    } catch (error) {
+        console.error(LOG_PREFIX, 'Story', error);
+        return '';
+    }
+}
+/** An ask that never came back (the page was closed meanwhile) is asked again after this long */
+const STORY_HER_STALE = 10 * 60 * 1000;
+/**
+ * Her card, read once per chat with Story on (force: you asked to read it again): one fixed form, one model call in the
+ * extension's request queue, never awaited by a reply. The answer is checked strictly; refused or missing, the rolled
+ * block stays as it is. Never throws.
+ */
+async function storyHerAsk(card, state, { force = false } = {}) {
+    try {
+        if (!storyOn() || !storyDeck || !storyActiveFor(card, state) || typeof askPromptModel !== 'function') return;
+        const her = story().ensureHer(storyDeck, card, state);
+        const status = her?.card?.status;
+        if (!her || (!force && !(status === 'none' || (status === 'asked' && Date.now() - (Number(her.card.at) || 0) > STORY_HER_STALE)))) return;
+        const context = getContext();
+        const character = context.groupId ? null : context.characters?.[context.characterId];
+        if (!character) return;
+        const chatId = context.getCurrentChatId?.();
+        her.card = { ...her.card, status: 'asked', at: Date.now() };
+        saveStory();
+        const name = String(character.name ?? card.name ?? '');
+        let text = [character.description, character.personality].map(part => String(part ?? '').trim()).filter(Boolean).join('\n\n').replace(/\{\{char\}\}|<char>/gi, name);
+        if (typeof context.substituteParams === 'function') text = context.substituteParams(text);
+        const request = story().herFormRequest(storyDeck, { name, card: text.slice(0, 12000), kinks: storyKinksText() });
+        let reply = '';
+        let failed = '';
+        try {
+            const profileId = (typeof trackerProfileId === 'function' && trackerProfileId()) || (typeof promptProfileId === 'function' ? promptProfileId() : '');
+            reply = await askPromptModel(request.systemPrompt, request.prompt, request.maxTokens, { profileId });
+        } catch (error) {
+            failed = 'no model answered';
+            console.warn(LOG_PREFIX, 'Story: her card could not be read', error);
+        }
+        // another chat by now: nothing is taken (this one is asked again once it is open and the ask is old)
+        const now = getContext();
+        if (now.getCurrentChatId?.() !== chatId || now.chatMetadata?.[story().STORY_KEY] !== state) return;
+        const read = failed ? { error: failed } : story().readHerForm(storyDeck, reply);
+        const block = story().ensureHer(storyDeck, card, state);
+        if (read.said) {
+            story().applyHerForm(storyDeck, card, state, read.said, { force, at: Date.now() });
+        } else if (block) {
+            block.card = { ...block.card, status: 'failed', why: read.error, at: Date.now() };
+            console.warn(LOG_PREFIX, `Story: her card's form was not taken (${read.detail ?? read.error})`);
+        }
+        saveStory();
+    } catch (error) {
+        console.error(LOG_PREFIX, 'Story', error);
+    }
+}
 /** Brings the chat's state to the chat as it now reads (a swipe, an edit, a delete, another chat or branch); never awaited, never throws */
 function storySync(upto = null) {
     if (!storyOn()) {
@@ -6322,6 +6383,7 @@ function storySync(upto = null) {
         if (!storyActiveFor(card, state)) return;
         const result = story().sync(storyDeck, card, state, storyView(context.chat), upto ?? context.chat.length, storyTurnOptions(card));
         storyStripsAll();
+        storyHerAsk(card, state);
         if (result.couldNot) {
             console.warn(LOG_PREFIX, 'Story: that change is further back than the snapshots; replaying the chat from the start, outside the reply');
             const chatId = context.getCurrentChatId?.();
@@ -6387,6 +6449,7 @@ async function storyAfterReply(messageId) {
         // the turn is taken in: the note before it and the reply (the same note, replayed from the chat)
         story().sync(storyDeck, card, state, storyView(context.chat), messageId + 1, storyTurnOptions(card));
         storyStripsAll();
+        storyHerAsk(card, state);
         if (state.reword) {
             console.info(LOG_PREFIX, 'Story: the reply repeated the note; it is reworded next time');
         }
@@ -6407,7 +6470,7 @@ function storyPictureHint() {
     return state ? story().pictureHint(storyDeck, state) : null;
 }
 globalThis.phonePhotosStoryHint = storyPictureHint;
-/** /ppstory on|off|force|start [name|new]|end|reroll|rerollhim|skip|pin <words>|show|ledger <item> bf=yes other=no standing=yes man=<name> agreed=yes met=<name> */
+/** /ppstory on|off|force|start [name|new]|end|reroll|rerollhim|rerollher|readher|skip|pin <words>|show|ledger <item> bf=yes other=no standing=yes man=<name> agreed=yes met=<name> */
 async function storyCommand(text) {
     const context = getContext();
     const [verb, ...rest] = String(text ?? '').trim().split(/\s+/);
@@ -6457,7 +6520,9 @@ async function storyCommand(text) {
         delete state.rolls.men?.[key];
         state.rolls.menRerolls = { ...(state.rolls.menRerolls ?? {}), [key]: (state.rolls.menRerolls?.[key] ?? 0) + 1 };
         command(cmd => ({ ...cmd, rerollhim: true, reroll: true }));
-    } else if (verb === 'skip') command(cmd => ({ ...cmd, pins: { ...(cmd.pins ?? {}), skip: true } }));
+    } else if (verb === 'rerollher') story().rerollHer(storyDeck, card, state);
+    else if (verb === 'readher') await storyHerAsk(card, state, { force: true });
+    else if (verb === 'skip') command(cmd => ({ ...cmd, pins: { ...(cmd.pins ?? {}), skip: true } }));
     else if (verb === 'pin') command(cmd => ({ ...cmd, pins: { ...(cmd.pins ?? {}), ...(story().readPins(`(${words})`) ?? {}) } }));
     else if (verb === 'ledger') {
         // your own edit stands whatever is replayed: other= and standing= for one man (man=<name>, else the current or last
@@ -6469,7 +6534,7 @@ async function storyCommand(text) {
         }
     } else if (verb === 'show' || !verb) {
         await storyOpenPanel();
-        return story().describe(storyDeck, card, state);
+        return [story().describe(storyDeck, card, state), story().herSummary(storyDeck, state)].filter(Boolean).join(' · ');
     } else if (verb === 'raw') {
         const why = story().whyNot(card);
         const source = card.factsSource === 'card' ? 'Facts from the card itself.' : 'Facts from story-cards.local.json.';
@@ -6587,9 +6652,21 @@ function storyPanelHtml(model) {
         : '<div class="pp-story-line">No meeting is on.</div>';
     const buttons = ['pin', 'skip', 'reroll', 'end', 'start', 'off'].map(verb => `<button type="button" class="menu_button pp-story-verb" data-verb="${verb}">${({ pin: 'Pin…', skip: 'Skip', reroll: 'Reroll', end: 'End', start: 'Start', off: 'Off for this chat' })[verb]}</button>`).join('');
     const notes = model.notes.map(n => `<div class="pp-story-line"><b>Before message ${e(n.message)}:</b> ${e(n.note)} <i>(${e(n.came)})</i></div>`).join('') || '<div class="pp-story-line">None yet.</div>';
+    // her own preferences: one row per trait, each value a button (it cycles), where it comes from, Undo for yours
+    const her = model.her;
+    const herRow = (row) => `<div class="pp-story-herrow" role="group" aria-label="${e(row.words)}"><div class="pp-story-item">${e(row.words)}</div>`
+        + `<div class="pp-story-buttons pp-story-hervalues">${row.values.map(v => `<button type="button" class="menu_button pp-story-her" data-slot="${e(v.slot)}" title="${e(`${row.words}: ${v.text}. Tap to change.`)}" aria-label="${e(`${row.words}: ${v.text}. Tap to change.`)}">${e(v.text)}</button>`).join('')}</div>`
+        + `<div class="pp-story-sourcecell"><small class="pp-story-source">${e(row.source)}</small>${row.yours ? `<button type="button" class="menu_button pp-story-undo pp-story-herundo" data-trait="${e(row.key)}" title="Undo your change of ${e(row.words.toLowerCase())}">Undo</button>` : ''}</div></div>`;
+    const herHtml = her
+        ? `<h4>Her</h4><div class="pp-story-line">${e(her.card)}</div><small>Tap a value to change it; what you set is kept and marked. ${e(her.note)}</small>`
+            + `<div class="pp-story-history"><div class="pp-story-herrows">${her.rows.map(herRow).join('')}</div></div>`
+            + '<div class="pp-story-tools"><button type="button" class="menu_button pp-story-verb" data-verb="rerollher">Reroll her</button><button type="button" class="menu_button pp-story-verb" data-verb="readher">Read her card again</button></div>'
+        : '';
+
     return `<div class="pp-story-panel"><h3>Story</h3>`
         + `<h4>Now</h4>${model.now.map(line => `<div class="pp-story-line">${e(line)}</div>`).join('')}`
         + `<h4>Her history</h4>${model.unread ? '<div class="pp-story-line">Her last reply has not been read yet.</div>' : ''}<small>Tap a value to correct it; what you set is kept and marked.</small>${rows}`
+        + herHtml
         + `<h4>Him</h4>${model.him.map(line => `<div class="pp-story-line">${e(line)}</div>`).join('') || '<div class="pp-story-line">Not met yet.</div>'}<div class="pp-story-tools"><button type="button" class="menu_button pp-story-verb" data-verb="rerollhim">Reroll him</button>`
         + `<details><summary class="menu_button">Show tonight's plan (spoilers)</summary>${plan}<div class="pp-story-buttons">${buttons}</div></details>`
         + `<details><summary class="menu_button">What the story told the model</summary>${notes}</details></div>`
@@ -6621,6 +6698,7 @@ async function storyOpenPanel() {
         }
         const state = storyState(card);
         story().sync(storyDeck, card, state, storyView(context.chat), context.chat.length, storyTurnOptions(card));
+        storyHerAsk(card, state);
         const container = document.createElement('div');
         // which man's history the table shows (the switch); none picked: the man of the current or last meeting
         let shownMan = null;
@@ -6641,9 +6719,18 @@ async function storyOpenPanel() {
             event.preventDefault();
             event.stopPropagation();
             const kept = structuredClone(state.overrides ?? null);
+            const keptHer = structuredClone(state.rolls?.her ?? null);
             try {
                 if (target.classList.contains('pp-story-back')) {
                     // nothing to do but draw the panel again from the kept state
+                } else if (target.classList.contains('pp-story-her') || target.classList.contains('pp-story-herundo')) {
+                    // her block: kept with the chat's rolls; it counts from her next meeting, so nothing is replayed
+                    if (target.classList.contains('pp-story-her')) story().cycleHer(storyDeck, card, state, target.dataset.slot);
+                    else story().undoHer(storyDeck, card, state, target.dataset.trait);
+                    saveStory();
+                } else if (target.classList.contains('pp-story-verb') && target.dataset.verb === 'readher') {
+                    // the panel shows "being read" at once, and the answer when it comes (if the panel is still open)
+                    storyHerAsk(card, state, { force: true }).then(() => { if (container.isConnected) render(); });
                 } else if (target.classList.contains('pp-story-man')) {
                     shownMan = target.dataset.man || null;
                 } else if (target.classList.contains('pp-story-cell') || target.classList.contains('pp-story-undo')) {
@@ -6664,6 +6751,7 @@ async function storyOpenPanel() {
                 // the failed change is taken back: your kept settings as they were, the state replayed from them
                 try {
                     if (kept) state.overrides = kept; else delete state.overrides;
+                    if (keptHer && state.rolls) state.rolls.her = keptHer;
                     story().sync(storyDeck, card, state, storyView(context.chat), context.chat.length, { ...storyTurnOptions(card), unbounded: true, force: true, fromStart: true });
                 } catch (again) {
                     console.error(LOG_PREFIX, 'Story panel, taking the change back', again);
@@ -6714,7 +6802,7 @@ async function initStory() {
     SlashCommandParser?.addCommandObject?.(SlashCommand.fromProps({
         name: 'ppstory',
         callback: async (_args, value) => storyCommand(String(value ?? '')),
-        unnamedArgumentList: [SlashCommandArgument.fromProps({ description: 'show, start [his name or new], end, pin <words>, reroll, rerollhim, skip, off, on, force, ledger <item> bf= other= standing= man= agreed= met=', typeList: [ARGUMENT_TYPE.STRING], isRequired: false })],
+        unnamedArgumentList: [SlashCommandArgument.fromProps({ description: 'show, start [his name or new], end, pin <words>, reroll, rerollhim, rerollher, readher, skip, off, on, force, ledger <item> bf= other= standing= man= agreed= met=', typeList: [ARGUMENT_TYPE.STRING], isRequired: false })],
         helpString: 'Phone Photos Story: shows or changes tonight\'s plan and the couple\'s ledger for this chat.',
     }));
     // Switched on: story.js, the deck and the cards file are checked now, so a missing one is told at start-up, once
