@@ -767,7 +767,7 @@
 .pp-story-tools { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; }
 .pp-story-tools > details[open] { flex: 1 0 100%; }
 .pp-story-now { font-weight: bold; }
-.pp-story-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+.pp-story-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 @media (pointer: coarse) { .pp-story-cell, .pp-story-undo { min-height: 40px; } }
 @container pp-story-history (max-width: 599px) {
     .pp-story-table, .pp-story-table tbody { display: block; }
