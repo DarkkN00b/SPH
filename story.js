@@ -2006,7 +2006,7 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     const limits = placeLimits(`${card.rules ?? ''}\n${card.rulesOriginal ?? ''}`);
     // (a meeting planned since her asks wait for the moment) her question waits as its act would: for the place, and for
     // the moment (see askWaits)
-    const waits = plan.moment ? askWaits(deck, card, state, beat, place, limits, mode) : '';
+    const waits = plan.moment ? askWaits(deck, card, state, beat, place) : '';
     const hold = !!waits || !fitBeat(deck, beat, place, limits, mode, plan);
     // the line that names this beat's own item (a favourite of hers is then said right after it, without naming it again)
     let beatLine = null;
@@ -2017,11 +2017,20 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     if (beat.kind === 'ask' && beat.way && !wayFits(beat.way, place, limits, mode)) beat.way = deck.tables.askWay.find(w => w.pos !== 'before' && wayFits(w, place, limits, mode)) ?? null;
     plan.holdCount = hold ? (plan.holdBeat === plan.at ? (plan.holdCount ?? 0) + 1 : 1) : 0;
     plan.holdBeat = hold ? plan.at : null;
+    // while her question waits, every note says she asks before that act (never the guard alone)
+    // (said so that it is no cue to ask now: only that the act waits for her question)
+    const waitLine = waits ? `${cap(askWhat(card, beat))} comes only after she has asked ${card.bull && !beat.toUser ? v.partner : 'you'}, once it gets there.` : '';
     if (hold && plan.holdCount <= 3) {
-        const near = waits && !kissFine(card, state) ? 'talk, looks' : undefined;
-        parts.push(waits === 'closer' ? closerLine(v, mode, near) : holdLine(place, v, mode, near));
+        // what fits meanwhile names a kiss or a hand only where that is fine with him now (never what only happened, nor
+        // what you said no to)
+        parts.push(waits === 'closer' ? closerLine(v, mode, nearOf(card, state, false)) : holdLine(place, v, mode, nearOf(card, state, true)));
+        if (waitLine) parts.push({ must: waitLine });
         // your message still wins: her question's own line for that
-        if (waits && card.bull && !beat.toUser) parts.push({ keep: `If your message already goes further, she goes with you${beat.again ? '' : ` and tells ${v.partner} afterwards`}.` });
+        if (waits && card.bull && !beat.toUser) parts.push({ steer: `If your message already goes further, she goes with you${beat.again ? '' : ` and tells ${v.partner} afterwards`}.` });
+    } else if (hold && waitLine) {
+        // waited long: only that she asks first (and your steering), no more holding lines
+        const steer = card.bull && !beat.toUser ? ` If your message already goes further, she goes with you${beat.again ? '' : ` and tells ${v.partner} afterwards`}.` : '';
+        return `[For this reply only: ${waitLine}${steer} ${GUARD[mode][k]} ${CLOSE[k]}]`;
     } else if (hold) return `[For this reply only: ${GUARD[mode][k]} ${CLOSE[k]}]`;
     else if (beat.kind === 'ask') parts.push(...askLines(deck, card, state, beat, v));
     else if (beat.kind === 'arrive') {
@@ -2235,21 +2244,24 @@ export function fitBeat(deck, beat, place, limits, mode, plan = {}) {
 const PRIVATE_ASKS = ['her-mouth', 'his-mouth', 'toy', 'sex-condom', 'sex-bare', 'finish-inside', 'anal'];
 /**
  * She asks at the moment, not ahead of it (a meeting planned since this rule). Why her question in the scene waits:
- * 'place' (it is about her mouth, his mouth, a toy, sex or beyond and they are not somewhere private: the place knowledge
- * that holds the act itself), 'closer' (nothing closer has been played since she arrived: no reply at a closer beat or at
+ * 'place' (it is about her mouth, his mouth, a toy, sex or beyond and they are somewhere known to be public, or on the way;
+ * a place the reader cannot name counts as private enough to ask, while the act itself still waits for a private place), 'closer' (nothing closer has been played since she arrived: no reply at a closer beat or at
  * one that waited, nothing more than a kiss on any sheet tonight), or '' (she asks now). Never for a kiss, her question
  * whether it can be fine from now on, her check of your words, a question asked before she is with him, one she has
  * put already, or what already happened. Nothing is dropped: the reply at a waiting question doesn't count as asked
  * (advance); only a question whose act the story has already gone past goes, as any later question does.
  */
-function askWaits(deck, card, state, beat, place, limits, mode) {
+function askWaits(deck, card, state, beat, place) {
     const plan = state.plan;
     if (beat?.kind !== 'ask' || beat.first === 'kiss' || beat.follow || beat.confirm || beat.way?.pos === 'before' || (beat.turns ?? 0) > 0 || beat.happened) return '';
-    if (PRIVATE_ASKS.includes(beat.first) && !fitBeat(deck, { kind: 'act' }, place, limits, mode, plan)) return 'place';
+    // (only a place known to be public, or on the way, holds it: a place the reader cannot name counts as private enough to ask)
+    if (PRIVATE_ASKS.includes(beat.first) && !!place?.known && (place.facts?.public === true || place.facts?.moving === true)) return 'place';
     return (plan.closer ?? 0) > 0 || (plan.seen ?? []).some(a => a !== 'kiss') ? '' : 'closer';
 }
 /** A kiss with him is fine tonight (asked and answered, or done with him): the lines of a waiting question may name it */
-const kissFine = (card, state) => ['yes', 'only-if'].includes(state.arc?.yes?.kiss) || askNeed(state.arc, 'kiss', state.plan?.manKey ?? null, { card }) === null;
+const fineNow = (card, state, k) => !(obj(state.arc?.no) && state.arc.no[k] === true) && (['yes', 'only-if'].includes(state.arc?.yes?.[k]) || askNeed(state.arc, k, state.plan?.manKey ?? null, { card }) === null);
+/** What fits while she waits: talk and looks, and a hand (a hold only) or a kiss only where each is fine with him now */
+const nearOf = (card, state, hand) => ['talk', 'looks', hand && fineNow(card, state, 'hands') ? 'a hand' : '', fineNow(card, state, 'kiss') ? 'a kiss' : ''].filter(Boolean).join(', ');
 /** Nothing closer yet since she arrived: that comes first (her question waits; the reply counts as getting closer) */
 function closerLine(v, mode, near = 'talk, looks, a kiss') {
     return mode === 'with'
@@ -2339,6 +2351,8 @@ function arrivalTell(deck, card, state, v) {
     b.toldYou = true;
     return `${cap(clean(fill(s, v)))}.`;
 }
+/** What her question is about, in the note's words (on a Bull card his is yours) */
+const askWhat = (card, beat) => { const w = String(FIRST_WORDS[beat?.first] ?? beat?.first ?? 'that'); return card.bull ? w.replace(/\bhis\b/g, 'your').replace(/\bhim\b/g, 'you') : w; };
 function askLines(deck, card, state, beat, v) {
     const what0 = String(FIRST_WORDS[beat.first] ?? beat.first ?? 'that');
     const what = card.bull ? what0.replace(/\bhis\b/g, 'your').replace(/\bhim\b/g, 'you') : what0;
