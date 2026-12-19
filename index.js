@@ -172,7 +172,7 @@ import {
     findLoraPreset,
     presetLoras,
     updatePresetLoras,
-    dropRetiredLoras, RETIRED_AT_FIRST,
+    dropRetiredLoras, RETIRED_AT_FIRST, fixKinksSheet, KINKS_SHEET_FIX_NAME,
     relinkLoras,
     kyruneSampling,
     findSamplingPreset,
@@ -441,6 +441,19 @@ function getSettings() {
             ? settings.sheets.map(normalizeSheet).filter(Boolean)
             : importZTrackerSheets(settings) ?? [normalizeSheet(STARTER_SHEET)];
         settings.sheets.forEach(updateLooksSheet);
+    }
+    // The Kinks sheet's question about a hand on her throat goes once (the user's rule); put back by hand afterwards, it stays
+    if (!Array.isArray(settings.sheetFixes)) {
+        settings.sheetFixes = [];
+    }
+    if (!settings.sheetFixes.includes(KINKS_SHEET_FIX_NAME)) {
+        settings.sheetFixes.push(KINKS_SHEET_FIX_NAME);
+        const fixed = settings.sheets.map(fixKinksSheet);
+        if (fixed.some(item => item.changed)) {
+            settings.sheets = fixed.map(item => item.sheet);
+            console.debug(LOG_PREFIX, 'Kinks sheet: the question about a hand on her throat taken out');
+        }
+        getContext().saveSettingsDebounced();
     }
     // The Looks sheet is added once; deleted, it stays gone until it's added again under Sheets
     if (!settings.looksSheetAdded) {
