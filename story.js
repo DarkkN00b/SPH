@@ -2028,6 +2028,9 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     if (waits === 'closer') plan.heldFor = 'closer';
     else delete plan.heldFor;
     if (beat.kind === 'ask' && beat.way && !wayFits(beat.way, place, limits, mode)) beat.way = deck.tables.askWay.find(w => w.pos !== 'before' && wayFits(w, place, limits, mode)) ?? null;
+    // a beat whose own words name an act you said no to with him (her mouth through his clothes after your no to her mouth)
+    // takes another of its kind that does not, or none
+    if (!hold) steerClear(deck, beat, refusedRx(state), place, limits, mode, plan);
     plan.holdCount = hold ? (plan.holdBeat === plan.at ? (plan.holdCount ?? 0) + 1 : 1) : 0;
     plan.holdBeat = hold ? plan.at : null;
     // while her question waits, every note says she asks before that act (never the guard alone)
@@ -2224,6 +2227,15 @@ function herLines(deck, card, state, beat, v, mode, place, limits, named = false
     return out.filter(Boolean).slice(0, 2).map(s => (typeof s === 'string' ? { drop: s } : s));
 }
 const TABLE_OF = { foreplay: 'foreplay', act: 'position', position: 'position', twist: 'twist', redirect: 'herNo', 'her-mouth': 'act', 'his-mouth': 'act', arrive: 'mood', after: 'aftermath' };
+/** A beat of tonight whose words name an act you said no to with him: another item of its kind that fits and does not, or none (a foreplay moment then goes plain) */
+function steerClear(deck, beat, refused, place, limits, mode, plan) {
+    if (!refused || !beat?.item || !['foreplay', 'twist', 'redirect', 'after'].includes(beat.kind)) return;
+    const words0 = (i) => `${i?.text ?? ''} ${i?.with ?? ''}`;
+    if (!refused.test(words0(beat.item))) return;
+    const alt = (deck.tables[TABLE_OF[beat.kind]] ?? []).filter(i => !refused.test(words0(i)) && (mode !== 'with' || i.with) && !(i.when?.mode && !i.when.mode.includes(mode)) && !UNSAFE.test(words0(i)) && !i.needs?.length && fitsPlace(i, place, limits)
+        && (beat.kind !== 'foreplay' || ((i.act ?? null) === (beat.tag ?? null) && (!plan.kissOnly || i.kissNight))) && !(beat.kind === 'after' && !(i.when?.after ?? ['meeting']).includes(beat.branch ? 'branch' : 'meeting')) && !(beat.kind === 'redirect' && ['stop', 'talk'].includes(i.follow)));
+    beat.item = alt.sort((a, b) => (b.weight ?? 1) - (a.weight ?? 1))[0] ?? (beat.kind === 'foreplay' || beat.kind === 'after' ? { id: 'plain', text: '' } : null);
+}
 const NEEDS_PRIVATE = ['act', 'position', 'her-mouth', 'his-mouth', 'finish'];
 /** May she ask this way where she is (in person only at home with you, before she leaves) */
 function wayFits(way, place, limits, mode) {
