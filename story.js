@@ -1276,7 +1276,7 @@ export function tickClock(clock, { hour = -1, time = '', elapsed = '', text = ''
 export function leftYou(card, user) {
     if (!card.bull) return false;
     const t = String(user ?? '').replace(/"[^"]*"|“[^”]*”/g, ' ');
-    return /\bshe (?:leaves|left|has left|is gone|goes home|went home|heads home|headed home)\b(?!\s+(?:a|an|her|his|my|your|some|it|me|him|them|this|that|something|without)\b)/i.test(t);
+    return /\bshe (?:leaves|left|has left|is gone|goes home|went home|heads home|headed home)(?:\s+(?:for home|home|my (?:place|flat|apartment|house)|the (?:flat|apartment|building|house)))?\s*(?:[.!…*,;]|$)/im.test(t);
 }
 /**
  * The plan is used up while she is still with him: what comes later, from the deck's later table, each once. Staying the
