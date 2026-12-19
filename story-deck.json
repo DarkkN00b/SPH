@@ -1,5 +1,5 @@
 {
-    "version": 3,
+    "version": 4,
     "about": "Phone Photos, Story: the shared deck (version 3). text: a normal card (she is with another man, you are at home). with: a -Bull card (you are the man with her; only her side, never what you do). weight, when (conditions), cooldown (meetings), tags/boost (what an item makes likelier), act (the act it is), needs (acts that must be agreed or done), where (what the place must have), fits (read and enforced: stage arriving, foreplay, during or after; place bed, flat, hotel, car, small room, public or home; first: only a first meeting with him; condom: only with a condom on), follow (a redirect: stop or talk ends the night there; instead, more or pause go on), kissNight (fits a night of kissing only), home (a branch in which she comes home: nothing after it). later: what comes once the plan is used up while she is still with him (overnight: crosses staying the night, asked first; leaves: she is on her way home). home: once she is home, each drawn once, when.home: home (when she gets in), morning (the next morning), days (days later). Everyone an adult, everything consensual; nothing on her neck or throat; no interruptions.",
     "twistChance": 0.3,
     "herNoChance": 0.18,
@@ -24,6 +24,22 @@
             "overnight": 0.95,
             "photos": 0.5,
             "second-man": 0
+        }
+    },
+    "followUp": {
+        "about": "Her own question, some meetings after an act from oral upward went well with a man: whether it should just be fine with him from now on. chance: per meeting; after: meetings since it first happened with him; acts: how likely each act is the one she raises (sex without a condom and finishing inside rarest). Never again for an act and man after a no.",
+        "chance": 0.3,
+        "after": 2,
+        "acts": {
+            "her-mouth": 3,
+            "his-mouth": 3,
+            "sex-condom": 3,
+            "toy": 2,
+            "overnight": 2,
+            "anal": 1,
+            "second-man": 1,
+            "sex-bare": 1,
+            "finish-inside": 0.5
         }
     },
     "tables": {
@@ -2156,6 +2172,64 @@
                 "answer": "no",
                 "text": "no, not that, and she accepts it at once",
                 "weight": 2
+            },
+            {
+                "id": "pa-from-now-on",
+                "answer": "standing",
+                "text": "a yes, and from now on she needn't ask him about that with you",
+                "weight": 0.6,
+                "when": {
+                    "weight": [
+                        "light"
+                    ]
+                }
+            },
+            {
+                "id": "pa-from-now-on-heavy",
+                "answer": "standing",
+                "text": "a yes after a long pause, and from now on she needn't ask him about that with you",
+                "weight": 0.25,
+                "when": {
+                    "weight": [
+                        "heavy"
+                    ]
+                }
+            }
+        ],
+        "followAnswer": [
+            {
+                "id": "fa-yes",
+                "answer": "standing",
+                "text": "yes, from now on she needn't ask him about that with you",
+                "weight": 4,
+                "when": {
+                    "weight": [
+                        "light"
+                    ]
+                }
+            },
+            {
+                "id": "fa-yes-heavy",
+                "answer": "standing",
+                "text": "a slow yes, and from now on she needn't ask him about that with you",
+                "weight": 2,
+                "when": {
+                    "weight": [
+                        "heavy"
+                    ]
+                }
+            },
+            {
+                "id": "fa-keep",
+                "answer": "no",
+                "text": "he would rather she keeps asking him each time, and she accepts that at once",
+                "weight": 3
+            },
+            {
+                "id": "fa-later",
+                "answer": "notyet",
+                "text": "not yet; for now she keeps asking him each time",
+                "weight": 3
             }
         ],
         "answerBranch": [
