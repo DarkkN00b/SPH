@@ -349,8 +349,12 @@ export function draw(items, { rng, ctx = {}, memory = {}, boost = {}, prefer = n
     let pool;
     if (prefer) {
         const all = (items ?? []).filter(fits);
-        const ok = prefer.avoid?.size ? all.filter(i => !prefer.avoid.has(i.id)) : all;
-        pool = ok.filter(cool);
+        const ok = all.filter(i => !prefer.avoid?.has(i.id));
+        // what would go against her lead-in, her tone or what she needs afterwards gives way first; what she avoids last
+        const best = ok.filter(i => !prefer.clash?.has(i.id));
+        pool = best.filter(cool);
+        if (!pool.length) pool = best;
+        if (!pool.length) pool = ok.filter(cool);
         if (!pool.length) pool = ok;
         if (!pool.length) pool = all.filter(cool);
         if (!pool.length) pool = all;
@@ -669,7 +673,15 @@ export function herBoost(deck, her) {
 /** What her block does to a draw: favourites likelier, what she avoids left out, her aftermath likelier, her curiosity a little likelier while she has done it with nobody */
 function herPrefer(deck, her, L = {}) {
     const k = her.curious && her.curious !== 'nothing' && !(L?.[her.curious]?.bf || L?.[her.curious]?.other) ? her.curious : null;
-    return { fav: new Set([...(her.fav ?? []), ...(her.pos ?? [])]), avoid: new Set([her.favNot, her.posNot].filter(Boolean)), after: new Set(item(deck, 'herAfter', her.after)?.aftermath ?? []), curious: k };
+    const fav = new Set([...(her.fav ?? []), ...(her.pos ?? [])]);
+    // what goes against her lead-in (a hungry mood), her tone (a slow position) or what she needs afterwards: left out of a
+    // night planned with her block (a favourite of hers stays in: then the note leaves out the line it goes against)
+    const clash = new Set();
+    for (const [t, id, kinds] of [['herLeadIn', her.leadIn, ['mood']], ['herTone', her.tone, ['position', 'act']], ['herAfter', her.after, ['aftermath']]]) {
+        const c = item(deck, t, id)?.clash;
+        for (const kind of kinds) for (const x of (Array.isArray(c?.[kind]) ? c[kind] : [])) if (typeof x === 'string' && !fav.has(x)) clash.add(x);
+    }
+    return { fav, avoid: new Set([her.favNot, her.posNot].filter(Boolean)), clash, after: new Set(item(deck, 'herAfter', her.after)?.aftermath ?? []), curious: k };
 }
 /** Her history as the chat began (what she has done decides what may be rolled as a favourite or a curiosity) */
 function herBase(deck, card, seed, greeting) {
@@ -1872,6 +1884,8 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     const place = state.place ?? readPlace();
     const limits = placeLimits(`${card.rules ?? ''}\n${card.rulesOriginal ?? ''}`);
     const hold = !fitBeat(deck, beat, place, limits, mode, plan);
+    // the line that names this beat's own item (a favourite of hers is then said right after it, without naming it again)
+    let beatLine = null;
     // a beat held for the place doesn't count a turn
     plan.heldAt = hold ? plan.at : null;
     if (beat.kind === 'ask' && beat.way && !wayFits(beat.way, place, limits, mode)) beat.way = deck.tables.askWay.find(w => w.pos !== 'before' && wayFits(w, place, limits, mode)) ?? null;
@@ -1916,7 +1930,10 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
             parts.push(t ? `${lead} ${t}.` : (card.bull ? 'When it ends, she says what she wants.' : 'If he comes, she says what she wants.'));
         } else if (beat.kind === 'twist') { if (t) parts.push(`In this reply something goes differently. ${cap(t)}.`); }
         else if (beat.kind === 'redirect') { if (t) parts.push(`She doesn't just go along tonight. ${cap(t)}.`); }
-        else if (t) parts.push(plan.turns > 0 ? `When the moment allows, not forced, ${t}.` : `Next, when it fits, ${t}.`);
+        else if (t) {
+            beatLine = plan.turns > 0 ? `When the moment allows, not forced, ${t}.` : `Next, when it fits, ${t}.`;
+            parts.push(beatLine);
+        }
         if (beat.kind === 'foreplay' && !card.bull) parts.push('Nothing past that yet.');
         if (['act', 'position'].includes(beat.kind)) {
             if (!plan.bare) parts.push('With a condom.');
@@ -1944,7 +1961,13 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     if (state.arc?.bareRaisedNow && (card.bare === 'no' || (card.bare === 'agreed-if' && !card.bull && !plan.bareMet))) {
         parts.push({ keep: card.bare === 'no' ? 'Going without a condom is not on for her; she holds to her own rule, in her own way.' : `Going without a condom only with a man who met her condition, ${condShort(card.bareCondition)}; with him, a condom.` });
     }
-    if (!hold) parts.push(...herLines(deck, card, state, beat, v, mode, place, limits));
+    if (!hold) {
+        for (const h of herLines(deck, card, state, beat, v, mode, place, limits, beatLine !== null)) {
+            const at = h.next && beatLine !== null ? parts.indexOf(beatLine) : -1;
+            if (at >= 0) parts.splice(at + 1, 0, { drop: h.drop });
+            else parts.push({ drop: h.drop });
+        }
+    }
     const slot = plan.photos?.[beat.kind];
     if (slot && !hold) parts.push(photoLine(slot, v, mode));
     // under the word cap: the colour lines go first (last first), then the latest plain lines; the first line, the lines
@@ -1959,38 +1982,62 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     for (let i = parts.length - 1; words(note) > 94 && i >= 1; i--) if (parts[i]?.keep !== undefined) { parts.splice(i, 1); note = text(); }
     return `[For this reply only: ${note}]`;
 }
+/** A favourite of hers said right after the beat's own line, which already names it (chosen by the beat, no roll) */
+const HER_FAV_SHORT = {
+    thing: ['This is one of her favourite things.', 'She loves this one.', 'It is one of her favourites.'],
+    way: ['This is one of her favourite ways.', 'She loves it this way.', 'It is one of her favourite ways.'],
+    not: ["She doesn't much care for this, and she may say so.", 'This is not her favourite, and she may say so.'],
+};
 /**
  * At most two short lines from her block (the copy this meeting keeps), only what bears on this beat: her lead-in and who
  * leads on the way in; a favourite of hers, and how she likes it or how she sounds, during sex; how she likes it to end
  * (only what tonight already allows); what she needs afterwards; at her question about a first she has never done, that
- * she has been curious about it. Colour lines: the first cut under the word cap.
+ * she has been curious about it (never about what her card, her own decision or an earlier no has closed). A line that
+ * would go against the rest of the note (its deck clash list: a slow start beside a hungry mood, being led beside being
+ * drawn to leading, a rough tone beside a slow position) is left out. No favourite, and no "doesn't much care for", at a
+ * first she has never had with anyone: she cannot know yet. named: the beat's own line names its item, so a favourite is
+ * said right after it without naming it again (next). Colour lines: the first cut under the word cap.
  */
-function herLines(deck, card, state, beat, v, mode, place, limits) {
+function herLines(deck, card, state, beat, v, mode, place, limits, named = false) {
     const plan = state.plan;
     const her = plan?.her;
     if (!herValuesOk(her) || !beat) return [];
-    const say = (table, id) => { const x = item(deck, table, id); return x ? clean(fill(mode === 'with' ? (x.with ?? x.text) : x.text, v), { normal: !card.bull }) : ''; };
+    const pick = (x) => (x ? clean(fill(mode === 'with' ? (x.with ?? x.text) : x.text, v), { normal: !card.bull }) : '');
+    const say = (table, id) => pick(item(deck, table, id));
+    // a noun for the sentences that need one ("she doesn't much care for", "one of her favourite things is")
+    const noun = (table, id) => { const x = item(deck, table, id); return x ? clean(fill(mode === 'with' ? (x.withNoun ?? x.noun ?? x.with ?? x.text) : (x.noun ?? x.text), v), { normal: !card.bull }) : ''; };
     const line = (s) => (s ? `${cap(s)}.` : '');
     const out = [];
+    const L = state.arc?.ledger ?? {};
     const id = beat.item?.id;
+    // what else this note says, by table: her own line is left out where it would go against it
+    const shown = [[TABLE_OF[beat.kind], id], ['drawnTo', beat.kind === 'arrive' && state.man ? drawnNow(state.man, L) : null]];
+    const fits = (table, x) => !!x && !shown.some(([t, y]) => t && y && herClashes(deck, table, x, t, y));
     const posBeat = ['act', 'position'].includes(beat.kind);
     const sex = ['act', 'position', 'her-mouth', 'his-mouth'].includes(beat.kind);
     const fav = posBeat ? 'herPosition' : 'herFavourite';
-    if (id && beat.notFav && (sex || beat.kind === 'foreplay')) {
-        const w = say(fav, id);
-        if (w) out.push(`She doesn't much care for ${w}, and she may say so.`);
-    } else if (id && (sex || beat.kind === 'foreplay') && [...(her.fav ?? []), ...(her.pos ?? [])].includes(id)) {
-        const w = say(fav, id);
-        if (w) out.push(posBeat ? `Her favourite way is ${w}.` : `One of her favourite things is ${w}.`);
+    const never = crossesOf(beat, plan.bare).some(k => obj(L[k]) && !L[k].bf && !L[k].other);
+    const short = (list) => ({ drop: list[hash32(`${plan.n ?? 0}|${plan.at}|${id}`) % list.length], next: true });
+    if (id && (sex || beat.kind === 'foreplay') && !never) {
+        if (beat.notFav) {
+            const w = noun(fav, id);
+            if (named) out.push(short(HER_FAV_SHORT.not));
+            else if (w) out.push(`She doesn't much care for ${w}, and she may say so.`);
+        } else if ([...(her.fav ?? []), ...(her.pos ?? [])].includes(id)) {
+            const w = posBeat ? say(fav, id) : noun(fav, id);
+            if (named) out.push(short(posBeat ? HER_FAV_SHORT.way : HER_FAV_SHORT.thing));
+            else if (w) out.push(posBeat ? `One of her favourite ways is ${w}.` : `One of her favourite things is ${w}.`);
+        }
     }
     if (beat.kind === 'arrive') {
-        out.push(line(say('herLeadIn', her.leadIn)), line(say('herLead', her.lead)));
+        if (fits('herLeadIn', her.leadIn)) out.push(line(say('herLeadIn', her.leadIn)));
+        if (fits('herLead', her.lead)) out.push(line(say('herLead', her.lead)));
     } else if (beat.kind === 'foreplay') {
-        if (plan.beats.find(b => b.kind === 'foreplay') === beat) out.push(line(say('herLeadIn', her.leadIn)));
+        if (plan.beats.find(b => b.kind === 'foreplay') === beat && fits('herLeadIn', her.leadIn)) out.push(line(say('herLeadIn', her.leadIn)));
     } else if (sex) {
         const voice = item(deck, 'herVoice', her.voice);
-        const vc = voice && fitsPlace(voice, place, limits) ? say('herVoice', her.voice) : '';
-        const tn = say('herTone', her.tone);
+        const vc = voice && fitsPlace(voice, place, limits) && fits('herVoice', her.voice) ? say('herVoice', her.voice) : '';
+        const tn = fits('herTone', her.tone) ? say('herTone', her.tone) : '';
         out.push(line(plan.at % 2 ? (vc || tn) : (tn || vc)));
     } else if (beat.kind === 'finish') {
         const f = item(deck, 'herFinish', her.finish);
@@ -1998,13 +2045,15 @@ function herLines(deck, card, state, beat, v, mode, place, limits) {
         const ok = !!f && (!f.where || !beat.item?.text) && (f.needs !== 'condom' || condom) && (f.needs !== 'her-mouth' || allowedActs(state.arc, plan, plan.manKey ?? null).includes('her-mouth'));
         if (ok) out.push(line(say('herFinish', her.finish)));
     } else if (beat.kind === 'after') {
-        if (!beat.branch && !['no', 'notyet', 'bf-first', 'stays-ours', 'stopped'].includes(plan.how)) out.push(line(say('herAfter', her.after)));
+        if (!beat.branch && !['no', 'notyet', 'bf-first', 'stays-ours', 'stopped'].includes(plan.how) && fits('herAfter', her.after)) out.push(line(say('herAfter', her.after)));
     } else if (beat.kind === 'ask' && !beat.again && !beat.follow && beat.first === her.curious) {
-        const L = state.arc?.ledger ?? {};
-        const c = say('herCurious', her.curious);
-        if (c && !L[her.curious]?.bf && !L[her.curious]?.other) out.push(`She has been curious about ${c} for a while.`);
+        const k = her.curious;
+        const c = say('herCurious', k);
+        // closed by her card, her own decision tonight or before (with him first, stays theirs), or an earlier no: no curiosity
+        const closed = ['bf-first', 'stays-ours'].includes(beat.who) || L[k]?.agreed === false || !!L[k]?.closedBy || forbidden(card, state, k);
+        if (c && !L[k]?.bf && !L[k]?.other && !closed) out.push(`She has been curious about ${c} for a while.`);
     }
-    return out.filter(Boolean).slice(0, 2).map(s => ({ drop: s }));
+    return out.filter(Boolean).slice(0, 2).map(s => (typeof s === 'string' ? { drop: s } : s));
 }
 const TABLE_OF = { foreplay: 'foreplay', act: 'position', position: 'position', twist: 'twist', redirect: 'herNo', 'her-mouth': 'act', 'his-mouth': 'act', arrive: 'mood', after: 'aftermath' };
 const NEEDS_PRIVATE = ['act', 'position', 'her-mouth', 'his-mouth', 'finish'];
@@ -2039,7 +2088,9 @@ export function fitBeat(deck, beat, place, limits, mode, plan = {}) {
     const H = herValuesOk(plan.her) ? plan.her : null;
     const avoid = H ? [H.favNot, H.posNot] : [];
     const fav = H ? [...(H.fav ?? []), ...(H.pos ?? [])] : [];
-    const pool = H && fits.some(i => !avoid.includes(i.id)) ? fits.filter(i => !avoid.includes(i.id)) : fits;
+    const clash = H ? herPrefer(deck, H).clash : new Set();
+    const kept = H && fits.some(i => !avoid.includes(i.id)) ? fits.filter(i => !avoid.includes(i.id)) : fits;
+    const pool = kept.some(i => !clash.has(i.id)) ? kept.filter(i => !clash.has(i.id)) : kept;
     const w = (i) => (i.weight ?? 1) * (fav.includes(i.id) ? HER_WEIGHT.fav : 1);
     const alt = pool.sort((a, b) => (H ? w(b) - w(a) : (b.weight ?? 1) - (a.weight ?? 1)))[0];
     if (alt) { beat.item = alt; if (H) beat.notFav = avoid.includes(alt.id); return true; }
@@ -3205,7 +3256,7 @@ export function panelModel(deck, card, state, { man = null } = {}) {
         const v = { she: card.name, him: card.bull ? 'you' : cur, partner: card.partner || 'her boyfriend' };
         himLines.push(`What draws her: ${clean(fill(item(deck, 'drawnTo', drawnNow(m, L))?.[card.bull ? 'with' : 'text'], v))}.`);
         const match = (Array.isArray(m.herMatch) ? m.herMatch : []).map(id => item(deck, 'herLikes', id)?.label).filter(Boolean);
-        if (match.length) himLines.push(`He has what she likes in a man: ${match.join(' and ')}.`);
+        if (match.length) himLines.push(`He matches what she likes in a man: ${match.join(' and ')}.`);
         himLines.push(`${cap(clean(fill(item(deck, 'liking', m.liking)?.[card.bull ? 'with' : 'text'], v)))}; ${clean(fill(item(deck, 'compare', m.compare)?.[card.bull ? 'with' : 'text'], { ...v, a: m.aspectA, b: m.aspectB }))}.`);
     }
     const planLines = (plan?.beats ?? []).map((b, i) => {

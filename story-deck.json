@@ -2837,6 +2837,15 @@
                 "n": -1,
                 "boost": {
                     "urgent": 1.4
+                },
+                "clash": {
+                    "mood": [
+                        "mood-slow"
+                    ],
+                    "foreplay": [
+                        "f-over-clothes",
+                        "f-lap"
+                    ]
                 }
             },
             {
@@ -2846,7 +2855,12 @@
                 "with": "she likes a little time first, a kiss and some talk",
                 "weight": 3,
                 "n": 0,
-                "boost": {}
+                "boost": {},
+                "clash": {
+                    "mood": [
+                        "mood-hungry"
+                    ]
+                }
             },
             {
                 "id": "li-long",
@@ -2857,6 +2871,11 @@
                 "n": 1,
                 "boost": {
                     "slow": 1.5
+                },
+                "clash": {
+                    "mood": [
+                        "mood-hungry"
+                    ]
                 }
             },
             {
@@ -2868,6 +2887,11 @@
                 "n": 0,
                 "boost": {
                     "play": 1.3
+                },
+                "clash": {
+                    "mood": [
+                        "mood-hungry"
+                    ]
                 }
             },
             {
@@ -2879,6 +2903,11 @@
                 "n": 1,
                 "boost": {
                     "tease": 1.6
+                },
+                "clash": {
+                    "mood": [
+                        "mood-hungry"
+                    ]
                 }
             }
         ],
@@ -2951,6 +2980,16 @@
                 "weight": 3,
                 "boost": {
                     "urgent": 1.8
+                },
+                "clash": {
+                    "position": [
+                        "p-missionary",
+                        "p-spoon"
+                    ],
+                    "act": [
+                        "a-her-mouth-slow",
+                        "a-her-hands"
+                    ]
                 }
             },
             {
@@ -2961,6 +3000,16 @@
                 "weight": 2,
                 "boost": {
                     "urgent": 1.4
+                },
+                "clash": {
+                    "position": [
+                        "p-missionary",
+                        "p-spoon"
+                    ],
+                    "act": [
+                        "a-her-mouth-slow",
+                        "a-her-hands"
+                    ]
                 }
             },
             {
@@ -2971,6 +3020,14 @@
                 "weight": 2,
                 "boost": {
                     "slow": 1.8
+                },
+                "clash": {
+                    "position": [
+                        "p-wall"
+                    ],
+                    "act": [
+                        "a-her-mouth-fast"
+                    ]
                 }
             }
         ],
@@ -3007,7 +3064,7 @@
                 "table": "foreplay",
                 "label": "his mouth on her first",
                 "text": "his mouth on her before anything else",
-                "with": "asking for your mouth on her before anything else",
+                "with": "your mouth on her before anything else",
                 "weight": 2,
                 "avoid": true
             },
@@ -3072,7 +3129,9 @@
                 "text": "her toy, and showing how she likes it",
                 "with": "her toy, and showing you how she likes it",
                 "weight": 1,
-                "avoid": true
+                "avoid": true,
+                "noun": "showing him her toy and how she likes it",
+                "withNoun": "showing you her toy and how she likes it"
             },
             {
                 "id": "f-lap",
@@ -3088,7 +3147,7 @@
                 "table": "foreplay",
                 "label": "his mouth slowly down her body",
                 "text": "his mouth slowly down her body",
-                "with": "asking for your mouth slowly down her body",
+                "with": "your mouth slowly down her body",
                 "weight": 2,
                 "avoid": true
             },
@@ -3124,7 +3183,7 @@
                 "table": "act",
                 "label": "his mouth on her for a long time",
                 "text": "his mouth on her for a long time",
-                "with": "asking for your mouth on her for a long time",
+                "with": "your mouth on her for a long time",
                 "weight": 2,
                 "avoid": true
             },
@@ -3133,7 +3192,7 @@
                 "table": "act",
                 "label": "his mouth and fingers together",
                 "text": "his mouth and his fingers on her together",
-                "with": "asking for your mouth and your fingers together",
+                "with": "your mouth and your fingers on her together",
                 "weight": 1,
                 "avoid": true
             }
@@ -3146,7 +3205,9 @@
                 "text": "being on top and setting the pace",
                 "with": "being on top and setting the pace",
                 "weight": 3,
-                "avoid": true
+                "avoid": true,
+                "noun": "being on top and setting the pace",
+                "withNoun": "being on top and setting the pace"
             },
             {
                 "id": "p-behind",
@@ -3155,7 +3216,9 @@
                 "text": "from behind",
                 "with": "from behind",
                 "weight": 3,
-                "avoid": true
+                "avoid": true,
+                "noun": "it from behind",
+                "withNoun": "it from behind"
             },
             {
                 "id": "p-missionary",
@@ -3164,7 +3227,9 @@
                 "text": "on her back with him over her, slow and close",
                 "with": "on her back with you over her, slow and close",
                 "weight": 3,
-                "avoid": true
+                "avoid": true,
+                "noun": "lying on her back with him over her, slow and close",
+                "withNoun": "lying on her back with you over her, slow and close"
             },
             {
                 "id": "p-wall",
@@ -3173,7 +3238,9 @@
                 "text": "standing against the wall",
                 "with": "standing against the wall",
                 "weight": 1,
-                "avoid": true
+                "avoid": true,
+                "noun": "it standing against the wall",
+                "withNoun": "it standing against the wall"
             },
             {
                 "id": "p-edge",
@@ -3182,7 +3249,9 @@
                 "text": "at the edge of the bed",
                 "with": "at the edge of the bed",
                 "weight": 2,
-                "avoid": true
+                "avoid": true,
+                "noun": "it at the edge of the bed",
+                "withNoun": "it at the edge of the bed"
             },
             {
                 "id": "p-spoon",
@@ -3191,7 +3260,9 @@
                 "text": "on their sides, his arm around her",
                 "with": "on her side with your arm around her",
                 "weight": 2,
-                "avoid": true
+                "avoid": true,
+                "noun": "lying on their sides, his arm around her",
+                "withNoun": "lying on her side with your arm around her"
             },
             {
                 "id": "p-lap",
@@ -3200,7 +3271,9 @@
                 "text": "in his lap, face to face",
                 "with": "in your lap, face to face",
                 "weight": 2,
-                "avoid": true
+                "avoid": true,
+                "noun": "sitting in his lap, face to face",
+                "withNoun": "sitting in your lap, face to face"
             },
             {
                 "id": "p-reverse",
@@ -3209,7 +3282,9 @@
                 "text": "on top facing away, looking back over her shoulder",
                 "with": "on top facing away, looking back over her shoulder",
                 "weight": 1,
-                "avoid": true
+                "avoid": true,
+                "noun": "being on top facing away, looking back over her shoulder",
+                "withNoun": "being on top facing away, looking back over her shoulder"
             },
             {
                 "id": "p-sofa-arm",
@@ -3218,7 +3293,9 @@
                 "text": "bent over the arm of the sofa",
                 "with": "bent over the arm of the sofa",
                 "weight": 1,
-                "avoid": true
+                "avoid": true,
+                "noun": "being bent over the arm of the sofa",
+                "withNoun": "being bent over the arm of the sofa"
             }
         ],
         "herFinish": [
@@ -3279,7 +3356,13 @@
                 "label": "quiet, small gasps",
                 "text": "she is quiet, small gasps and very few words",
                 "with": "she is quiet, small gasps and very few words",
-                "weight": 2
+                "weight": 2,
+                "clash": {
+                    "act": [
+                        "a-his-mouth-long",
+                        "a-his-mouth-hands"
+                    ]
+                }
             },
             {
                 "id": "vc-whisper",
@@ -3350,7 +3433,13 @@
                 "weight": 3,
                 "aftermath": [
                     "am-glow"
-                ]
+                ],
+                "clash": {
+                    "aftermath": [
+                        "am-no-details",
+                        "am-quiet"
+                    ]
+                }
             },
             {
                 "id": "af-reassure",
@@ -3360,7 +3449,12 @@
                 "weight": 2,
                 "aftermath": [
                     "am-reassure"
-                ]
+                ],
+                "clash": {
+                    "aftermath": [
+                        "am-reassure"
+                    ]
+                }
             },
             {
                 "id": "af-space",
@@ -3371,7 +3465,12 @@
                 "aftermath": [
                     "am-no-details",
                     "am-pause"
-                ]
+                ],
+                "clash": {
+                    "aftermath": [
+                        "am-glow"
+                    ]
+                }
             },
             {
                 "id": "af-honest",
@@ -3381,7 +3480,12 @@
                 "weight": 2,
                 "aftermath": [
                     "am-fine"
-                ]
+                ],
+                "clash": {
+                    "aftermath": [
+                        "am-no-details"
+                    ]
+                }
             },
             {
                 "id": "af-food",
@@ -3399,7 +3503,13 @@
                 "weight": 1,
                 "aftermath": [
                     "am-more"
-                ]
+                ],
+                "clash": {
+                    "aftermath": [
+                        "am-pause",
+                        "am-more"
+                    ]
+                }
             }
         ],
         "herCurious": [
