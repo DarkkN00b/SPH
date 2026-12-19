@@ -45,6 +45,12 @@
         "bullAfter": 2,
         "times": 3
     },
+    "partnerCondition": {
+        "about": "A Bull card: how a note says her boyfriend's rolled \"yes, on one condition\" (partnerAnswer, answer only-if), always as the engine keeps it. text: to a first or a light check, a yes on a condition of his own to name, about how she tells him afterwards (never protection or the finish, which the engine keeps itself). no: to going without a condom or him finishing inside only a plain yes counts, so it is his no for tonight. notYet: to her question about from now on it changes nothing.",
+        "text": "yes, on one condition {partner} names, about telling him afterwards",
+        "no": "no, not tonight; he wants to talk it through first, and she accepts it",
+        "notYet": "not yet; for now she keeps asking him each time"
+    },
     "tables": {
         "mood": [
             {
@@ -2089,6 +2095,8 @@
                 "no": "She tells you what she asked {partner} and that it is not for tonight",
                 "before": "Once with you, she tells you what she asked {partner}, naming it, and what he said",
                 "beforeNo": "Once with you, she tells you what she asked {partner} and that it is not for tonight",
+                "now": "Unless she already has, she tells you now what she asked {partner}, naming it, and what he said",
+                "nowNo": "Unless she already has, she tells you now what she asked {partner} and that it is not for tonight",
                 "panel": "she tells you",
                 "weight": 1
             },
@@ -2097,6 +2105,7 @@
                 "text": "She keeps the exchange to herself; it shows only in what she does",
                 "no": "She keeps the exchange to herself but tells you in a full sentence it is not for tonight",
                 "beforeNo": "She keeps the exchange to herself; once with you, she says plainly it is not for tonight",
+                "nowNo": "Unless she already has, she says plainly now that it is not for tonight; the rest she keeps to herself",
                 "panel": "she keeps it to herself",
                 "panelNo": "she only tells you it is not for tonight",
                 "weight": 1
