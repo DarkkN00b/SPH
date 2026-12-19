@@ -1915,6 +1915,57 @@ function homeNote(deck, card, state, rng, alt = false) {
     const guard = card.bull ? GUARD.with[alt ? 1 : 0] : 'Write her; your words, acts and feelings stay yours. If your message steers elsewhere, follow it.';
     return `[For this reply only: ${lead}, ${where}; ${t}. ${guard} ${CLOSE[alt ? 1 : 0]}]`;
 }
+/**
+ * Before her first meeting in this chat (a meeting starts from the Scene sheet of the reply that brought it, so that reply
+ * has no meeting yet): a short note from what is known without reading any text, so it is not written from the card
+ * alone. What is already behind her with the man of the greeting's story (on a Bull card, you); that before anything new
+ * she asks (her boyfriend on a Bull card, you on a normal one), only once the scene has come to it; on a Bull card
+ * whether she tells you what she asked him or keeps it to herself (the askTell roll for the first she would ask next, the
+ * same choice as the meeting's ask note about it). All of it conditional: no place, man or act assumed; bare and finishing
+ * inside never named. It draws nothing and changes nothing.
+ */
+function openingNote(deck, card, state, { greeting = '', alt = false } = {}) {
+    const v = { she: card.name, partner: card.partner || 'her boyfriend' };
+    const k = alt ? 1 : 0;
+    // the man of the greeting's story: you on a Bull card; on a normal card the one man of hers the greeting names, if any
+    const named = (card.men ?? []).map(m => m.name).filter(x => x && new RegExp(`\\b${esc(x)}\\b`).test(String(greeting ?? '')));
+    const key = card.bull ? 'you' : (named.length === 1 ? named[0] : null);
+    const him = card.bull ? 'you' : (key ?? 'another man');
+    const asks = card.bull ? v.partner : 'you';
+    // her history with him as it stands once he is the man of a meeting (the greeting's story is his then), on a copy
+    const L = structuredClone(state.arc.ledger);
+    if (key) assignHistory(L, key);
+    const arc = { ...state.arc, ledger: L };
+    const need = (x) => askNeed(arc, x, key, { card });
+    const done = key ? LEDGER.filter(x => !['sex-bare', 'finish-inside'].includes(x) && withMan(L, x, key)?.done) : [];
+    const said = (x) => { const w = W.items[x] ?? x; return card.bull ? w.replace(/\bhim\b/g, 'you').replace(/\bhis\b/g, 'your') : w; };
+    const list = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0] ?? '');
+    let free = done.filter(x => need(x) === null).map(said);
+    let light = done.filter(x => need(x) === 'again').map(said);
+    let tell = '';
+    if (card.bull) {
+        const first = MAIN.find(x => need(x) === 'first') ?? 'opening';
+        const st = { seed: state.seed, rolls: state.rolls, plan: { n: state.memory?.meeting ?? 0 } };
+        const line = (answer) => tellLine(deck, card, st, { kind: 'ask', first, partner: { answer } }, v);
+        const lc = (s) => `${s[0].toLowerCase()}${s.slice(1)}`;
+        tell = `If she asks, ${lc(line('yes')).replace(/\.$/, '')}; on a no or not yet, ${lc(line('no'))}`;
+    }
+    let guard = card.bull ? GUARD.with[k] : 'Write her; your words, acts and feelings stay yours. If your message steers elsewhere, follow it.';
+    let went = card.bull;
+    const text = () => [
+        free.length ? `With ${him}, ${list(free)} already happened; no need to ask.` : '',
+        light.length ? `${cap(list(light))} ${light.length > 1 ? 'are' : 'is'} not new with ${him}; at most a light check with ${asks}.` : '',
+        `Before anything new with ${him} she asks ${asks}, but only once the scene leads ${card.bull ? 'you two' : 'them'} to it; until then the reply carries on from your message.`,
+        went ? `If your message already went there, she goes with you and tells ${v.partner} afterwards.` : '',
+        card.bull ? tell : 'Only a clear yes in your own words counts. Then she waits.',
+        guard, CLOSE[k]].filter(Boolean).join(' ');
+    // under a hundred words with the opening: the Bull guard in its shortest form, then the light checks, then the line
+    // about your message, last what is behind them, from the end
+    const steps = [() => { if (card.bull) guard = 'Write only her side. If your message steers elsewhere, follow it.'; }, () => { light = []; }, () => { went = false; }];
+    for (const step of steps) if (words(text()) > 95) step();
+    while (words(text()) > 95 && free.length) free = free.slice(0, -1);
+    return `[For this reply only: ${text()}]`;
+}
 
 // ---------------------------------------------------------------------------------------------------- one turn
 /** A state broken by hand or by an old version is mended, never thrown on */
@@ -2276,7 +2327,8 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
         state.startFromSheet = null;
     } else applyPins(deck, card, state, rng);
     if (state.arc.bareRaised && askBare(deck, card, state, rng)) state.arc.bareRaised = false;
-    if (!state.plan || state.plan.over) return '';
+    // no meeting yet in this chat: the opening note (whatever the last sheet said of where she is)
+    if (!state.plan || state.plan.over) return state.memory.meeting === 0 ? openingNote(deck, card, state, { greeting, alt: !!state.reword }) : '';
     if (state.plan.at >= state.plan.beats.length && !extendLater(deck, card, state, rng)) {
         endMeeting(state, 'she went home');
         return homeNote(deck, card, state, rng, !!state.reword);
