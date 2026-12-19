@@ -104,15 +104,50 @@ const POOL_LABELS = { howFar: /how far/i, pictures: /pictures/i, feel: /how she 
 export function cardKey(avatar) {
     return String(avatar ?? '').replace(/^.*[\\/]/, '').replace(/\.(?:png|json|webp|jpe?g)$/i, '');
 }
+/** What is wrong with one card's facts ('' when they are sound): the same check for the card's own object and the file */
+export function factsProblem(f) {
+    if (!obj(f)) return 'they are not an object';
+    if (!['normal', 'bull'].includes(f.kind)) return 'kind is not "normal" or "bull"';
+    if (typeof f.her !== 'string' || !f.her.trim()) return 'her name is missing';
+    if (typeof f.boyfriend !== 'string' || !f.boyfriend.trim()) return 'her boyfriend is missing';
+    if (f.kind === 'bull' && f.boyfriend === '{{user}}') return 'on a Bull card her boyfriend cannot be you';
+    if (!Array.isArray(f.otherMen) || !f.otherMen.every(n => typeof n === 'string')) return 'otherMen is not a list of names';
+    if (f.notMen !== undefined && (!Array.isArray(f.notMen) || !f.notMen.every(n => obj(n) && typeof n.name === 'string'))) return 'notMen is not a list of {name, what}';
+    if (!['no', 'ask', 'agreed-if'].includes(f.bare)) return 'bare is not "no", "ask" or "agreed-if"';
+    if (!(f.bareCondition === null || f.bareCondition === undefined || typeof f.bareCondition === 'string')) return 'bareCondition is not text';
+    if (f.bare === 'agreed-if' && !String(f.bareCondition ?? '').trim()) return '"agreed-if" needs her condition';
+    if (typeof f.rulesClean !== 'string' || !f.rulesClean.trim()) return 'her Rules are missing';
+    return '';
+}
 /** One card's facts as the cards file must give them; anything else is refused (and the card does not run) */
 export function validFacts(f) {
-    if (!obj(f) || !['normal', 'bull'].includes(f.kind) || typeof f.her !== 'string' || !f.her.trim()) return false;
-    if (typeof f.boyfriend !== 'string' || !f.boyfriend.trim() || (f.kind === 'bull' && f.boyfriend === '{{user}}')) return false;
-    if (!Array.isArray(f.otherMen) || !f.otherMen.every(n => typeof n === 'string')) return false;
-    if (f.notMen !== undefined && (!Array.isArray(f.notMen) || !f.notMen.every(n => obj(n) && typeof n.name === 'string'))) return false;
-    if (!['no', 'ask', 'agreed-if'].includes(f.bare) || !(f.bareCondition === null || f.bareCondition === undefined || typeof f.bareCondition === 'string')) return false;
-    if (f.bare === 'agreed-if' && !String(f.bareCondition ?? '').trim()) return false;
-    return typeof f.rulesClean === 'string' && f.rulesClean.trim().length > 0;
+    return !factsProblem(f);
+}
+/** The facts a card carries itself, at data.extensions.phone_photos.story (v 1; rules is her Rules as plain prose) */
+export function cardOwnFacts(card) {
+    const o = (card?.data ?? card)?.extensions?.phone_photos?.story;
+    if (o === undefined || o === null) return { facts: null, why: '' };
+    if (!obj(o)) return { facts: null, why: 'the card\'s own story facts are not an object' };
+    if (o.v !== 1) return { facts: null, why: `the card's own story facts are version ${JSON.stringify(o.v ?? null)}, not 1` };
+    const f = { kind: o.kind, her: o.her, boyfriend: o.boyfriend, otherMen: o.otherMen, notMen: o.notMen ?? [], bare: o.bare, bareCondition: o.bareCondition ?? null, rulesClean: o.rules };
+    const why = factsProblem(f);
+    return why ? { facts: null, why: `the card's own story facts are refused: ${why}` } : { facts: f, why: '' };
+}
+/**
+ * Where a card's facts come from: its own object when present and sound; else the local file; else none, with why.
+ * @returns {{ facts: object | null, source: 'card' | 'file' | '', why: string }}
+ */
+export function pickFacts(character, file, avatar) {
+    const own = cardOwnFacts(character);
+    if (own.facts) return { facts: own.facts, source: 'card', why: '' };
+    const f = factsFor(file, avatar);
+    if (f) return { facts: f, source: 'file', why: own.why };
+    const notFile = file ? `it is not in ${CARDS_FILE}` : `there is no ${CARDS_FILE}`;
+    return { facts: null, source: '', why: own.why ? `${own.why}; ${notFile}` : `the card has no story facts of its own and ${notFile}` };
+}
+/** The card's object for data.extensions.phone_photos.story, from a cards-file entry (the smallest form) */
+export function cardPayload(f) {
+    return { v: 1, kind: f.kind, her: f.her, boyfriend: f.boyfriend, otherMen: f.otherMen, notMen: (f.notMen ?? []).map(n => ({ name: n.name, what: n.what })), bare: f.bare, bareCondition: f.bareCondition ?? null, rules: f.rulesClean };
 }
 /** The facts of the card with this file name, from the loaded cards file; null when it isn't there or isn't sound */
 export function factsFor(file, avatar) {
@@ -174,7 +209,7 @@ export function isLibraryCard(card) {
 /** Why Story does not run on a card, in plain words ('' when it does) */
 export function whyNot(card) {
     if (!card) return 'No single character is open.';
-    if (!card.facts) return `${card.name} is not in ${CARDS_FILE}, so Story does not run on this card.`;
+    if (!card.facts) return `Story does not run on ${card.name}: ${card.factsWhy || `${card.name} is not in ${CARDS_FILE}`}.`;
     if (!card.pools?.howFar?.length || !card.pools?.finish?.length) return `${card.name}'s lorebook has no meeting and finish rolls, so Story does not run on this card.`;
     return '';
 }
@@ -246,7 +281,7 @@ export function readPlace({ user = '', sheetPlace = '', picturePlace = '', repli
 export function placeLimits(rules) {
     const r = String(rules ?? '');
     return {
-        noSharedBed: /\b(?:not|never|no)\b[^.\n]{0,40}\b(?:our|their|your|\{\{user\}\}'s) bed\b|\bour bed (?:is|stays) ours\b|\bnot in (?:our|their) bed/i.test(r),
+        noSharedBed: /\b(?:not|never|no)\b[^.\n]{0,40}\b(?:our|their|your|\{\{user\}\}'s) bed\b|\bour bed (?:is|stays) ours\b|\bnot in (?:our|their) bed|\bnever the bed (?:she shares|you share)\b|\b(?:our|their|your) bed\b[^.\n]{0,30}\bstays? (?:ours|theirs|yours)\b/i.test(r),
         noHome: /\b(?:not|never|no)\b[^.\n]{0,30}\b(?:at home|in our (?:flat|home|apartment|place)|in their (?:flat|home|apartment))/i.test(r),
     };
 }

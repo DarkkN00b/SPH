@@ -6044,6 +6044,10 @@ const STORY_SHEET_KEY = 'phone_photos_story_sheet';
 let StoryModule = null;
 let storyDeck = null;
 let storyCards = null;
+/** Why the local cards file could not be read ('' when it was, or was never needed) */
+let storyCardsProblem = '';
+/** Which source the open card's facts come from, or why there are none: for the status line and /ppstory show */
+let storyFactsStatus = '';
 /** Why Story can't run ('' when it can), and the last reason you were told, so you are told once */
 let storyProblem = '';
 let storyToldProblem = '';
@@ -6089,7 +6093,7 @@ async function loadStoryCards() {
     storyCards = cards;
     return cards;
 }
-/** story.js, the deck and the cards file; when one is missing or unreadable you are told once. true when all are there */
+/** story.js and the deck (the cards file only when a card needs it); when one is missing or unreadable you are told once */
 async function storyLoad() {
     let problem = '';
     try {
@@ -6100,13 +6104,6 @@ async function storyLoad() {
                 await loadStoryDeck();
             } catch (error) {
                 problem = `the story deck could not be loaded (${String(error?.message ?? error)})`;
-            }
-            if (!problem) {
-                try {
-                    await loadStoryCards();
-                } catch (error) {
-                    problem = `story-cards.local.json could not be loaded (${String(error?.message ?? error)})`;
-                }
             }
         }
     } catch (error) {
@@ -6125,15 +6122,42 @@ function storyShowStatus() {
     try {
         const on = getSettings().story?.enabled === true;
         $('#pp_story_enabled').prop('checked', on && !storyProblem);
-        $('#pp_story_status').text(on && storyProblem ? `Story can't run: ${storyProblem}.` : '');
+        $('#pp_story_status').text(on && storyProblem ? `Story can't run: ${storyProblem}.` : (on ? storyFactsStatus : ''));
     } catch (error) {
         console.error(LOG_PREFIX, 'Story', error);
     }
 }
+/**
+ * The open card as the story reads it. Its facts: the card's own (data.extensions.phone_photos.story) when present and
+ * sound; else the local file story-cards.local.json; else none, with why (card.factsSource, card.factsWhy).
+ */
 function storyCard() {
     const context = getContext();
     const character = context.groupId ? null : context.characters[context.characterId];
-    return character ? story().readCard(character, character.avatar, story().factsFor(storyCards, character.avatar)) : null;
+    if (!character) return null;
+    const picked = story().pickFacts(character, storyCards, character.avatar);
+    const card = story().readCard(character, character.avatar, picked.facts);
+    card.factsSource = picked.source;
+    const own = story().cardOwnFacts(character).why;
+    card.factsWhy = picked.facts || !storyCardsProblem ? picked.why : `${own || 'the card has no story facts of its own'}; ${storyCardsProblem}`;
+    return card;
+}
+/** The local cards file is fetched only for a card without its own facts, once; the status line says which source is used */
+async function storyEnsureFacts() {
+    const context = getContext();
+    const character = context.groupId ? null : context.characters[context.characterId];
+    if (character && !storyCards && !storyCardsProblem && !story().cardOwnFacts(character).facts) {
+        try {
+            await loadStoryCards();
+        } catch (error) {
+            storyCardsProblem = `story-cards.local.json could not be loaded (${String(error?.message ?? error)})`;
+        }
+    }
+    const card = storyCard();
+    storyFactsStatus = !card ? '' : card.factsSource === 'card' ? `Story reads ${card.name}'s facts from the card itself.`
+        : card.factsSource === 'file' ? `Story reads ${card.name}'s facts from story-cards.local.json${card.factsWhy ? ` (${card.factsWhy})` : ''}.` : `${story().whyNot(card)}`;
+    storyShowStatus();
+    return card;
 }
 /** The chat's state; a new one starts from the card, the greeting the chat began with, and a seed for its rolls */
 function storyState(card) {
@@ -6172,7 +6196,7 @@ function storySheetTarget() {
 /** The Scene sheet's request with the Story part added: only with Story on, on a card it runs on, while a meeting runs */
 function storySheetAsk(sheet, messageId) {
     try {
-        if (!storyOn() || !storyDeck || !storyCards || !sheet || sheet.id !== storySheetTarget()?.id) {
+        if (!storyOn() || !storyDeck || !sheet || sheet.id !== storySheetTarget()?.id) {
             return null;
         }
         const context = getContext();
@@ -6291,7 +6315,7 @@ function storySync(upto = null) {
     }
     try {
         const context = getContext();
-        if (!storyDeck || !storyCards || !context.chat) return;
+        if (!storyDeck || !context.chat) return;
         const card = storyCard();
         const state = card?.facts ? context.chatMetadata?.[story().STORY_KEY] : null;
         if (!storyActiveFor(card, state)) return;
@@ -6324,7 +6348,7 @@ async function storyBeforeReply(type) {
         return;
     }
     try {
-        const card = (await storyLoad()) ? storyCard() : null;
+        const card = (await storyLoad()) ? await storyEnsureFacts() : null;
         const state = card?.facts ? storyState(card) : null;
         if (!state || !storyActiveFor(card, state)) {
             setStoryNote('');
@@ -6350,7 +6374,7 @@ async function storyAfterReply(messageId) {
     try {
         const context = getContext();
         const message = context.chat[messageId];
-        if (!storyDeck || !storyCards || !message || message.is_user || message.is_system) {
+        if (!storyDeck || !message || message.is_user || message.is_system) {
             return;
         }
         const card = storyCard();
@@ -6393,7 +6417,7 @@ async function storyCommand(text) {
         toastr.warning(`Story can't run: ${storyProblem}.`, TOAST_TITLE);
         return '';
     }
-    const card = storyCard();
+    const card = await storyEnsureFacts();
     if (!card) return '';
     if (!card.facts) {
         const why = story().whyNot(card);
@@ -6441,7 +6465,8 @@ async function storyCommand(text) {
         Object.assign(entry, own);
     } else if (verb === 'show' || !verb) {
         const why = story().whyNot(card);
-        const edited = await context.callGenericPopup(`${why ? `${why} ` : ''}Story for this chat (edit and save, or close):`, context.POPUP_TYPE.INPUT, JSON.stringify({ plan: state.plan, man: state.man, men: state.men, arc: state.arc, pins: state.pins, memory: state.memory, log: state.log }, null, 1), { rows: 20, wide: true });
+        const source = card.factsSource === 'card' ? 'Facts from the card itself.' : 'Facts from story-cards.local.json.';
+        const edited = await context.callGenericPopup(`${why ? `${why} ` : ''}${source} Story for this chat (edit and save, or close):`, context.POPUP_TYPE.INPUT, JSON.stringify({ plan: state.plan, man: state.man, men: state.men, arc: state.arc, pins: state.pins, memory: state.memory, log: state.log }, null, 1), { rows: 20, wide: true });
         if (typeof edited === 'string' && edited.trim()) {
             let next = null;
             try { next = JSON.parse(edited); } catch { next = null; }
@@ -6463,7 +6488,7 @@ function storyMenuItems() {
     try {
         if (!storyOn()) return [];
         if (storyProblem) return [{ icon: 'fa-book-open', text: `Story can't run: ${storyProblem}`.slice(0, 140), header: true }];
-        const card = storyDeck && storyCards ? storyCard() : null;
+        const card = storyDeck ? storyCard() : null;
         const state = card?.facts ? getContext().chatMetadata?.[story().STORY_KEY] : null;
         const line = !card ? 'Story starts with the next meeting' : story().whyNot(card) || (state ? story().describe(storyDeck, card, state) : 'Story starts with the next meeting');
         return [
