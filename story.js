@@ -3100,7 +3100,8 @@ export function sync(deck, card, state, view, target, opts = {}) {
     const out = { replayed: 0, rewound: false, couldNot: false };
     try {
         if (!Array.isArray(view) || target < 0) return out;
-        ensureHer(deck, card, state);
+        // her block, made on the first load of a chat with Story on for it (off for the chat: nothing is written)
+        if (!state.off) ensureHer(deck, card, state);
         // a chat kept by an older version (her history not per man): rebuilt once from the chat itself, whose sheets name
         // each meeting's man; its old snapshots go
         if ((Number(state.v) || 3) < 4 && !opts.fromStart) { opts = { ...opts, force: true, fromStart: true, unbounded: true }; state.snaps = []; out.upgraded = true; }
@@ -3289,7 +3290,7 @@ export function panelModel(deck, card, state, { man = null } = {}) {
 /** The panel's Her section: one row per trait (its values, each tappable, and where they come from), and how her card was read */
 export function herModel(deck, card, state) {
     const her = state?.rolls?.her;
-    if (!validHer(her)) return null;
+    if (state?.off || !validHer(her)) return null;
     const said = obj(her.card?.said) ? her.card.said : {};
     const label = (t, id) => (id ? item(deck, t.table, id)?.label ?? '' : '');
     const rows = HER_TRAITS.map((t) => {

@@ -6678,7 +6678,8 @@ async function storyCommand(text) {
         delete state.rolls.men?.[key];
         state.rolls.menRerolls = { ...(state.rolls.menRerolls ?? {}), [key]: (state.rolls.menRerolls?.[key] ?? 0) + 1 };
         command(cmd => ({ ...cmd, rerollhim: true, reroll: true }));
-    } else if (verb === 'rerollher') story().rerollHer(storyDeck, card, state);
+    } else if ((verb === 'rerollher' || verb === 'readher') && !storyActiveFor(card, state)) return 'Story is off for this chat.';
+    else if (verb === 'rerollher') story().rerollHer(storyDeck, card, state);
     else if (verb === 'readher') storyHerAgain(card, state);
     else if (verb === 'skip') command(cmd => ({ ...cmd, pins: { ...(cmd.pins ?? {}), skip: true } }));
     else if (verb === 'pin') command(cmd => ({ ...cmd, pins: { ...(cmd.pins ?? {}), ...(story().readPins(`(${words})`) ?? {}) } }));
@@ -6692,7 +6693,7 @@ async function storyCommand(text) {
         }
     } else if (verb === 'show' || !verb) {
         await storyOpenPanel();
-        return [story().describe(storyDeck, card, state), story().herSummary(storyDeck, state)].filter(Boolean).join(' · ');
+        return [story().describe(storyDeck, card, state), state.off ? '' : story().herSummary(storyDeck, state)].filter(Boolean).join(' · ');
     } else if (verb === 'raw') {
         const why = story().whyNot(card);
         const source = card.factsSource === 'card' ? 'Facts from the card itself.' : 'Facts from story-cards.local.json.';
