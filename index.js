@@ -6473,6 +6473,7 @@ async function storyHerSend(force) {
                     out.sentAt = Date.now();
                     her.card = { ...her.card, status: 'asked', at: out.sentAt };
                     saveStory();
+                    storyPanelHerHook?.();
                     return true;
                 },
                 // the model is busy (most likely with a reply): not asked again here, later when the chat is idle
@@ -6861,22 +6862,46 @@ async function storyOpenPanel() {
         const container = document.createElement('div');
         // which man's history the table shows (the switch); none picked: the man of the current or last meeting
         let shownMan = null;
-        const render = () => {
+        const render = ({ keepOpen = false } = {}) => {
             const shown = story().displayState(storyDeck, card, state, storyView(context.chat), storyTurnOptions(card));
             const model = story().panelModel(storyDeck, card, shown.state, { man: shownMan });
             if (shown.unread) model.unread = true;
             // in place: the popup stays open and keeps its scroll position (the popup is never closed or completed from here)
             const scroller = container.closest?.('.popup-content, .popup-body') ?? container.parentElement;
             const top = scroller?.scrollTop ?? 0;
+            const open = keepOpen ? [...(container.querySelectorAll?.('details') ?? [])].map(d => d.open) : [];
             container.innerHTML = storyPanelHtml(model);
+            if (keepOpen) [...(container.querySelectorAll?.('details') ?? [])].forEach((d, i) => { if (open[i]) d.open = true; });
             if (scroller) scroller.scrollTop = top;
         };
         render();
+        // her card's answer (taken or refused) while the panel is open: drawn again in place, never under a finger mid-tap
+        let pressing = false;
+        let tapping = false;
+        let behind = false;
+        const redraw = () => {
+            if (!container.isConnected) return;
+            if (pressing || tapping) behind = true;
+            else render({ keepOpen: true });
+        };
+        container.addEventListener('pointerdown', () => { pressing = true; });
+        for (const type of ['pointerup', 'pointercancel']) {
+            container.addEventListener(type, () => setTimeout(() => {
+                pressing = false;
+                if (behind && !tapping && container.isConnected) {
+                    behind = false;
+                    render({ keepOpen: true });
+                }
+            }, 400));
+        }
+        storyPanelHerHook = redraw;
         container.addEventListener('click', async (event) => {
             const target = /** @type {HTMLElement} */ (event.target)?.closest?.('button, a');
             if (!target) return;
             event.preventDefault();
             event.stopPropagation();
+            tapping = true;
+            behind = false;
             const kept = structuredClone(state.overrides ?? null);
             const keptHer = structuredClone(state.rolls?.her ?? null);
             try {
@@ -6916,9 +6941,16 @@ async function storyOpenPanel() {
                     console.error(LOG_PREFIX, 'Story panel, taking the change back', again);
                 }
                 container.innerHTML = storyFailureHtml(error);
+            } finally {
+                tapping = false;
+                pressing = false;
             }
         });
-        await context.callGenericPopup(container, context.POPUP_TYPE.TEXT, '', { wide: true, large: true, allowVerticalScrolling: true, okButton: 'Close' });
+        try {
+            await context.callGenericPopup(container, context.POPUP_TYPE.TEXT, '', { wide: true, large: true, allowVerticalScrolling: true, okButton: 'Close' });
+        } finally {
+            if (storyPanelHerHook === redraw) storyPanelHerHook = null;
+        }
     } catch (error) {
         console.error(LOG_PREFIX, 'Story panel', error);
         toastr.warning(`The story details could not be shown (${storyErrorText(error)}); everything else works as before.`, TOAST_TITLE);
