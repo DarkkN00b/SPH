@@ -605,13 +605,13 @@ export const HER_TRAITS = [
     { key: 'lead', table: 'herLead', slots: ['lead'], words: 'Who leads' },
     { key: 'tone', table: 'herTone', slots: ['tone'], words: 'How she likes it' },
     { key: 'favourites', table: 'herFavourite', slots: ['fav1', 'fav2', 'fav3'], words: 'Her favourites' },
-    { key: 'notForHer', table: 'herFavourite', slots: ['favNot'], words: 'What she does not care for', avoid: true },
+    { key: 'notForHer', table: 'herFavourite', slots: ['favNot'], words: "What she isn't keen on", avoid: true },
     { key: 'positions', table: 'herPosition', slots: ['pos1', 'pos2'], words: 'Her favourite positions' },
     { key: 'avoidsPosition', table: 'herPosition', slots: ['posNot'], words: 'The position she avoids', avoid: true },
     { key: 'finish', table: 'herFinish', slots: ['finish'], words: 'How she likes it to end' },
     { key: 'voice', table: 'herVoice', slots: ['voice'], words: 'How she sounds' },
     { key: 'afterwards', table: 'herAfter', slots: ['after'], words: 'What she needs afterwards' },
-    { key: 'curious', table: 'herCurious', slots: ['curious'], words: 'Curious about, not tried yet' },
+    { key: 'curious', table: 'herCurious', slots: ['curious'], words: 'What she is curious to try' },
 ];
 export const HER_TABLES = ['herLikes', 'herLeadIn', 'herLead', 'herTone', 'herFavourite', 'herPosition', 'herFinish', 'herVoice', 'herAfter', 'herCurious'];
 export const HER_SLOTS = HER_TRAITS.flatMap(t => t.slots);
@@ -2060,9 +2060,9 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
 }
 /** A favourite of hers said right after the beat's own line, which already names it (chosen by the beat, no roll) */
 const HER_FAV_SHORT = {
-    thing: ['This is one of her favourite things.', 'She loves this one.', 'It is one of her favourites.'],
-    way: ['This is one of her favourite ways.', 'She loves it this way.', 'It is one of her favourite ways.'],
-    not: ["She doesn't much care for this, and she may say so.", 'This is not her favourite, and she may say so.'],
+    thing: ['This is one of her favourite things.', 'She loves this.', 'It is one of her favourites.'],
+    way: ['This is one of her favourite positions.', 'She loves it this way.', 'It is one of her favourites.'],
+    not: ["She isn't keen on this, and she may say so.", 'It is not really her thing, and she may say so.'],
 };
 /**
  * At most two short lines from her block (the copy this meeting keeps), only what bears on this beat: her lead-in and who
@@ -2070,18 +2070,19 @@ const HER_FAV_SHORT = {
  * (only what tonight already allows); what she needs afterwards; at her question about a first she has never done, that
  * she has been curious about it (never about what her card, her own decision or an earlier no has closed). A line that
  * would go against the rest of the note (its deck clash list: a slow start beside a hungry mood, being led beside being
- * drawn to leading, a rough tone beside a slow position) is left out. No favourite, and no "doesn't much care for", at a
- * first she has never had with anyone: she cannot know yet. named: the beat's own line names its item, so a favourite is
- * said right after it without naming it again (next). Colour lines: the first cut under the word cap.
+ * drawn to leading, a rough tone beside a slow position) is left out. No favourite, and no "isn't keen on", at a first
+ * she has never had with anyone: she cannot know yet. named: the beat's own line names its item, so a favourite is said
+ * right after it without naming it again (next); and where that line has her making the move herself (it starts with
+ * "she": she asks for it, she gets on top), nothing is said about her not being keen on it, which would contradict it.
+ * Colour lines: the first cut under the word cap.
  */
 function herLines(deck, card, state, beat, v, mode, place, limits, named = false) {
     const plan = state.plan;
     const her = plan?.her;
     if (!herValuesOk(her) || !beat) return [];
     const pick = (x) => (x ? clean(fill(mode === 'with' ? (x.with ?? x.text) : x.text, v), { normal: !card.bull }) : '');
+    // (the favourites, positions and curiosities are worded to follow "She loves", "She isn't keen on", "curious about")
     const say = (table, id) => pick(item(deck, table, id));
-    // a noun for the sentences that need one ("she doesn't much care for", "one of her favourite things is")
-    const noun = (table, id) => { const x = item(deck, table, id); return x ? clean(fill(mode === 'with' ? (x.withNoun ?? x.noun ?? x.with ?? x.text) : (x.noun ?? x.text), v), { normal: !card.bull }) : ''; };
     const line = (s) => (s ? `${cap(s)}.` : '');
     const out = [];
     const L = state.arc?.ledger ?? {};
@@ -2095,14 +2096,13 @@ function herLines(deck, card, state, beat, v, mode, place, limits, named = false
     const never = crossesOf(beat, plan.bare).some(k => obj(L[k]) && !L[k].bf && !L[k].other);
     const short = (list) => ({ drop: list[hash32(`${plan.n ?? 0}|${plan.at}|${id}`) % list.length], next: true });
     if (id && (sex || beat.kind === 'foreplay') && !never) {
+        const w = say(fav, id);
         if (beat.notFav) {
-            const w = noun(fav, id);
-            if (named) out.push(short(HER_FAV_SHORT.not));
-            else if (w) out.push(`She doesn't much care for ${w}, and she may say so.`);
+            if (named && !/^she\b/i.test(pick(beat.item))) out.push(short(HER_FAV_SHORT.not));
+            else if (!named && w) out.push(`She isn't keen on ${w}, and she may say so.`);
         } else if ([...(her.fav ?? []), ...(her.pos ?? [])].includes(id)) {
-            const w = posBeat ? say(fav, id) : noun(fav, id);
             if (named) out.push(short(posBeat ? HER_FAV_SHORT.way : HER_FAV_SHORT.thing));
-            else if (w) out.push(posBeat ? `One of her favourite ways is ${w}.` : `One of her favourite things is ${w}.`);
+            else if (w) out.push(`She loves ${w}.`);
         }
     }
     if (beat.kind === 'arrive') {
@@ -2127,7 +2127,7 @@ function herLines(deck, card, state, beat, v, mode, place, limits, named = false
         const c = say('herCurious', k);
         // closed by her card, her own decision tonight or before (with him first, stays theirs), or an earlier no: no curiosity
         const closed = ['bf-first', 'stays-ours'].includes(beat.who) || L[k]?.agreed === false || !!L[k]?.closedBy || forbidden(card, state, k);
-        if (c && !L[k]?.bf && !L[k]?.other && !closed) out.push(`She has been curious about ${c} for a while.`);
+        if (c && !L[k]?.bf && !L[k]?.other && !closed) out.push(`She has long been curious about ${c}.`);
     }
     return out.filter(Boolean).slice(0, 2).map(s => (typeof s === 'string' ? { drop: s } : s));
 }
@@ -3513,7 +3513,8 @@ export function herModel(deck, card, state) {
     const her = state?.rolls?.her;
     if (state?.off || !validHer(her)) return null;
     const said = obj(her.card?.said) ? her.card.said : {};
-    const label = (t, id) => (id ? item(deck, t.table, id)?.label ?? '' : '');
+    // on a "-Bull" card you are the man: "your mouth on her first", not "his"
+    const label = (t, id) => { const x = id ? item(deck, t.table, id) : null; return (x && (card?.bull ? x.withLabel ?? x.label : x.label)) || ''; };
     const rows = HER_TRAITS.map((t) => {
         const values = t.slots.map(s => ({ slot: s, id: her.slots[s].v ?? '', text: label(t, her.slots[s].v) || 'nothing set', from: her.slots[s].from }));
         const src = [...new Set(t.slots.map(s => W.her[her.slots[s].from]))];
@@ -3534,7 +3535,8 @@ export function herSummary(deck, state) {
     const v = validHer(state?.rolls?.her) ? herValues(state.rolls.her) : null;
     if (!v) return '';
     const l = (t, id) => item(deck, t, id)?.label ?? '';
-    return `Her: likes ${v.likes.map(id => l('herLikes', id)).filter(Boolean).join(' and ') || 'nothing set'}; ${l('herTone', v.tone) || 'any way'}; leads: ${l('herLead', v.lead) || 'not set'}`;
+    const likes = v.likes.map(id => l('herLikes', id)).filter(Boolean).join(' and ');
+    return `Her: ${likes ? `likes ${likes} in a man` : 'nothing set for what she likes in a man'}; likes it ${l('herTone', v.tone) || 'any way'}; who leads: ${l('herLead', v.lead) || 'not set'}`;
 }
 
 /** The one line under her reply when that turn changed something ('' when it changed nothing); from the log, so it follows the chat */
