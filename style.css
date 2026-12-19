@@ -739,3 +739,16 @@
 .phone-photos-settings .pp-section-header b {
     font-size: 0.95em;
 }
+
+/* Story: the details panel and the line under a reply (one column, rows that wrap, finger-sized taps) */
+.pp-story-panel { text-align: left; }
+.pp-story-panel h4 { margin: 0.8em 0 0.3em; }
+.pp-story-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--SmartThemeBorderColor); }
+.pp-story-row.pp-story-rolled .pp-story-item { font-style: italic; }
+.pp-story-item { flex: 1 1 100%; font-weight: bold; }
+.pp-story-cell, .pp-story-undo, .pp-story-verb, .pp-story-panel summary { min-height: 44px; white-space: normal; text-align: left; margin: 2px; }
+.pp-story-source { flex: 1 1 100%; opacity: 0.8; }
+.pp-story-line { padding: 3px 0; overflow-wrap: anywhere; }
+.pp-story-now { font-weight: bold; }
+.pp-story-buttons { display: flex; flex-wrap: wrap; gap: 4px; }
+.pp-story-strip { font-size: 0.85em; opacity: 0.85; padding: 4px 6px; margin: 2px 0; border-left: 3px solid var(--SmartThemeQuoteColor); cursor: pointer; min-height: 32px; overflow-wrap: anywhere; }

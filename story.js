@@ -374,6 +374,27 @@ export function metCondition(L, who) {
     return Array.isArray(L?.['sex-bare']?.met) && L['sex-bare'].met.includes(who);
 }
 /**
+ * The library's greetings are in story order. For each greeting index (0 is the first greeting): what is already done
+ * with the other man before it (her history), and how far the first meeting of the chat may go.
+ * 0, 1: before anything; the first meeting as rolled.
+ * 2: they have kissed; the first meeting as rolled.
+ * 3 (the fourth greeting): the night of their first time; they have kissed; the first meeting may go as far as the first
+ *    time (not capped below it; every first on the way is still asked, and what you write still wins).
+ * 4 and later: after their first time (kiss, hands, her mouth, sex with a condom done); the first meeting as rolled.
+ */
+export const GREETING_STAGES = [
+    { done: [], firstNight: false }, { done: [], firstNight: false }, { done: ['kiss'], firstNight: false },
+    { done: ['kiss'], firstNight: true, words: 'the night of their first time' },
+];
+const AFTER_FIRST = { done: ['kiss', 'hands', 'her-mouth', 'sex-condom'], firstNight: false, words: 'after their first time' };
+export function greetingStage(card, index) {
+    // >>> A per-greeting stage carried by the card itself would win here (card.facts.greetingStages[index], not defined yet).
+    const own = card?.facts?.greetingStages?.[index];
+    if (obj(own) && Array.isArray(own.done)) return { done: own.done.filter(k => LEDGER.includes(k)), firstNight: own.firstNight === true, words: typeof own.words === 'string' ? own.words : '' };
+    if (!Number.isInteger(index) || index < 0) return GREETING_STAGES[0];
+    return index >= GREETING_STAGES.length ? AFTER_FIRST : GREETING_STAGES[index];
+}
+/**
  * Her history: for each first, done with her boyfriend or not, done with another man or not, with whom first, and
  * whether the couple has agreed it for the other man (true, false, or null: she asks). Bare from the cards file (no:
  * never; ask: only as the cards file allows), else rolled once with the deck's weights.
@@ -386,14 +407,16 @@ export function seedLedger(deck, card, { rng, greeting = -1 }) {
         L[k] = { bf, other: false, firstWith: bf ? 'bf' : null, agreed: null, source: 'rolled' };
     }
     if (!L['sex-bare'].bf) L['finish-inside'].bf = false;
-    const otherDone = greeting >= 4 ? ['kiss', 'hands', 'her-mouth', 'sex-condom'] : greeting >= 2 ? ['kiss'] : [];
-    for (const k of otherDone) Object.assign(L[k], { other: true, firstWith: L[k].firstWith ?? 'other', source: 'card' });
+    // the history before the greeting the chat began with (see GREETING_STAGES)
+    const otherDone = greetingStage(card, greeting).done;
+    for (const k of otherDone) Object.assign(L[k], { other: true, firstWith: L[k].firstWith ?? 'other', source: 'greeting' });
     const never = card.bare === 'no';
-    Object.assign(L['sex-bare'], { agreed: never ? false : null, condition: card.bareCondition ?? '', met: [], source: 'card' });
+    Object.assign(L['sex-bare'], { agreed: never ? false : null, condition: card.bareCondition ?? '', met: [] });
+    if (never || card.bareCondition) L['sex-bare'].source = 'rules';
     L['finish-inside'].agreed = never ? false : null;
     const r = String(card.rules ?? '');
-    if (/no sleepovers?|home every night|comes? home every|never stays? the night/i.test(r)) Object.assign(L.overnight, { agreed: false, source: 'card' });
-    if (/photo|picture|selfie/i.test(r) && !/no (?:photos|pictures)/i.test(r)) Object.assign(L.photos, { agreed: true, source: 'card' });
+    if (/no sleepovers?|home every night|comes? home every|never stays? the night/i.test(r)) Object.assign(L.overnight, { agreed: false, source: 'rules' });
+    if (/photo|picture|selfie/i.test(r) && !/no (?:photos|pictures)/i.test(r)) Object.assign(L.photos, { agreed: true, source: 'rules' });
     return L;
 }
 /** The ledger item an act stands for (bare only when the plan has it asked and answered) */
@@ -569,7 +592,7 @@ export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, m
     const plan = { how: stopped ? 'stopped' : how, howText: howOpt ? resolveNested(howOpt, rng) : '', beats, at: 0, turns: 0, bare, firsts: [], pictures, photos, midScene, kissOnly, seen: [], tellAfter: [] };
     if (raised) arc.bareRaised = false;
     plan.bareMet = met;
-    return insertAsks(deck, plan, arc, { rng, bull: card.bull, memory, midScene, place, card });
+    return insertAsks(deck, plan, arc, { rng, bull: card.bull, memory, midScene, place, card, paceUp: pins.firstNight ? 9 : 0 });
 }
 /** One asking beat (who decides, how she asks, her nerves; on a Bull card her boyfriend's answer, rolled) */
 function makeAsk(deck, L, f, { rng, bull, memory = {}, place = null, early = false, card = null }) {
@@ -1444,7 +1467,7 @@ export function repairState(deck, card, state, rng = Math.random) {
 }
 /** A fresh chat's state: the arc from the card and the greeting the chat began with */
 export function newState(deck, card, { rng, greeting = -1 }) {
-    return { v: 3, arc: { ledger: seedLedger(deck, card, { rng, greeting }), yes: {}, declined: {}, conditions: [], lastLeft: null, bareRaised: false },
+    return { v: 3, greeting, arc: { ledger: seedLedger(deck, card, { rng, greeting }), yes: {}, declined: {}, conditions: [], lastLeft: null, bareRaised: false },
         men: {}, man: null, plan: null, pins: {}, memory: { used: {}, meeting: 0, recent: [] }, log: [], reword: false, home: false, homeTrack: null, appliedReply: -1,
         clock: { day: 0, part: 'evening', hour: null, weekday: null, from: 'start' }, withHim: '' };
 }
@@ -1474,7 +1497,11 @@ function startMeeting(deck, card, state, { rng, messageId, midScene, recent = []
     state.arc.conditions = [];
     state.arc.bareRaised = false;
     const planRng = rolls ? seededRandom(hash32(`${state.seed}|meeting|${n}|${rolls.meetings[n].reroll ?? 0}`)) : rng;
-    state.plan = buildPlan(deck, card, state.arc, { rng: planRng, man: state.man, memory: state.memory, pins: state.pins, midScene, place: state.place });
+    // the chat began at the night of their first time (GREETING_STAGES): its first meeting may go as far as that
+    const firstNight = n === 0 && greetingStage(card, state.greeting).firstNight;
+    const pins0 = firstNight ? { ...state.pins, how: state.pins?.how ?? 'all', firstNight: true } : state.pins;
+    state.plan = buildPlan(deck, card, state.arc, { rng: planRng, man: state.man, memory: state.memory, pins: pins0, midScene, place: state.place });
+    if (firstNight) state.plan.firstNight = true;
     state.plan.firstMeeting = (state.man.meetings ?? 0) === 0;
     state.plan.started = messageId;
     state.plan.day = state.clock?.day ?? 0;
@@ -1537,6 +1564,9 @@ export function applyReply(deck, card, state, { id = null, user = '', part = nul
     if (outcome?.withHim) state.withHim = outcome.withHim;
     const yes = { ...state.arc.yes };
     const firsts = outcome ? noteHappened(state.arc.ledger, outcome) : [];
+    for (const k of firsts) state.arc.ledger[k].at = id;
+    // what you set yourself is never overwritten by the sheet
+    applyOverrides(state);
     // a first that happened before she asked (normal card): she tells you honestly, in the next reply
     const pendingAsk = plan.beats[plan.at]?.kind === 'ask' ? plan.beats[plan.at].first : null;
     if (!card.bull) plan.tellNow = [...new Set([...(plan.tellNow ?? []), ...firsts.filter(k => (outcome?.happened ?? []).some(a => LEDGER_OF[a] === k) && yes[k] !== 'yes' && state.arc.ledger[k].agreed !== true && k !== pendingAsk && k !== 'photos')])];
@@ -1550,7 +1580,8 @@ export function applyReply(deck, card, state, { id = null, user = '', part = nul
     // the meeting ends when the story has her leave him or come home, never because the beats ran out or midnight passed
     if (outcome?.withHim === 'left him') { endMeeting(state, 'the Scene sheet'); state.endedByYou = false; }
     // what the reply did, logged by the turn that took it in (a rewind drops the turns after its point, and their lines)
-    state.log.push({ messageId: id, turn: slot, taken: true, beat: beat?.kind ?? null, first: beat?.first ?? null, outcome: res.outcome, sheet: !!outcome, firsts, answer: outcome?.answer ? `${outcome.answer.about} ${outcome.answer.is}` : null });
+    state.log.push({ messageId: id, turn: slot, taken: true, beat: beat?.kind ?? null, first: beat?.first ?? null, outcome: res.outcome, sheet: !!outcome, firsts, answer: outcome?.answer ? `${outcome.answer.about} ${outcome.answer.is}` : null,
+        asked: card.bull && outcome?.asked && beat?.kind === 'ask' && beat.first === outcome.asked ? { first: beat.first, answer: beat.partner?.answer ?? null } : null, ended: !!state.home && !!plan.over });
     if (state.log.length > LOG_CAP) state.log.splice(0, state.log.length - LOG_CAP);
     return outcome;
 }
@@ -1625,7 +1656,7 @@ export function afterReply({ deck, card, state, note, reply, messageId = null, r
     const beat = plan?.beats[plan.at];
     const echo = note ? echoed(note, reply) : [];
     state.reword = echo.length > 0;
-    state.log.push({ messageId, turn: messageId, beat: beat?.kind ?? null, first: beat?.first ?? null, note, echo: echo.slice(0, 3) });
+    state.log.push({ messageId, turn: messageId, beat: beat?.kind ?? null, first: beat?.first ?? null, note, echo: echo.slice(0, 3), started: !!plan && plan.started === messageId, held: !!plan && plan.heldAt === plan.at && plan.heldAt !== null });
     if (state.log.length > LOG_CAP) state.log.splice(0, state.log.length - LOG_CAP);
     return { echo };
 }
@@ -1749,7 +1780,11 @@ export function chainKeys(view, upto = view.length) {
 const replayable = (state) => Object.fromEntries(Object.entries(state).filter(([k]) => !OUTSIDE.includes(k)));
 /** Your own edits (/ppstory ledger) stand whatever is replayed */
 function applyOverrides(state) {
-    for (const [k, e] of Object.entries(state.overrides?.ledger ?? {})) if (state.arc?.ledger?.[k] && obj(e)) Object.assign(state.arc.ledger[k], e);
+    for (const [k, e] of Object.entries(state.overrides?.ledger ?? {})) {
+        if (!state.arc?.ledger?.[k] || !obj(e)) continue;
+        const own = Object.fromEntries(Object.entries(e).filter(([f]) => ['bf', 'other', 'agreed', 'met'].includes(f)));
+        if (Object.keys(own).length) Object.assign(state.arc.ledger[k], own, { source: 'you', at: null });
+    }
 }
 function restoreFrom(state, json) {
     for (const k of Object.keys(state)) if (!OUTSIDE.includes(k)) delete state[k];
@@ -1837,7 +1872,8 @@ export function sync(deck, card, state, view, target, opts = {}) {
         if (!opts.force && obj(state.at) && Number.isInteger(state.at.len) && state.at.len >= start && state.at.len <= target && (state.at.key === keys[state.at.len] || (state.at.key === null && state.at.len === start))) from = state.at.len;
         if (from === null) {
             out.rewound = true;
-            const snap = state.snaps.filter(s => s.len >= start && s.len <= target && keys[s.len] === s.key).sort((a, b) => b.len - a.len)[0];
+            // from the start (your correction or its undo): no snapshot, which may hold the value before it
+            const snap = opts.fromStart ? null : state.snaps.filter(s => s.len >= start && s.len <= target && keys[s.len] === s.key).sort((a, b) => b.len - a.len)[0];
             const len = snap ? snap.len : start;
             // snapshots no longer on the chat (at or after the change) are dropped
             state.snaps = state.snaps.filter(s => s.len <= target && keys[s.len] === s.key);
@@ -1891,4 +1927,99 @@ export function rebase(state, len, key) {
     state.start = len;
     state.snaps = [];
     state.at = { len, key };
+}
+
+// ---------------------------------------------------------------------------------------------------- the panel and the strip
+/** Every plain word the panel and the strip use: one table (a test checks every item and every source has one) */
+export const PANEL_WORDS = {
+    items: { 'kiss': 'a kiss', 'hands': 'hands', 'her-mouth': 'her mouth on him', 'his-mouth': 'his mouth on her', 'sex-condom': 'sex with a condom',
+        'sex-bare': 'sex without a condom', 'finish-inside': 'finishing inside', 'anal': 'anal', 'toy': 'a toy', 'overnight': 'staying overnight', 'photos': 'photos', 'second-man': 'a second man' },
+    sources: { rolled: 'rolled when this chat began', greeting: 'her card (the story before this greeting)', rules: 'her card\'s rules', sheet: 'this chat', you: 'you set it', repaired: 'reset (the saved story was broken)', card: 'her card' },
+    allowed: { yes: 'yes', no: 'no', null: 'not yet asked', condition: 'under her condition' },
+    beats: { arrive: 'she arrives', foreplay: 'closer', 'her-mouth': 'her mouth on him', 'his-mouth': 'his mouth on her', act: 'sex', position: 'another position', twist: 'something goes differently', redirect: 'she says what she wants', finish: 'the finish', after: 'afterwards', branch: 'after an answer', later: 'later', ask: 'a question' },
+    answers: { yes: 'yes', 'only-if': 'yes, on one condition', no: 'no', notyet: 'not yet', none: 'no answer', crossed: 'it already happened' },
+};
+const W = PANEL_WORDS;
+/** The words for who is who on this card */
+function who(card, state) {
+    const him = card.bull ? 'you' : (state?.man?.name || (card.men?.[0]?.name ?? 'the other man'));
+    const bf = card.bull ? (card.partner || 'her boyfriend') : 'you';
+    return { him, bf };
+}
+/**
+ * The Story panel as plain data: Now, her history (one row per first, with where each came from), him, tonight's plan
+ * and the last notes. Pure (it runs in node); index.js only renders it.
+ */
+export function panelModel(deck, card, state) {
+    const { him, bf } = who(card, state);
+    const L = state?.arc?.ledger ?? {};
+    const plan = state?.plan && !state.plan.over ? state.plan : null;
+    const now = [card.bull ? `${card.name}'s card: you are the other man; her boyfriend is ${bf}.` : `${card.name}'s card: you are her boyfriend.`];
+    const stage = greetingStage(card, state?.greeting);
+    if (Number.isInteger(state?.greeting) && state.greeting >= 0) now.push(`This chat began at greeting ${state.greeting + 1}${stage.words ? `: ${stage.words}` : ''}.`);
+    if (plan) now.push(`She is with ${card.bull ? 'you' : him} now${state.place?.known ? `, ${state.place.words}` : ''}${state.clock?.part ? `, ${state.clock.part === 'evening' ? 'in the evening' : state.clock.part === 'night' ? 'at night' : 'in the morning'}` : ''}.`);
+    else now.push(state?.home ? 'She is home; no meeting is on.' : 'No meeting is on.');
+    const beat = plan?.beats?.[plan.at];
+    if (beat?.kind === 'ask') {
+        const what = W.items[beat.first] ?? beat.first;
+        if (card.bull && !beat.toUser) now.push(`A question is waiting: ${what}, put to ${bf}. ${beat.answer ? `${bf} answered ${W.answers[beat.answer] ?? beat.answer}.` : `${bf}'s answer will be ${W.answers[beat.partner?.answer] ?? 'no'}.`}`);
+        else now.push(`A question is waiting: ${what}, put to you. ${beat.asked ? 'She has asked; waiting for your answer.' : 'She is about to ask.'}`);
+    }
+    const rows = LEDGER.map((k) => {
+        const e = L[k] ?? {};
+        const condition = k === 'sex-bare' && e.agreed === null && card.bare !== 'no' && !!card.bareCondition;
+        const allowed = e.agreed === true ? W.allowed.yes : e.agreed === false ? W.allowed.no : condition ? W.allowed.condition : W.allowed.null;
+        const src = e.source ?? 'rolled';
+        return { item: k, words: W.items[k], bf: e.bf ? `yes (${bf})` : 'no', other: e.other ? `yes (${him})` : 'no', allowed,
+            source: `${W.sources[src] ?? W.sources.rolled}${src === 'sheet' && Number.isInteger(e.at) ? `, message ${e.at}` : ''}`, rolled: src === 'rolled', yours: src === 'you', at: Number.isInteger(e.at) ? e.at : null };
+    });
+    const met = Array.isArray(L['sex-bare']?.met) ? L['sex-bare'].met : [];
+    const condition = card.bare !== 'no' && card.bareCondition ? `Her condition for sex without a condom, in her words: ${card.bareCondition}${met.length ? ` (met by ${met.join(', ')})` : ' (nobody has met it yet)'}.` : (card.bare === 'no' ? 'Sex without a condom: never, by her rules.' : '');
+    const m = state?.man;
+    const himLines = [];
+    if (m) {
+        if (!card.bull) himLines.push(m.fromCard ? `${him}: as his card describes him; ${clean(item(deck, 'personality', m.personality)?.text)}.` : `${him}: ${clean(item(deck, 'body', m.body)?.text)}; ${clean(item(deck, 'personality', m.personality)?.text)}; as a lover ${clean(item(deck, 'bedStyle', m.bedStyle)?.text)}.`);
+        const v = { she: card.name, him: card.bull ? 'you' : him, partner: card.partner || 'her boyfriend' };
+        himLines.push(`What draws her: ${clean(fill(item(deck, 'drawnTo', m.drawnTo)?.[card.bull ? 'with' : 'text'], v))}.`);
+        himLines.push(`${cap(clean(fill(item(deck, 'liking', m.liking)?.[card.bull ? 'with' : 'text'], v)))}; ${clean(fill(item(deck, 'compare', m.compare)?.[card.bull ? 'with' : 'text'], { ...v, a: m.aspectA, b: m.aspectB }))}.`);
+    }
+    const planLines = (plan?.beats ?? []).map((b, i) => {
+        const what = b.kind === 'ask' ? `a question: ${W.items[b.first] ?? b.first}${card.bull && !b.toUser ? `, to ${bf}` : ', to you'}` : `${W.beats[b.kind] ?? b.kind}${b.item?.text ? `: ${clean(fill(card.bull ? (b.item.with ?? b.item.text) : b.item.text, { she: card.name, him, partner: bf }), { normal: !card.bull })}` : ''}`;
+        const held = i === plan.at && plan.heldAt === plan.at ? ' (waits until you are somewhere private)' : (i === plan.at && b.kind === 'ask' && card.bull && !b.toUser ? ` (waits for ${bf}'s answer)` : (i === plan.at && b.kind === 'ask' ? ' (waits for your answer)' : ''));
+        return { text: `${cap(what)}${held}`, now: i === plan.at, done: b.done !== null && b.done !== undefined };
+    });
+    const notes = (state?.log ?? []).filter(e => !e.taken && e.note).slice(-10).reverse().map(e => {
+        const taken = (state.log ?? []).find(x => x.taken && x.messageId === e.messageId);
+        return { message: e.messageId, note: String(e.note).replace(/^\[For this reply only: /, '').replace(/\]$/, ''), came: taken ? (taken.firsts?.length ? `${taken.firsts.map(f => W.items[f]).join(', ')} happened` : taken.answer ? `your answer was read` : 'nothing new') : 'not taken in yet' };
+    });
+    return { now, rows, condition, him: himLines, plan: planLines, notes };
+}
+/** The one line under her reply when that turn changed something ('' when it changed nothing); from the log, so it follows the chat */
+export function stripText(card, state, messageId) {
+    const { him, bf } = who(card, state);
+    const log = state?.log ?? [];
+    const taken = log.find(e => e.taken && e.messageId === messageId);
+    const turn = log.find(e => !e.taken && e.turn === messageId);
+    const parts = [];
+    if (turn?.started) parts.push(card.bull ? 'a meeting with you began' : `a meeting with ${him} began`);
+    for (const f of taken?.firsts ?? []) parts.push(`${W.items[f]}, a first with ${card.bull ? 'you' : him}`);
+    if (taken?.asked) parts.push(`she asked ${bf} about ${W.items[taken.asked.first]}: ${W.answers[taken.asked.answer] ?? 'no answer'}`);
+    if (taken?.answer) { const [about, is] = taken.answer.split(' '); parts.push(`your answer about ${W.items[about] ?? about}: ${W.answers[is] ?? is}`); }
+    if (taken?.ended) parts.push('the meeting ended; she is home');
+    if (turn?.held) parts.push('waiting until you are somewhere private');
+    return parts.length ? `Story: ${parts.join('; ')}` : '';
+}
+/** Your correction of one cell of her history (cycling its values), kept as your own setting; undo removes it */
+export function cycleCell(state, item, field) {
+    const L = state?.arc?.ledger?.[item];
+    if (!L || !['bf', 'other', 'agreed'].includes(field)) return null;
+    const next = field === 'agreed' ? (L.agreed === null ? true : L.agreed === true ? false : null) : !L[field];
+    state.overrides ??= { ledger: {} };
+    state.overrides.ledger = { ...(state.overrides.ledger ?? {}), [item]: { ...(state.overrides.ledger?.[item] ?? {}), [field]: next } };
+    L[field] = next;
+    L.source = 'you';
+    return next;
+}
+export function undoCell(state, item) {
+    if (state?.overrides?.ledger?.[item]) delete state.overrides.ledger[item];
 }

@@ -4389,6 +4389,7 @@ function getMessageSheets(messageId, places) {
  * @param {Record<string, number>} places From getChatSheetPlaces
  */
 function renderSheetsIn(element, places) {
+    storyStripIn(element);
     const messageId = Number(element.getAttribute('mesid'));
     const shown = getSettings().enabled && isSheetTrackerOn() ? getMessageSheets(messageId, places) : [];
     const chatId = getContext().getCurrentChatId();
@@ -6320,6 +6321,7 @@ function storySync(upto = null) {
         const state = card?.facts ? context.chatMetadata?.[story().STORY_KEY] : null;
         if (!storyActiveFor(card, state)) return;
         const result = story().sync(storyDeck, card, state, storyView(context.chat), upto ?? context.chat.length, storyTurnOptions(card));
+        storyStripsAll();
         if (result.couldNot) {
             console.warn(LOG_PREFIX, 'Story: that change is further back than the snapshots; replaying the chat from the start, outside the reply');
             const chatId = context.getCurrentChatId?.();
@@ -6384,6 +6386,7 @@ async function storyAfterReply(messageId) {
         }
         // the turn is taken in: the note before it and the reply (the same note, replayed from the chat)
         story().sync(storyDeck, card, state, storyView(context.chat), messageId + 1, storyTurnOptions(card));
+        storyStripsAll();
         if (state.reword) {
             console.info(LOG_PREFIX, 'Story: the reply repeated the note; it is reworded next time');
         }
@@ -6464,6 +6467,9 @@ async function storyCommand(text) {
         state.overrides.ledger = { ...state.overrides.ledger, [rest[0]]: own };
         Object.assign(entry, own);
     } else if (verb === 'show' || !verb) {
+        await storyOpenPanel();
+        return story().describe(storyDeck, card, state);
+    } else if (verb === 'raw') {
         const why = story().whyNot(card);
         const source = card.factsSource === 'card' ? 'Facts from the card itself.' : 'Facts from story-cards.local.json.';
         const edited = await context.callGenericPopup(`${why ? `${why} ` : ''}${source} Story for this chat (edit and save, or close):`, context.POPUP_TYPE.INPUT, JSON.stringify({ plan: state.plan, man: state.man, men: state.men, arc: state.arc, pins: state.pins, memory: state.memory, log: state.log }, null, 1), { rows: 20, wide: true });
@@ -6493,7 +6499,7 @@ function storyMenuItems() {
         const line = !card ? 'Story starts with the next meeting' : story().whyNot(card) || (state ? story().describe(storyDeck, card, state) : 'Story starts with the next meeting');
         return [
             { icon: 'fa-book-open', text: 'Story', header: true },
-            { icon: 'fa-circle-info', text: line.slice(0, 140), title: `${line}\nTap to see or edit it`, action: () => storyCommand('show') },
+            { icon: 'fa-circle-info', text: line.slice(0, 140), title: `${line}\nTap for the story details`, action: () => storyOpenPanel() },
             { icon: 'fa-thumbtack', text: 'Pin tonight…', title: 'just a kiss, only her mouth, slow, no twist, skip, no photos', action: async () => storyCommand(`pin ${await getContext().callGenericPopup('Pin tonight (for example: just a kiss, only her mouth, slow, no twist):', getContext().POPUP_TYPE.INPUT, '') || ''}`) },
             { icon: 'fa-dice', text: 'Reroll tonight', action: () => storyCommand('reroll') },
             { icon: 'fa-forward', text: 'Skip this part', action: () => storyCommand('skip') },
@@ -6502,6 +6508,114 @@ function storyMenuItems() {
     } catch (error) {
         console.error(LOG_PREFIX, 'Story menu', error);
         return [];
+    }
+}
+/** The line under one reply when its turn changed something (modelled on getSheetBox: a box before .mes_text); none with Story off */
+function storyStripIn(element) {
+    try {
+        const old = element?.querySelector?.('.pp-story-strip');
+        if (!storyOn() || getSettings().story?.strip === false || !storyDeck) {
+            old?.remove();
+            return;
+        }
+        const card = storyCard();
+        const state = card?.facts ? getContext().chatMetadata?.[story().STORY_KEY] : null;
+        const text = state ? story().stripText(card, state, Number(element.getAttribute('mesid'))) : '';
+        if (!text) {
+            old?.remove();
+            return;
+        }
+        const strip = old ?? document.createElement('div');
+        if (!old) {
+            strip.className = 'pp-story-strip';
+            strip.setAttribute('role', 'button');
+            strip.tabIndex = 0;
+            element.querySelector('.mes_text')?.before(strip);
+        }
+        strip.textContent = text;
+        strip.title = 'Tap for the story details';
+    } catch (error) {
+        console.error(LOG_PREFIX, 'Story', error);
+    }
+}
+function storyStripsAll() {
+    try {
+        if (typeof document === 'undefined') return;
+        document.querySelectorAll('#chat .mes[mesid]').forEach(element => storyStripIn(element));
+    } catch (error) {
+        console.error(LOG_PREFIX, 'Story', error);
+    }
+}
+/** The Story panel's HTML from the engine's plain data (story().panelModel): one column, rows that wrap, finger-sized taps */
+function storyPanelHtml(model) {
+    const e = (text) => escapeHtml(String(text ?? ''));
+    const rows = model.rows.map(row => `<div class="pp-story-row${row.rolled ? ' pp-story-rolled' : ''}">`
+        + `<div class="pp-story-item">${e(row.words)}${row.rolled ? ' <small>(rolled)</small>' : ''}</div>`
+        + `<button class="menu_button pp-story-cell" data-item="${e(row.item)}" data-field="bf">With her boyfriend: ${e(row.bf)}</button>`
+        + `<button class="menu_button pp-story-cell" data-item="${e(row.item)}" data-field="other">With the other man: ${e(row.other)}</button>`
+        + `<button class="menu_button pp-story-cell" data-item="${e(row.item)}" data-field="agreed">Allowed with him: ${e(row.allowed)}</button>`
+        + `<small class="pp-story-source">From: ${e(row.source)}</small>`
+        + (row.yours ? `<button class="menu_button pp-story-undo" data-item="${e(row.item)}">Undo</button>` : '')
+        + '</div>').join('');
+    const plan = model.plan.length
+        ? model.plan.map(line => `<div class="pp-story-line${line.now ? ' pp-story-now' : ''}">${line.now ? '▶ ' : line.done ? '✓ ' : '· '}${e(line.text)}</div>`).join('')
+        : '<div class="pp-story-line">No meeting is on.</div>';
+    const buttons = ['pin', 'skip', 'reroll', 'end', 'start', 'off'].map(verb => `<button class="menu_button pp-story-verb" data-verb="${verb}">${({ pin: 'Pin…', skip: 'Skip', reroll: 'Reroll', end: 'End', start: 'Start', off: 'Off for this chat' })[verb]}</button>`).join('');
+    const notes = model.notes.map(n => `<div class="pp-story-line"><b>Before message ${e(n.message)}:</b> ${e(n.note)} <i>(${e(n.came)})</i></div>`).join('') || '<div class="pp-story-line">None yet.</div>';
+    return `<div class="pp-story-panel"><h3>Story</h3>`
+        + `<h4>Now</h4>${model.now.map(line => `<div class="pp-story-line">${e(line)}</div>`).join('')}`
+        + `<h4>Her history</h4><small>Tap a box to correct it; what you set is kept and marked.</small>${rows}`
+        + (model.condition ? `<div class="pp-story-line">${e(model.condition)}</div>` : '')
+        + `<h4>Him</h4>${model.him.map(line => `<div class="pp-story-line">${e(line)}</div>`).join('') || '<div class="pp-story-line">Not met yet.</div>'}<button class="menu_button pp-story-verb" data-verb="rerollhim">Reroll him</button>`
+        + `<details><summary class="menu_button">Show tonight's plan (spoilers)</summary>${plan}<div class="pp-story-buttons">${buttons}</div></details>`
+        + `<details><summary class="menu_button">What the story told the model</summary>${notes}</details>`
+        + '<small><a href="#" class="pp-story-raw">raw</a></small></div>';
+}
+/** The Story panel (modelled on openSheetViewer: a container in callGenericPopup TEXT, wide, scrolling); a fault shows a plain message */
+async function storyOpenPanel() {
+    const context = getContext();
+    try {
+        if (!storyOn() || !(await storyLoad())) {
+            toastr.info(storyProblem ? `Story can't run: ${storyProblem}.` : 'Story is off (Extensions → Phone Photos → Story).', TOAST_TITLE);
+            return;
+        }
+        const card = await storyEnsureFacts();
+        if (!card?.facts) {
+            toastr.warning(card ? story().whyNot(card) : 'No single character is open.', TOAST_TITLE);
+            return;
+        }
+        const state = storyState(card);
+        story().sync(storyDeck, card, state, storyView(context.chat), context.chat.length, storyTurnOptions(card));
+        const container = document.createElement('div');
+        const render = () => { container.innerHTML = storyPanelHtml(story().panelModel(storyDeck, card, state)); };
+        render();
+        container.addEventListener('click', async (event) => {
+            const target = /** @type {HTMLElement} */ (event.target)?.closest?.('button, a');
+            if (!target) return;
+            event.preventDefault();
+            try {
+                if (target.classList.contains('pp-story-cell') || target.classList.contains('pp-story-undo')) {
+                    if (target.classList.contains('pp-story-cell')) story().cycleCell(state, target.dataset.item, target.dataset.field);
+                    else story().undoCell(state, target.dataset.item);
+                    // the whole chat again from its start with your settings, so an undo brings back what was rolled or read
+                    story().sync(storyDeck, card, state, storyView(context.chat), context.chat.length, { ...storyTurnOptions(card), unbounded: true, force: true, fromStart: true });
+                    saveStory();
+                    storyStripsAll();
+                } else if (target.classList.contains('pp-story-verb')) {
+                    await storyCommand(target.dataset.verb === 'pin' ? `pin ${await context.callGenericPopup('Pin tonight (for example: just a kiss, only her mouth, slow, no twist):', context.POPUP_TYPE.INPUT, '') || ''}` : target.dataset.verb);
+                } else if (target.classList.contains('pp-story-raw')) {
+                    await storyCommand('raw');
+                }
+                render();
+            } catch (error) {
+                console.error(LOG_PREFIX, 'Story panel', error);
+                container.innerHTML = '<p>Something went wrong in the story details; nothing was changed.</p>';
+            }
+        });
+        await context.callGenericPopup(container, context.POPUP_TYPE.TEXT, '', { wide: true, large: true, allowVerticalScrolling: true, okButton: 'Close' });
+    } catch (error) {
+        console.error(LOG_PREFIX, 'Story panel', error);
+        toastr.warning('The story details could not be shown; everything else works as before.', TOAST_TITLE);
     }
 }
 /** Called last at start-up, inside try/catch: loads story.js guarded, the switch, the listeners, /ppstory */
@@ -6517,6 +6631,7 @@ async function initStory() {
     $('#pp_story_mount').append(`
         <label class="checkbox_label" for="pp_story_enabled"><input type="checkbox" id="pp_story_enabled"><span>Story: plan meetings and firsts, one short note before each reply</span></label>
         <small class="pp_help" id="pp_story_status"></small>
+        <label class="checkbox_label" for="pp_story_strip"><input type="checkbox" id="pp_story_strip"><span>Story: a line under her reply when that turn changed something</span></label>
         <small class="pp_help">Off by default. For the netorase library's cards: who is who comes from <code>story-cards.local.json</code> beside the extension (kept on this PC); a card not in it doesn't run. Asks before every first; your answer is read by the chat model and recorded by the Scene sheet; your own message always wins. <code>/ppstory show|start|end|pin …|reroll|skip|off|on|force</code></small>`);
     $('#pp_story_enabled').prop('checked', settings.story?.enabled === true).on('input', async function () {
         settings.story = { ...(settings.story ?? {}), enabled: !!$(this).prop('checked') };
@@ -6525,6 +6640,12 @@ async function initStory() {
         if (settings.story.enabled) await storyLoad();
         storyShowStatus();
     });
+    $('#pp_story_strip').prop('checked', settings.story?.strip !== false).on('input', function () {
+        settings.story = { ...(settings.story ?? {}), strip: !!$(this).prop('checked') };
+        context.saveSettingsDebounced();
+        storyStripsAll();
+    });
+    if (typeof document !== 'undefined') $(document).on('click', '#chat .pp-story-strip', () => { storyOpenPanel(); });
     context.eventSource.on(context.eventTypes.MESSAGE_RECEIVED, (messageId) => { storyAfterReply(Number(messageId)); });
     // the state follows the chat: a swipe, an edit, a delete, another chat or a branch (each returns at once when switched off)
     for (const eventName of ['MESSAGE_SWIPED', 'MESSAGE_EDITED', 'MESSAGE_DELETED', 'MESSAGE_UPDATED', 'CHAT_CHANGED', 'CHAT_CREATED']) {
