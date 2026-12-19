@@ -6407,7 +6407,7 @@ function storyPictureHint() {
     return state ? story().pictureHint(storyDeck, state) : null;
 }
 globalThis.phonePhotosStoryHint = storyPictureHint;
-/** /ppstory on|off|force|start|end|reroll|rerollhim|skip|pin <words>|show|ledger <item> bf=yes other=no standing=yes man=<name> agreed=yes met=<name> */
+/** /ppstory on|off|force|start [name|new]|end|reroll|rerollhim|skip|pin <words>|show|ledger <item> bf=yes other=no standing=yes man=<name> agreed=yes met=<name> */
 async function storyCommand(text) {
     const context = getContext();
     const [verb, ...rest] = String(text ?? '').trim().split(/\s+/);
@@ -6438,11 +6438,22 @@ async function storyCommand(text) {
     story().sync(storyDeck, card, state, storyView(context.chat), context.chat.length, storyTurnOptions(card));
     if (verb === 'off' || verb === 'on') state.off = verb === 'off';
     else if (verb === 'force') state.forced = true;
-    else if (verb === 'start') command(cmd => ({ ...cmd, pins: { ...(cmd.pins ?? {}), start: true } }));
+    else if (verb === 'start') {
+        // with whom: the name you give (one of her men, or "new"); none given and more than one man possible: asked here
+        let man = words.trim();
+        const choices = [...new Set([...(card.men ?? []).map(m => m.name), ...Object.values(state.men ?? {}).map(m => m.name)].filter(Boolean))];
+        if (!man && !card.bull && choices.length > 1) {
+            const last = state.man?.name || '';
+            const answer = await context.callGenericPopup(`Start a meeting with whom? ${choices.join(', ')}, or "new" for a new man.${last ? ` Empty: ${last}, the man of the last meeting.` : ''}`, context.POPUP_TYPE.INPUT, last);
+            if (answer === null || answer === false || answer === undefined) return '';
+            man = String(answer).trim();
+        }
+        command(cmd => ({ ...cmd, pins: { ...(cmd.pins ?? {}), start: true, ...(man ? { man } : {}) } }));
+    }
     else if (verb === 'end') command(cmd => ({ ...cmd, end: true }));
     else if (verb === 'reroll') command(cmd => ({ ...cmd, reroll: true }));
     else if (verb === 'rerollhim' && state.man) {
-        const key = state.man.name || 'him';
+        const key = story().manKey(state.man);
         delete state.rolls.men?.[key];
         state.rolls.menRerolls = { ...(state.rolls.menRerolls ?? {}), [key]: (state.rolls.menRerolls?.[key] ?? 0) + 1 };
         command(cmd => ({ ...cmd, rerollhim: true, reroll: true }));
@@ -6703,7 +6714,7 @@ async function initStory() {
     SlashCommandParser?.addCommandObject?.(SlashCommand.fromProps({
         name: 'ppstory',
         callback: async (_args, value) => storyCommand(String(value ?? '')),
-        unnamedArgumentList: [SlashCommandArgument.fromProps({ description: 'show, start, end, pin <words>, reroll, rerollhim, skip, off, on, force, ledger <item> bf= other= agreed= met=', typeList: [ARGUMENT_TYPE.STRING], isRequired: false })],
+        unnamedArgumentList: [SlashCommandArgument.fromProps({ description: 'show, start [his name or new], end, pin <words>, reroll, rerollhim, skip, off, on, force, ledger <item> bf= other= standing= man= agreed= met=', typeList: [ARGUMENT_TYPE.STRING], isRequired: false })],
         helpString: 'Phone Photos Story: shows or changes tonight\'s plan and the couple\'s ledger for this chat.',
     }));
     // Switched on: story.js, the deck and the cards file are checked now, so a missing one is told at start-up, once
