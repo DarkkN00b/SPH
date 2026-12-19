@@ -874,10 +874,13 @@ export function sheetPart(card, state, { userName = '', meeting = true } = {}) {
     };
     const toUser = card.bull && state?.plan?.beats?.[state.plan.at]?.toUser === true;
     if (!card.bull || toUser) {
+        const longTerm = !card.bull && state?.plan?.beats?.[state.plan.at]?.follow === true;
         properties.answer = { type: 'object', properties: {
             about: { type: 'string', description: 'The item her earlier question was about; "" if none' },
-            is: { type: 'string', enum: ['yes', 'no', 'not yet', 'only if', 'none'], description: `${you}'s answer to it in ${you}'s last message, as the story took it; none unless ${you}'s own words give it` },
-            condition: { type: 'string', description: `For only if: ${you}'s condition` },
+            is: longTerm
+                ? { type: 'string', enum: ['from now on', 'tonight only', 'no', 'unclear'], description: `${you}'s answer to her question whether it is fine from now on: "from now on" only for a plain long-term yes; a yes limited to tonight, a time, a condition, or said as a joke is not; when in doubt "unclear"` }
+                : { type: 'string', enum: ['yes', 'no', 'not yet', 'only if', 'none'], description: `${you}'s answer to it in ${you}'s last message, as the story took it; none unless ${you}'s own words give it` },
+            ...(longTerm ? {} : { condition: { type: 'string', description: `For only if: ${you}'s condition` } }),
             quote: { type: 'string', description: `${you}'s exact words that give it, copied from ${you}'s last message, without quotation marks` },
         } };
     }
@@ -927,9 +930,15 @@ export function quoted(quote, user, { yes = false, onlyIf = false } = {}) {
         if (!AFFIRM.test(q)) return false;
         const sentence = sentenceOf(q, user);
         if (/\?/.test(sentence) || NO_WORD.test(` ${q} ${QNORM(sentence)} `.replace(NOT_A_NO, ' '))) return false;
+        // a hedge, a joke, or a yes plainly about something else ("yes I saw the pic") is no yes to her question
+        const whole = QNORM(String(user ?? '').replace(/\*[^*]*\*/g, ' '));
+        if (YES_HEDGE.test(whole) || JOKE.test(String(user ?? '')) || OFF_TOPIC.test(whole)) return false;
     }
     return true;
 }
+const YES_HEDGE = /\b(?:maybe|perhaps|possibly|probably|might|i guess|i suppose|i'?ll think|think about it|whatever|not sure|we'?ll see|let me think|kind of|sort of)\b/;
+/** A yes that is plainly about something else, or put off: "yes I saw the pic", "I'm at work, talk later" */
+const OFF_TOPIC = /\b(?:i saw (?:your|the)|saw (?:your|the) (?:text|message|pic|photo|picture)|got (?:your|the) (?:text|message|pic|photo)|i'?m at work|at work|talk later|gotta go|got to go|busy (?:right )?now|brb|ttyl|in a meeting|call you later)\b/;
 /** The sentence of your message a quote sits in (the whole message when it spans more than one) */
 function sentenceOf(q, user) {
     return String(user ?? '').split(/(?<=[.!?…\n])/).find(x => QNORM(x).includes(` ${q} `)) ?? String(user ?? '');
@@ -988,6 +997,41 @@ export function standingTrigger(quote, user, { item = '', askedAbout = '', other
 }
 /** Kept name (the reviewer's scripts): the trigger */
 export const standingQuote = standingTrigger;
+/** For a standing yes, words that limit it to now or a time, hedge it, attach a condition, make a joke of it or take it back */
+const STRICT_NOW = /\b(?:tonight|today|this (?:time|once|week|weekend|month)|just once|for now|next time|for (?:the )?(?:next|rest of the) (?:week|month|weekend|few days|night|days)|for (?:a|one) (?:week|month|night))\b/;
+const STRICT_IF = /\b(?:if|as long as|provided|only with|only when|only if|once (?:you|he|she|i|we|they)|on (?:one|the|a) condition|but only|unless)\b/;
+const STRICT_BACK = /\bask (?:me )?(?:again|first|next time|before|each time|every time)\b|\bnot any ?more\b|\bno longer\b|\bchanged my mind\b|\bcheck with me (?:first|again)\b|\bstill ask\b/;
+/** A yes in the words of an answer to her question about from now on (a closed list: no long-term word needed, she asked it) */
+const STANDING_AFFIRM = new RegExp(`${AFFIRM.source}|\\b(?:fine|allowed|permission|correct|that'?s right|exactly|i meant it|standing yes|blanket|good with (?:it|that)|cool with (?:it|that)|no need to (?:ask|check)|(?:don'?t|dont|do not|doesn'?t|never|won'?t) (?:even |ever )?(?:have|need) to (?:ask|check|wear a condom)|don'?t (?:even )?bother (?:asking|checking)|stop asking|no questions asked|without asking|whenever|any ?time|permanently|for good|he can)\\b`);
+/**
+ * The strictest check in the engine, for a standing yes (your answer to her question whether it is fine from now on): the
+ * quote in your own last message with a yes from a closed list in it, and nowhere in your message (outside *actions*) a
+ * limit to now or a time, a hedge, a condition, a joke, a take-back, a no-word, a question, reported words, an act with you,
+ * one of her other men, an act other than the one she asked about (bare: no "with a condom"; inside: no "on you"), or a
+ * yes plainly about something else.
+ */
+export function standingAnswer(quote, user, { item = '', others = [] } = {}) {
+    if (typeof quote !== 'string' || !quoted(quote, user)) return false;
+    const q = QNORM(quote).trim();
+    const raw = String(user ?? '').replace(/\*[^*]*\*/g, ' ');
+    const all = ` ${QNORM(raw)} `;
+    if (!STANDING_AFFIRM.test(q)) return false;
+    const sentences = raw.split(/(?<=[.!?…\n])/).filter(x => x.trim());
+    // a question about it ("from now on?") is no answer; "Blowjobs? From now on, yes." is
+    if (/\?/.test(sentenceOf(q, raw)) || sentences.some(x => /\?/.test(x) && (LONG_TERM.test(QNORM(x)) || STANDING_AFFIRM.test(QNORM(x)) || NO_WORD.test(QNORM(x))))) return false;
+    if (JOKE.test(raw) || REPORTED.test(all) || WITH_YOU.test(all) || OFF_TOPIC.test(all)) return false;
+    if (sentences.some(x => LONE_NO.test(QNORM(x).trim()))) return false;
+    const rest = all.replace(NOT_A_NO_LONG, ' ');
+    if (TRIGGER_NO.test(rest) || STRICT_NOW.test(all) || HEDGE.test(all) || YES_HEDGE.test(all) || STRICT_IF.test(rest)) return false;
+    // "ask me again" and the like: only where it is plainly about another act ("Blowjobs are fine. Sex, still ask me.")
+    if (sentences.some(x => { const t = ` ${QNORM(x)} `; if (!STRICT_BACK.test(t)) return false; const acts = Object.entries(ITEM_WORDS).filter(([, rx]) => rx.test(t)).map(([k]) => k); return !acts.length || acts.includes(item); })) return false;
+    if (others.some(n => n && new RegExp(`\\b${esc(String(n).toLowerCase())}\\b`).test(all))) return false;
+    const named = Object.entries(ITEM_WORDS).filter(([, rx]) => rx.test(all)).map(([k]) => k);
+    if (named.length && !named.includes(item)) return false;
+    if (item === 'finish-inside' && /\b(?:on (?:you|her|your)|outside|pull(?:s|ing)? out)\b/.test(all)) return false;
+    if (item === 'sex-bare' && /\b(?:with (?:a )?condoms?|condom on)\b/.test(all)) return false;
+    return true;
+}
 /** Your words that seem to take a standing yes back ("not any more", "ask me first again"): only a trigger for her question too */
 const TAKE_BACK = /\b(?:not any ?more|no longer|ask (?:me )?(?:first|again|before)|check with me (?:first|again)|changed my mind|take (?:it|that) back|ask (?:me )?(?:each|every) time|back to asking)\b/;
 export function takeBackQuote(quote, user) {
@@ -999,13 +1043,26 @@ export function takeBackQuote(quote, user) {
  * The Story part of one reply's sheet, checked: items only from the list; your answer only with its quote found in
  * your own last message (else none); on a Bull card there is no answer of yours. null when there is no sheet.
  */
-export function readOutcome(part, { user = '', bull = false, toUser = false, askedAbout = '', others = [] } = {}) {
+export function readOutcome(part, { user = '', bull = false, toUser = false, askedAbout = '', others = [], follow = false } = {}) {
     if (!obj(part)) return null;
     const str = (x) => (typeof x === 'string' ? x.trim().toLowerCase() : '');
     const one = (x) => { const s = str(x); return SHEET_ITEMS.includes(s) ? s : ''; };
     const items = (x) => [...new Set((Array.isArray(x) ? x : []).map(one).filter(Boolean))];
     let answer = null;
-    if ((!bull || toUser) && obj(part.answer)) {
+    if (!bull && follow && obj(part.answer)) {
+        // her question whether it is fine from now on: only "from now on" can make it standing, and only past the strictest
+        // check; a yes for tonight is tonight's yes; anything else is nothing
+        const kind = str(part.answer.is);
+        const about = one(part.answer.about);
+        const q = typeof part.answer.quote === 'string' ? part.answer.quote : '';
+        let is = null;
+        if (about && q) {
+            if (['from now on', 'yes'].includes(kind) && standingAnswer(q, user, { item: LEDGER_OF[about] ?? about, others })) is = 'standing';
+            else if (['from now on', 'yes', 'tonight only'].includes(kind) && quoted(q, user, { yes: true })) is = 'yes';
+            else if (kind === 'no' && quoted(q, user)) is = 'no';
+        }
+        if (is) answer = { about, is, condition: '', quote: q.slice(0, 300) };
+    } else if ((!bull || toUser) && obj(part.answer)) {
         const is = ANSWERS[str(part.answer.is)];
         const about = one(part.answer.about);
         if (is && about && typeof part.answer.quote === 'string' && quoted(part.answer.quote, user, { yes: is === 'yes', onlyIf: is === 'only-if' })) answer = { about, is, condition: typeof part.answer.condition === 'string' ? part.answer.condition.slice(0, 200) : '', quote: part.answer.quote.slice(0, 300) };
@@ -1034,7 +1091,7 @@ const LEDGER_OF = { kiss: 'kiss', hands: 'hands', 'her-mouth': 'her-mouth', 'his
  * What happened, from the sheet: with the man of this meeting (key) or with her boyfriend. Returns what is new: a first
  * with this man (or with her boyfriend). meeting: this meeting's number; at: the message.
  */
-export function noteHappened(L, outcome, key = null, { meeting = null, at = null } = {}) {
+export function noteHappened(L, outcome, key = null, { meeting = null, at = null, yes = {} } = {}) {
     const changed = [];
     const list = outcome?.happened ?? [];
     for (const i of list) {
@@ -1043,6 +1100,13 @@ export function noteHappened(L, outcome, key = null, { meeting = null, at = null
         if (!e) continue;
         if (key) {
             const m = manEntry(L, k, key);
+            // how many meetings it happened in with him, and in how many after a yes that night (her own question about
+            // bare or finishing inside from now on waits for two of those)
+            if (Number.isInteger(meeting) && m.seen !== meeting) {
+                m.seen = meeting;
+                m.meetings = (m.meetings ?? 0) + 1;
+                if (yes?.[k] === 'yes') m.yesMeetings = (m.yesMeetings ?? 0) + 1;
+            }
             if (m.done) continue;
             Object.assign(m, { done: true, source: 'sheet' }, Number.isInteger(meeting) ? { meeting } : {}, Number.isInteger(at) ? { at } : {});
             // sex without a condom with him is sex with him: next time sex is no first with him (never the other way round)
@@ -1260,6 +1324,20 @@ function settleFollow(plan, arc, beat, answer, messageId, { bull = false, quote 
     plan.turns = 0;
     const m = key ? manEntry(L, beat.first, key) : null;
     if (!m || m.by === 'you') return;
+    // sex without a condom and finishing inside: your long-term yes is asked once more, in her next reply, before it stands
+    if (answer === 'standing' && !bull && ['sex-bare', 'finish-inside'].includes(beat.first) && !beat.second && m.standing !== true) {
+        plan.beats.splice(plan.at, 0, { ...structuredClone(beat), done: null, answer: null, turns: 0, asked: null, second: true, _seen: undefined });
+        return;
+    }
+    if (answer === 'yes' && !bull) {
+        // a yes for tonight only: tonight's yes (if it is no first with him), and she keeps checking
+        if (m.done && key === plan.manKey) {
+            arc.yes[beat.first] = 'yes';
+            plan.beats = plan.beats.filter((b, i) => i < plan.at || !(b.kind === 'ask' && b.again && b.first === beat.first && b.done === null));
+        }
+        if (m.offered !== 'no') m.offered = 'later';
+        return;
+    }
     if (answer === 'yes' || answer === 'standing') {
         if (m.standing !== true) {
             Object.assign(m, { standing: true, by: bull ? 'rolled' : 'sheet', standingAt: messageId }, bull ? {} : { quote: String(quote).slice(0, 300) });
@@ -1569,6 +1647,11 @@ function askLines(deck, card, state, beat, v) {
     if (beat.toUser) {
         return [`Before going without a condom, she asks you once, in her own words, whether you have met her own condition for it, ${condShort(beat.condition)}.`,
             { keep: 'Only your own clear yes counts; until then, and after anything else, a condom.' }, { keep: 'Then she waits.' }];
+    }
+    if (beat.follow && beat.second) {
+        // the two heaviest acts: your long-term yes, asked once more before it stands
+        if (beat.turns >= 1 && beat.asked !== false) return [`She has asked you once more whether ${what} with ${v.him} is fine from now on, without asking you each time.`, { must: 'Only a clear yes in your own words counts; anything else and she keeps asking each time.' }, { keep: 'Then she waits.' }];
+        return [`She asks you once more, plainly, to be sure, whether ${what} with ${v.him} is really fine from now on, without asking you each time.`, cond ? { keep: cond } : '', { keep: 'Only your clear yes makes it so; then she waits.' }].filter(Boolean);
     }
     if (beat.follow && beat.confirm) {
         // your words seemed to say it: she checks she understood, plainly, naming the act and him
@@ -1915,8 +1998,10 @@ function followUp(deck, card, state, rng, n) {
     const L = state.arc.ledger;
     const cands = Object.entries(f.acts).filter(([k, w]) => {
         const m = withMan(L, k, key);
-        return Number(w) > 0 && CHECK_AGAIN.includes(k) && !!m?.done && m.standing !== true && m.by !== 'you' && m.offered !== 'no' && (m.followed ?? 0) < 2 && m.well !== false
-            && Number.isInteger(m.meeting) && n - m.meeting >= (Number(f.after) || 2) && askNeed(state.arc, k, key, { card }) === 'again';
+        if (!(Number(w) > 0 && CHECK_AGAIN.includes(k) && !!m?.done && m.standing !== true && m.by !== 'you' && m.offered !== 'no' && (m.followed ?? 0) < 2 && askNeed(state.arc, k, key, { card }) === 'again')) return false;
+        // sex without a condom and finishing inside: never by herself unless it happened with him on two meetings, after a yes each time
+        if (['sex-bare', 'finish-inside'].includes(k) && (m.yesMeetings ?? 0) < 2) return false;
+        return m.well !== false && Number.isInteger(m.meeting) && n - m.meeting >= (Number(f.after) || 2);
     });
     if (!cands.length) return;
     let r = rng() * cands.reduce((s, [, w]) => s + Number(w), 0);
@@ -1969,7 +2054,7 @@ export function applyReply(deck, card, state, { id = null, user = '', part = nul
     const beat0 = plan?.beats?.[plan.at];
     // her other men by name: words about one of them never make her ask about the man of this meeting
     const others = (card.men ?? []).map(m => m.name).filter(n => n && n !== state.man?.name);
-    const outcome = readOutcome(part, { user, bull: card.bull, toUser: beat0?.toUser === true, askedAbout: beat0?.kind === 'ask' && beat0.asked === true ? beat0.first : '', others });
+    const outcome = readOutcome(part, { user, bull: card.bull, toUser: beat0?.toUser === true, askedAbout: beat0?.kind === 'ask' && beat0.asked === true ? beat0.first : '', others, follow: beat0?.kind === 'ask' && beat0.follow === true });
     state.arc.bareRaisedNow = false;
     if (!plan) {
         // no meeting: the Scene sheet's small part says whether she is with a man of hers, or on her way to one; only one of
@@ -1995,7 +2080,7 @@ export function applyReply(deck, card, state, { id = null, user = '', part = nul
     if (outcome?.withHim) state.withHim = outcome.withHim;
     const yes = { ...state.arc.yes };
     const key = manKey(state.man);
-    const firsts = outcome ? noteHappened(state.arc.ledger, outcome, key, { meeting: state.memory.meeting - 1, at: id }) : [];
+    const firsts = outcome ? noteHappened(state.arc.ledger, outcome, key, { meeting: state.memory.meeting - 1, at: id, yes }) : [];
     for (const k of firsts) state.arc.ledger[k].at = id;
     // what you set yourself is never overwritten by the sheet
     applyOverrides(state);
