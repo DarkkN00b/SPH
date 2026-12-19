@@ -741,20 +741,32 @@
 }
 
 /* Story: the details panel and the line under a reply. Her history is a table (a header row once, one compact row per
-   thing); when the panel is narrower than 600px (a container query on the panel itself, so it follows the popup's width,
-   not the window's) each row becomes a two-line block: the name and where it comes from, then the three buttons. */
+   thing); when the panel is narrower than 600px, or 40em with a larger font (a container query on the panel itself, so
+   it follows the popup's width, not the window's) each row becomes a two-line block: the name and where it comes from,
+   then the three buttons. A tap must move nothing under the finger: the columns are fixed shares of the table, rows
+   and her values are laid out from their top, and every row keeps the room of an Undo button (.pp-story-room, never
+   seen or tapped) while it has none, so one appearing or going moves nothing. */
 .pp-story-panel { text-align: left; }
 .pp-story-panel h4 { margin: 0.8em 0 0.3em; }
 .pp-story-history { container-type: inline-size; container-name: pp-story-history; }
-.pp-story-table { width: 100%; max-width: 60em; border-collapse: collapse; }
-.pp-story-table th, .pp-story-table td { padding: 3px 8px 3px 0; vertical-align: middle; text-align: left; }
-.pp-story-table thead th { font-weight: normal; opacity: 0.8; border-bottom: 1px solid var(--SmartThemeBorderColor); white-space: nowrap; }
+.pp-story-table { width: 100%; max-width: 60em; border-collapse: collapse; table-layout: fixed; }
+.pp-story-col-item { width: 21%; }
+.pp-story-col-bf { width: 11%; }
+.pp-story-col-other { width: 13%; }
+.pp-story-col-agreed { width: 31%; }
+.pp-story-col-source { width: 24%; }
+.pp-story-table th, .pp-story-table td { padding: 3px 8px 3px 0; vertical-align: top; text-align: left; }
+/* the names in the header wrap (a long one, "A new man, meeting 2", made the table wider than the popup) */
+.pp-story-table thead th { font-weight: normal; opacity: 0.8; border-bottom: 1px solid var(--SmartThemeBorderColor); white-space: normal; overflow-wrap: anywhere; vertical-align: bottom; }
 .pp-story-row > * { border-bottom: 1px solid var(--SmartThemeBorderColor); }
 .pp-story-conditionrow > * { border-bottom: 1px solid var(--SmartThemeBorderColor); }
 .pp-story-row.pp-story-rolled .pp-story-item { font-style: italic; }
-.pp-story-item { font-weight: bold; white-space: nowrap; }
-.pp-story-cell, .pp-story-undo, .pp-story-verb, .pp-story-panel summary { min-height: 30px; margin: 2px; text-align: left; }
+.pp-story-item { font-weight: bold; white-space: normal; overflow-wrap: anywhere; }
+.pp-story-cell, .pp-story-undo, .pp-story-room, .pp-story-verb, .pp-story-panel summary { min-height: 30px; margin: 2px; text-align: left; }
 .pp-story-cell, .pp-story-undo { white-space: nowrap; width: auto; }
+/* Undo at the top right of where it comes from; its stand-in takes the same room and is never seen or tapped */
+.pp-story-sourcecell > .pp-story-undo, .pp-story-sourcecell > .pp-story-room { float: right; margin: 2px 0 2px 6px; }
+.pp-story-room { white-space: nowrap; width: auto; visibility: hidden; pointer-events: none; }
 .pp-story-panel summary, .pp-story-verb { white-space: normal; min-height: 44px; }
 .pp-story-short { display: none; }
 .pp-story-source, .pp-story-muted { opacity: 0.8; overflow-wrap: anywhere; }
@@ -765,12 +777,19 @@
 /* SillyTavern's .menu_button is width: min-content (one word per line); these are one line, as wide as their text, no wider than the panel */
 .pp-story-verb, .pp-story-man, .pp-story-panel summary { width: fit-content; max-width: 100%; }
 .pp-story-tools { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px; }
-.pp-story-tools > details[open] { flex: 1 0 100%; }
+/* the switch for this chat: its button first, what it means beside it */
+.pp-story-switch { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 8px; }
+.pp-story-switch > .pp-story-line { flex: 1 1 14em; align-self: center; }
+/* the plan and the notes, each a section of its own line: opening one never moves its own button */
+.pp-story-section { display: block; margin: 4px 0; }
 .pp-story-now { font-weight: bold; }
+/* the man whose history is shown: marked without bold, which would make his button wider and move the next one */
+.pp-story-man.pp-story-now { font-weight: inherit; text-decoration: underline; text-underline-offset: 3px; border-color: var(--SmartThemeQuoteColor); }
 .pp-story-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-@media (pointer: coarse) { .pp-story-cell, .pp-story-undo { min-height: 40px; } }
-@container pp-story-history (max-width: 599px) {
+@media (pointer: coarse) { .pp-story-cell, .pp-story-undo, .pp-story-room { min-height: 40px; } }
+@container pp-story-history (max-width: 599px) or (max-width: 39.99em) {
     .pp-story-table, .pp-story-table tbody { display: block; }
+    .pp-story-table colgroup { display: none; }
     .pp-story-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .pp-story-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 6px 0; border-bottom: 1px solid var(--SmartThemeBorderColor); }
     .pp-story-row > * { border-bottom: 0; padding: 0; }
@@ -778,21 +797,36 @@
     .pp-story-item { order: 0; white-space: normal; }
     .pp-story-sourcecell { order: 1; flex: 1 1 0; min-width: 8em; white-space: normal; text-align: right; }
     .pp-story-sourcecell .pp-story-source::before { content: 'From: '; }
-    .pp-story-td:not(.pp-story-sourcecell) { order: 3; }
+    /* where it comes from and its Undo (or the room kept for it) side by side, both in the middle of the line */
+    .pp-story-row > .pp-story-sourcecell { display: flex; flex-direction: row-reverse; align-items: center; gap: 0 6px; }
+    .pp-story-row > .pp-story-sourcecell > .pp-story-undo, .pp-story-row > .pp-story-sourcecell > .pp-story-room { float: none; flex: none; margin: 2px 0; }
+    .pp-story-td:not(.pp-story-sourcecell) { order: 3; min-width: 0; max-width: 100%; align-self: flex-start; }
+    /* Allowed takes the rest of its line (at least 12em, else a line of its own): where it goes never depends on its own words;
+       a long value wraps inside its button instead of jumping to the next line under the finger */
+    .pp-story-td.pp-story-agreedcell { flex: 1 1 0; min-width: min(100%, 12em); }
+    /* a value too long for its line (a long name at a large font on a small phone) wraps inside its button, never past the popup */
+    .pp-story-cell { white-space: normal; max-width: 100%; }
     .pp-story-short { display: inline; opacity: 0.8; }
-    .pp-story-cell, .pp-story-undo { min-height: 40px; }
+    .pp-story-cell, .pp-story-undo, .pp-story-room { min-height: 40px; }
     .pp-story-conditionrow { display: block; border-bottom: 1px solid var(--SmartThemeBorderColor); }
     .pp-story-conditionrow > td { display: block; max-width: none; border-bottom: 0; padding: 0 0 6px; }
 }
 /* her block: rows of what / hers / where it comes from (a grid when wide, two lines when narrow, as her history); its
-   values can be long words, so they wrap inside the button and the row, never wider than the panel */
+   values can be long words, so they wrap inside the button and the row, never wider than the panel. A trait's values
+   share its line in equal parts, so one changing its words never moves the other */
 .pp-story-herrows { max-width: 60em; }
-.pp-story-herrow { display: grid; grid-template-columns: minmax(7em, 13em) minmax(0, 1fr) minmax(7em, 15em); gap: 0 8px; align-items: center; padding: 3px 0; border-bottom: 1px solid var(--SmartThemeBorderColor); }
+.pp-story-herrow { display: grid; grid-template-columns: minmax(7em, 13em) minmax(0, 1fr) minmax(7em, 15em); gap: 0 8px; align-items: start; padding: 3px 0; border-bottom: 1px solid var(--SmartThemeBorderColor); }
 .pp-story-herrow > * { min-width: 0; }
 .pp-story-herrow > .pp-story-item { white-space: normal; overflow-wrap: anywhere; }
-.pp-story-her { white-space: normal; width: fit-content; max-width: 100%; min-height: 30px; margin: 2px; text-align: left; overflow-wrap: anywhere; }
+.pp-story-buttons.pp-story-hervalues { flex-wrap: nowrap; align-items: stretch; }
+/* (one value alone keeps its own width: it is first on its line, so its words move nothing) */
+.pp-story-hervalues > .pp-story-her:only-child { flex: 0 1 auto; width: fit-content; max-width: 100%; }
+/* her rows: where it comes from and its Undo side by side, both in the middle of the row */
+.pp-story-herrow > .pp-story-sourcecell { display: flex; flex-direction: row-reverse; justify-content: flex-start; align-items: center; gap: 0 6px; }
+.pp-story-herrow > .pp-story-sourcecell > .pp-story-undo, .pp-story-herrow > .pp-story-sourcecell > .pp-story-room { float: none; flex: none; margin: 2px 0; }
+.pp-story-her { white-space: normal; flex: 1 1 0; width: auto; min-width: 0; max-width: none; min-height: 30px; margin: 2px; text-align: left; overflow-wrap: anywhere; justify-content: flex-start; }
 @media (pointer: coarse) { .pp-story-her { min-height: 40px; } }
-@container pp-story-history (max-width: 599px) {
+@container pp-story-history (max-width: 599px) or (max-width: 39.99em) {
     .pp-story-herrow { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 6px 0; }
     .pp-story-herrow::after { content: ''; order: 2; flex: 1 0 100%; height: 0; }
     .pp-story-herrow > .pp-story-item { order: 0; }
