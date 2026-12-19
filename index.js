@@ -442,7 +442,9 @@ function getSettings() {
             : importZTrackerSheets(settings) ?? [normalizeSheet(STARTER_SHEET)];
         settings.sheets.forEach(updateLooksSheet);
     }
-    // The Kinks sheet's question about a hand on her throat goes once (the user's rule); put back by hand afterwards, it stays
+    // The Kinks sheet's question about a hand on her throat goes once (the user's rule); put back by hand afterwards, it stays.
+    // Sheets that come in later are fixed as they come in, whatever this marker says: zTracker's modules
+    // (importZTrackerSheets), the shipped settings (applySettingsSnapshot), a schema pasted as JSON (renderSheetFields)
     if (!Array.isArray(settings.sheetFixes)) {
         settings.sheetFixes = [];
     }
@@ -494,11 +496,14 @@ function importZTrackerSheets(settings) {
     if (!Array.isArray(modules)) {
         return null;
     }
+    // zTracker's saved modules still hold the Kinks sheet's old wording: what comes in from them is fixed every time
+    // (the one-time marker in settings.sheetFixes is only about sheets already saved, which may have been edited by hand)
     const sheets = modules
         .filter(module => module && module.enabled !== false)
         .sort((a, b) => (Number(a.order) || 0) - (Number(b.order) || 0))
         .map(module => sheetFromZTracker(module, { pictures: usesTrackerModule({ id: module.id, name: String(module.name ?? module.id) }, settings.trackerModules) }))
-        .filter(Boolean);
+        .filter(Boolean)
+        .map(sheet => fixKinksSheet(sheet).sheet);
     return sheets.length ? sheets : null;
 }
 
@@ -3440,12 +3445,23 @@ function renderSheetFields(selectId) {
     area('Layout in messages (HTML: {{data.place}} for a field, {{join data.present ", "}}, {{#each data.characters as |c|}}…{{/each}}; empty: every field, laid out on its own)', 'template', 6)
         .on('change', renderAllSheets);
     const schemaError = $('<small class="pp_help pp_warning">').hide();
+    const kinksFixed = $('<small class="pp_help">').text('The question about a hand on her throat was taken out of what you pasted (your rule).').hide();
     field('Fields as JSON (a JSON schema; the same as the fields above)', schemaText)
-        .on('input', function () {
+        .on('input', function (event) {
             try {
-                const schema = JSON.parse(String($(this).val() ?? ''));
+                let schema = JSON.parse(String($(this).val() ?? ''));
                 if (!schema || typeof schema !== 'object' || Array.isArray(schema)) {
                     throw new Error('it has to be a JSON object');
+                }
+                // A schema pasted or dropped in is a sheet's definition coming in (an old copy of the Kinks sheet): fixed as
+                // an import is. Typed by hand it stays, as a field reworded by hand does
+                if (/^insertFrom(?:Paste|Drop)/.test(String(event?.originalEvent?.inputType ?? ''))) {
+                    const fixed = fixKinksSheet({ ...sheet, schema });
+                    if (fixed.changed) {
+                        schema = fixed.sheet.schema;
+                        $(this).val(JSON.stringify(schema, null, 1));
+                        kinksFixed.show();
+                    }
                 }
                 sheet.schema = schema;
                 fields = fieldsFromSchema(schema);
@@ -3456,7 +3472,7 @@ function renderSheetFields(selectId) {
                 schemaError.text(`Not saved: ${error.message}`).show();
             }
         });
-    more.append(schemaError, $('<small class="pp_help">').text(`Id: ${sheet.id}${sheet.importFrom ? `; zTracker's ${sheet.importFrom} notes count as its own until it writes them` : ''}`));
+    more.append(schemaError, kinksFixed, $('<small class="pp_help">').text(`Id: ${sheet.id}${sheet.importFrom ? `; zTracker's ${sheet.importFrom} notes count as its own until it writes them` : ''}`));
 }
 
 /**
@@ -6033,9 +6049,13 @@ async function applySettingsSnapshot() {
             settings[key] = structuredClone(value);
         }
         settings.appliedSnapshot = snapshot.version;
-        // (its sheets read as saved ones are, the Looks sheet kept up to date: they were taken raw, the check already done)
+        // (its sheets read as saved ones are, the Looks sheet kept up to date: they were taken raw, the check already done;
+        // and they come in from outside, so the Kinks fix applies to them whatever this install's one-time marker says)
         if ('sheets' in shipped) {
             sheetsChecked = false;
+            if (Array.isArray(settings.sheets)) {
+                settings.sheets = settings.sheets.map(sheet => fixKinksSheet(sheet).sheet);
+            }
         }
         getSettings();
         getContext().saveSettingsDebounced();
