@@ -491,7 +491,7 @@ export function assignHistory(L, key) {
         if (!obj(e) || !e.before) continue;
         delete e.before;
         if (withMan(L, k, key)?.done) continue;
-        Object.assign(manEntry(L, k, key), { done: true, source: 'greeting' });
+        Object.assign(manEntry(L, k, key), { done: true, source: 'greeting', wellMeetings: 1, meetings: 1 });
         got.push(k);
     }
     return got;
@@ -1852,8 +1852,9 @@ function endMeeting(state, why = '') {
         for (const k of LEDGER) {
             const m = withMan(state.arc.ledger, k, p.manKey);
             if (m?.done && m.meeting === n && m.well === undefined) m.well = !bad;
-            // meetings it happened in with him and went well (on a Bull card, her question to her boyfriend waits for two)
-            if (m?.seen === n && !bad) m.wellMeetings = (m.wellMeetings ?? 0) + 1;
+            // meetings it happened in with him and went well (on a Bull card, her question to her boyfriend waits for two): a
+            // night that ended on an answer to something else still went well for what happened; your stop or hers did not
+            if (m?.seen === n && !['stopped', 'stop'].includes(p.how) && !p.beats.some(b => b.kind === 'redirect' && ['stop'].includes(b.item?.follow))) m.wellMeetings = (m.wellMeetings ?? 0) + 1;
         }
     }
     if (state.home) return;
@@ -2014,11 +2015,15 @@ function followUp(deck, card, state, rng, n) {
         return m.well !== false && Number.isInteger(m.meeting) && n - m.meeting >= (Number(f.after) || 2);
     });
     if (!cands.length) return;
-    let r = rng() * cands.reduce((s, [, w]) => s + Number(w), 0);
-    const k = (cands.find(([, w]) => (r -= Number(w)) < 0) ?? cands[cands.length - 1])[0];
+    // a Bull card: an act she checks with him tonight anyway first, her question just before that check (a yes answers it)
+    const tonight = card.bull ? cands.filter(([k]) => p.beats.some(b => b.kind === 'ask' && b.again && b.first === k)) : [];
+    const pool = tonight.length ? tonight : cands;
+    let r = rng() * pool.reduce((s, [, w]) => s + Number(w), 0);
+    const k = (pool.find(([, w]) => (r -= Number(w)) < 0) ?? pool[pool.length - 1])[0];
     const a = makeAsk(deck, L, k, { rng, bull: card.bull, memory: state.memory, place: state.place, card, key, follow: true });
-    const at = p.beats.findIndex(b => b.kind === 'arrive');
-    p.beats.splice(at + 1, 0, a);
+    const check = p.beats.findIndex(b => b.kind === 'ask' && b.again && b.first === k);
+    const at = card.bull && check >= 0 ? check : p.beats.findIndex(b => b.kind === 'arrive') + 1;
+    p.beats.splice(at, 0, a);
     manEntry(L, k, key).followed = (withMan(L, k, key)?.followed ?? 0) + 1;
 }
 /** Pins and skip on the running plan, at once */
