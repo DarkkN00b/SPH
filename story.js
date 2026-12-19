@@ -1010,7 +1010,7 @@ export function clean(s, { normal = false } = {}) {
     return t;
 }
 export const FIRST_WORDS = {
-    'kiss': 'kissing another man', 'hands': 'his hands on her, or hers on him', 'her-mouth': 'her mouth on him', 'his-mouth': 'his mouth on her',
+    'kiss': 'kissing another man', 'hands': 'hands on each other', 'her-mouth': 'her mouth on him', 'his-mouth': 'his mouth on her',
     'sex-condom': 'sex', 'sex-bare': 'sex with nothing between them', 'finish-inside': 'him finishing inside her', 'anal': 'anal',
     'toy': 'a toy', 'overnight': 'staying the whole night', 'photos': 'photos or video of it', 'second-man': 'a second man',
 };
@@ -1109,11 +1109,13 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     if (slot && !hold) parts.push(photoLine(slot, v, mode));
     // under the word cap: the colour lines go first (last first), then the latest plain lines; the first line, the lines
     // that must stay (the wait, what is no answer, what she must tell) and the guard are never cut
-    const guard = GUARD[mode][k];
+    let guard = GUARD[mode][k];
     const text = () => [...parts.map(x => (typeof x === 'string' ? x : x?.drop ?? x?.keep)), guard, CLOSE[k]].filter(Boolean).join(' ');
     let note = text();
     for (let i = parts.length - 1; words(note) > 94 && i >= 1; i--) if (parts[i]?.drop !== undefined) { parts.splice(i, 1); note = text(); }
     for (let i = parts.length - 1; words(note) > 94 && i >= 1; i--) if (typeof parts[i] === 'string') { parts.splice(i, 1); note = text(); }
+    // last: the Bull guard in its shortest form (still only her side, still your steering)
+    if (words(note) > 94 && mode === 'with') { guard = 'Write only her side. If your message steers elsewhere, follow it.'; note = text(); }
     return `[For this reply only: ${note}]`;
 }
 const TABLE_OF = { foreplay: 'foreplay', act: 'position', position: 'position', twist: 'twist', redirect: 'herNo', 'her-mouth': 'act', 'his-mouth': 'act', arrive: 'mood', after: 'aftermath' };
@@ -1173,7 +1175,7 @@ function askLines(deck, card, state, beat, v) {
         const ans = clean(fill(beat.partner?.text, v)) || 'not this time';
         const decided = ['bf-first', 'stays-ours'].includes(beat.who);
         return [`Before ${what}, a first with you, ${who || `she checks with ${v.partner} first, since it was never agreed`}${decided ? '' : `, ${way}`}.`, cond, { drop: `She is ${nerves}.` },
-            decided ? '' : { keep: `${v.partner}'s answer, in this reply, is ${ans}.` }, { keep: `If your message already went there, she goes with you and tells ${v.partner} honestly afterwards.` }].filter(Boolean);
+            decided ? '' : { keep: `${v.partner}'s answer, in this reply, is ${ans}.` }, { keep: `If your message already went there, she goes with you and tells ${v.partner} afterwards.` }].filter(Boolean);
     }
     if (beat.happened && !beat.answer) {
         const also = (state.plan?.tellNow ?? []).filter(f => f !== beat.first && !forbidden(card, state, f)).map(f => FIRST_WORDS[f] ?? f);
