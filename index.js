@@ -210,6 +210,7 @@ import {
     readCardAvoid,
     cardAvoidApplies,
     keepOutCardAvoid,
+    seenMarks,
     replaceMarkersInHtml,
     splitUndressedLooks,
     takeCameraLine,
@@ -2446,6 +2447,13 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['strayCondoms', prompt => strayCondoms(prompt)],
             // The room tells what happened, in a picture that takes it in
             ['roomTellsStory', prompt => roomTellsStory(prompt, { outfitBefore: hers[0]?.outfit ?? '', message: String(message?.mes ?? ''), propped: cameraMode === 'propped', sameRoom })],
+            // A mark or a thing worn on one part of someone (a navel piercing, a mole under her eye, black nails) only where
+            // that part shows, once the view is settled: in where it's known to show, whichever of their lists has it, out
+            // where it's known to be hidden, as it was where that isn't known (see seenMarks)
+            ['seenMarks', prompt => seenMarks(prompt, bases.map(base => ({
+                name: String(base.name ?? ''), looks: base.prompt, undressed: base.undressed ?? '', framing: framing[base.avatar] ?? '', gender: guessGender(base.prompt),
+                outfit: (written || saysWhatsWorn(marker.description) ? wearing[base.avatar] : base.outfit) ?? '',
+            })), { women })],
             ['ratePicture', (prompt) => {
                 if (!settings.ratingTags) {
                     return null;
