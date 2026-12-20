@@ -2722,7 +2722,7 @@ function askLines(deck, card, state, beat, v) {
         // (whose no it was, where the engine knows: his or yours; a step he wanted asked first, said so)
         const mB = withMan(state.arc?.ledger ?? {}, beat.first, 'you');
         const priorLine = priorB && ['no', 'notyet'].includes(priorB) && ['bf', 'you'].includes(mB?.no?.by)
-            ? `Last time ${mB.no.by === 'bf' ? `${v.partner} said` : 'you said'} ${priorB === 'no' ? 'no' : 'not yet'}.`
+            ? `Last time it was ${mB.no.by === 'bf' ? `${v.partner}'s` : 'your'} ${priorB === 'no' ? 'no' : 'not yet'}.`
             : mB?.askFirst === true ? `${v.partner} wanted to be asked first this time, so she asks.` : priorB ? PRIOR_BULL[priorB] : '';
         // (how she asks him is the first thing that goes when a note must hold more than usual)
         return [{ must: `${lead}${decided ? '' : `, ${way}`}.`, short: `${lead}.` }, priorLine ? { keep: priorLine } : '', cond ? { must: cond, rank: tellNo(beat) ? 4 : 2 } : '', { drop: `She is ${nerves}.` },
