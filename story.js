@@ -1058,7 +1058,7 @@ const earlierNight = (no, plan) => Number.isInteger(no?.meeting) && Number.isInt
  * him finishing inside only when agreed or behind an asking beat about exactly that; on a card with a condition of
  * her own, only when you raised it.
  */
-export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, midScene = false, place = null, her = null, leeway = false, meetingN = null }) {
+export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, midScene = false, place = null, her = null, leeway = false, meetingN = null, rerolledFirst = false }) {
     const mode = card.bull ? 'with' : 'away';
     const L = arc.ledger;
     const key = manKey(man);
@@ -1170,7 +1170,7 @@ export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, m
     if (plan.bareStanding && card.bare === 'ask' && card.bareCondition) plan.bareCondition = card.bareCondition;
     // a Bull card's meeting planned with its leeway: how far tonight goes follows how much she likes you, and each step she
     // decides herself (told after) or asks first (insertAsks)
-    if (leeway && card.bull) Object.assign(plan, { leeway: true, liking: man?.liking ?? null, firstWithYou: first, own: {}, ...(Number.isInteger(meetingN) ? { n: meetingN } : {}) });
+    if (leeway && card.bull) Object.assign(plan, { leeway: true, liking: man?.liking ?? null, firstWithYou: first || rerolledFirst === true, own: {}, ...(Number.isInteger(meetingN) ? { n: meetingN } : {}) });
     return insertAsks(deck, plan, arc, { rng, bull: card.bull, memory, midScene, place, card, paceUp: pins.firstNight ? 9 : 0, key });
 }
 /**
@@ -3210,7 +3210,8 @@ function startMeeting(deck, card, state, { rng, messageId, midScene, recent = []
     const firstNight = n === 0 && greetingStage(card, state.greeting).firstNight;
     const pins0 = firstNight ? { ...state.pins, how: state.pins?.how ?? 'all', firstNight: true } : state.pins;
     const leeway = card.bull && rolls?.meetings?.[n]?.leeway === 1 && leewayOn(deck);
-    state.plan = buildPlan(deck, card, state.arc, { rng: planRng, man: state.man, memory: state.memory, pins: pins0, midScene, place: state.place, her: herValuesOk(rolls?.meetings?.[n]?.her) ? rolls.meetings[n].her : null, leeway, meetingN: n });
+    state.plan = buildPlan(deck, card, state.arc, { rng: planRng, man: state.man, memory: state.memory, pins: pins0, midScene, place: state.place, her: herValuesOk(rolls?.meetings?.[n]?.her) ? rolls.meetings[n].her : null, leeway, meetingN: n, rerolledFirst: state.rerollFirst === true });
+    delete state.rerollFirst;
     if (rolls?.meetings?.[n]?.moment === 1) state.plan.moment = true;
     if (state.plan.leeway) {
         // whether she tells him the same night (from your place, on the way home) or once home: its own roll, nothing else moves
@@ -3539,11 +3540,13 @@ function takeBackOn(state, acts) {
  * and its sheet's Story part), your short no or stop is honoured, a meeting starts, moves or ends, and the note comes
  * back ('' when nothing is on). state is the chat's own; recent: item ids from the card's last chats.
  */
-export function beforeReply({ deck, card, state, user = '', lastReply = '', rng, recent = [], messageId = null, sheetPlace = '', picturePlace = '', replies = null, greeting = '', pending = [] }) {
+export function beforeReply({ deck, card, state, user = '', lastReply = '', rng, recent = [], messageId = null, sheetPlace = '', picturePlace = '', replies = null, greeting = '', pending = [], afterPending = null }) {
     if (!card?.facts || (!isLibraryCard(card) && state.forced !== true)) return '';
     repairState(deck, card, state, rng);
     state.sheetWhere = '';
     for (const p of (Array.isArray(pending) ? pending : []).slice(-20)) applyReply(deck, card, state, p, rng, messageId);
+    // (your reroll: applied once the replies before it are in)
+    if (typeof afterPending === 'function') afterPending();
     const seen = readPlace({ user, sheetPlace: state.sheetWhere || sheetPlace, picturePlace, replies: replies ?? [lastReply], greeting, bull: card.bull });
     if (seen.known || !state.place) state.place = seen;
     // the Scene sheet names where she is now in words the reader cannot classify ("the cabin"): the place kept from older
@@ -3630,6 +3633,7 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
         else state.pins = {};
         state.startFromSheet = null;
     } else applyPins(deck, card, state, rng);
+    if (state.rerollFirst !== undefined) delete state.rerollFirst;
     if (state.arc.bareRaised && askBare(deck, card, state, rng)) state.arc.bareRaised = false;
     // no meeting yet in this chat: the opening note (whatever the last sheet said of where she is); after one, its form
     // between meetings
@@ -3852,14 +3856,30 @@ const isReply = (m) => !!m && !m.user && !m.system;
 export function turnBefore(deck, card, state, view, R, { recent = [], placeAt = null } = {}) {
     // your commands (/ppstory, the 👁 menu): each applies once, at the first turn at or after the slot it was given for
     state.cmdDone = Array.isArray(state.cmdDone) ? state.cmdDone : [];
+    const due = [];
     for (const [key, cmd] of Object.entries(state.rolls?.commands ?? {}).sort((a, b) => Number(a[0]) - Number(b[0]))) {
         if (Number(key) > R || state.cmdDone.includes(key) || !obj(cmd)) continue;
         state.cmdDone.push(key);
-        if (cmd.rerollhim && state.man) { const k = manKey(state.man); delete state.men[k]; state.man = null; }
-        if (cmd.reroll || cmd.rerollhim) { if (state.plan && !state.plan.over) state.plan = null; state.pins = { ...state.pins, start: true }; }
-        if (cmd.end) state.pins = { ...state.pins, end: true };
-        if (obj(cmd.pins)) state.pins = { ...state.pins, ...cmd.pins };
+        due.push(cmd);
     }
+    const commands = () => {
+        for (const cmd of due) {
+            if (cmd.rerollhim && state.man) { const k = manKey(state.man); delete state.men[k]; state.man = null; }
+            if (cmd.reroll || cmd.rerollhim) {
+                if (state.plan && !state.plan.over) {
+                    // (a Bull card's leeway: tonight planned anew is still the first meeting with you if it was)
+                    if (card.bull && state.plan.leeway && state.plan.firstWithYou) state.rerollFirst = true;
+                    state.plan = null;
+                }
+                state.pins = { ...state.pins, start: true };
+            }
+            if (cmd.end) state.pins = { ...state.pins, end: true };
+            if (obj(cmd.pins)) state.pins = { ...state.pins, ...cmd.pins };
+        }
+    };
+    // a reroll throws tonight's plan away: the replies before it are taken in first, by the meeting they belong to
+    const reroll = due.some(cmd => cmd.reroll || cmd.rerollhim);
+    if (!reroll) commands();
     const pending = [];
     for (let i = Math.max(1, (state.appliedReply ?? -1) + 1, R - 20); i < R; i++) {
         const m = view[i];
@@ -3872,7 +3892,7 @@ export function turnBefore(deck, card, state, view, R, { recent = [], placeAt = 
     let picturePlace = '';
     try { picturePlace = placeAt ? String(placeAt(R) ?? '') : ''; } catch { picturePlace = ''; }
     return beforeReply({ deck, card, state, user: view[R - 1]?.user ? String(view[R - 1].text ?? '') : '', lastReply: last > 0 ? String(view[last].text ?? '') : '',
-        rng: seededRandom(hash32(`${state.seed}|step|${R}`)), recent, messageId: R, sheetPlace: last > 0 ? String(view[last].sheetPlace ?? '') : '', picturePlace, replies, greeting: String(view[0]?.text ?? ''), pending });
+        rng: seededRandom(hash32(`${state.seed}|step|${R}`)), recent, messageId: R, sheetPlace: last > 0 ? String(view[last].sheetPlace ?? '') : '', picturePlace, replies, greeting: String(view[0]?.text ?? ''), pending, ...(reroll ? { afterPending: commands } : {}) });
 }
 /**
  * Brings the state to the chat as it now reads, up to message `target` (not included): from where it is when nothing
