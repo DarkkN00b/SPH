@@ -1210,9 +1210,9 @@ export function insertAsks(deck, plan, arc, { rng, bull, memory = {}, midScene =
     const lee = !!plan.leeway && !!bull;
     const own0 = lee ? { ...(obj(plan.own) ? plan.own : {}) } : null;
     // a Bull card's leeway: how many new steps tonight may bring follows how much she likes you (deck bullPace)
-    const pace = lee && Array.isArray(deck.tables.bullPace) && deck.tables.bullPace.length
-        ? (draw(deck.tables.bullPace, { rng, ctx: { liking: plan.liking ?? 'mild' } })?.n ?? 1) + paceUp
-        : (draw(deck.tables.pace, { rng, memory })?.n ?? 1) + paceUp;
+    // (drawn once a night: a night with nothing on it gets exactly one step more)
+    if (lee && !Number.isInteger(plan.paceN)) plan.paceN = Array.isArray(deck.tables.bullPace) && deck.tables.bullPace.length ? (draw(deck.tables.bullPace, { rng, ctx: { liking: plan.liking ?? 'mild' } })?.n ?? 1) : 1;
+    const pace = lee ? plan.paceN + paceUp : (draw(deck.tables.pace, { rng, memory })?.n ?? 1) + paceUp;
     const out = [];
     let asks = 0;
     const asked = new Set();
@@ -2343,8 +2343,9 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
         // the mode in plain words each time it matters (an older card line about asking first must not pull her back)
         const mine = ownNow.filter(x => plan.own[x] === 'own');
         const behind = ownNow.filter(x => plan.own[x] === 'behind');
-        if (mine.length) parts.push({ must: `Tonight ${leeList(mine)} ${mine.length > 1 ? 'are' : 'is'} her own call; she doesn't ask ${v.partner} first, and she tells ${v.partner} after.`, rank: 2 });
-        if (behind.length) parts.push({ must: `Tonight she goes behind ${v.partner}'s no on ${leeList(behind)}, knowing she is breaking it, and she tells ${v.partner} after.`, rank: 2 });
+        // (kept as how it is done tonight is kept: an older card line about asking first must never win over it)
+        if (mine.length) parts.push({ must: `Tonight ${leeList(mine)} ${mine.length > 1 ? 'are' : 'is'} her own call; she doesn't ask ${v.partner} first, and she tells ${v.partner} after.`, rank: 1 });
+        if (behind.length) parts.push({ must: `Tonight she goes behind ${v.partner}'s no on ${leeList(behind)}, knowing she is breaking it, and she tells ${v.partner} after.`, rank: 1 });
         // her own move toward a step open tonight: she never waits on your message to lead there
         const mv = openNow.length && beat.kind !== 'finish' ? herMoveLine(deck, openNow.find(x => x !== 'kiss') ?? openNow[0], v) : '';
         if (mv) parts.push({ keep: mv });
@@ -2962,10 +2963,13 @@ function homeNote(deck, card, state, rng, alt = false) {
     const lead = due === 'days' ? 'Days later' : due === 'morning' ? 'The next morning' : (['night', 'evening'].includes(h.part) ? 'That night' : 'Back home that day');
     const where = card.bull ? `${v.she} is home with ${v.partner}` : `${v.she} is home with you`;
     const guard = card.bull ? GUARD.with[alt ? 1 : 0] : 'Write her; your words, acts and feelings stay yours. If your message steers elsewhere, follow it.';
-    // a Bull card's leeway: what she still owes him she tells him now, at home
+    // a Bull card's leeway: what she still owes him she tells him now, at home (under a hundred words: the home moment gives way
+    // to it; a telling that still does not fit waits for the next note at home)
     const owed = card.bull ? owedTelling(deck, card, state, { where: 'home', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
-    if (owed) owed.commit();
-    return `[For this reply only: ${lead}, ${where}; ${t}.${owed ? ` ${owed.lines.tell}` : ''} ${guard} ${CLOSE[alt ? 1 : 0]}]`;
+    const mk = (item, tell) => `[For this reply only: ${lead}, ${where}${item ? `; ${t}` : ''}.${tell ? ` ${tell}` : ''} ${guard} ${CLOSE[alt ? 1 : 0]}]`;
+    const fit = owed ? [mk(true, owed.lines.tell), mk(false, owed.lines.tell)].find(x => words(x) <= 94) : null;
+    if (fit) owed.commit();
+    return fit ?? mk(true, '');
 }
 /**
  * Her telling you in the opening note, in short (the deck's askTell item's "opening"): the same choice, a no always told
@@ -3006,8 +3010,10 @@ function openingNote(deck, card, state, { greeting = '', user = '', alt = false,
                 : 'Nothing is planned. Only if the scene itself turns to another man, anything new with him she asks you first, and only a clear yes in your own words counts.';
         // what she still owes him from the last meeting she tells him now (a call, a text)
         const owed = lee ? owedTelling(deck, card, state, { where: 'between', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
-        if (owed) owed.commit();
-        return `[For this reply only: ${[rule, owed?.lines.tell ?? '', steer, guard, CLOSE[k]].filter(Boolean).join(' ')}]`;
+        const mk = (tell) => `[For this reply only: ${[rule, tell, steer, guard, CLOSE[k]].filter(Boolean).join(' ')}]`;
+        // (only where it fits under a hundred words; else it waits)
+        if (owed && words(mk(owed.lines.tell)) <= 95) { owed.commit(); return mk(owed.lines.tell); }
+        return mk('');
     }
     // the man of the greeting's story: you on a Bull card; on a normal card the one man of hers the greeting names, if any;
     // her history with him as it stands once he is the man of a meeting (the greeting's story is his then), on a copy
@@ -3081,8 +3087,11 @@ function runOnNote(card, state, alt = false, deck = null) {
                 : `nothing new with ${v.him} starts unless she asks you first, and only a clear yes in your own words counts`;
     // the nights she tells him the same night: what she still owes him from tonight
     const owed = lee && p.tellNight && deck && !stopped ? owedTelling(deck, card, state, { where: 'night', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
-    if (owed) owed.commit();
-    return `[For this reply only: The reply carries on from your message; ${ask}.${owed ? ` ${owed.lines.tell}${owed.lines.you ? ` ${owed.lines.you}` : ''}` : ''} ${GUARD[card.bull ? 'with' : 'away'][k]} ${CLOSE[k]}]`;
+    const note = (tell) => `[For this reply only: The reply carries on from your message; ${ask}.${tell} ${GUARD[card.bull ? 'with' : 'away'][k]} ${CLOSE[k]}]`;
+    // (her telling only where it fits under a hundred words, with or without what she tells you; else it waits, at home at the latest)
+    const full = owed ? [` ${owed.lines.tell}${owed.lines.you ? ` ${owed.lines.you}` : ''}`, ` ${owed.lines.tell}`].find(x => words(note(x)) <= 94) : undefined;
+    if (full !== undefined) owed.commit();
+    return note(full ?? '');
 }
 
 // ---------------------------------------------------------------------------------------------------- one turn

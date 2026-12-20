@@ -2363,13 +2363,13 @@
                 "id": "ba-not-now",
                 "answer": "notyet",
                 "text": "not this time, and she respects it",
-                "weight": 0.9
+                "weight": 1
             },
             {
                 "id": "ba-no",
                 "answer": "no",
                 "text": "no, not that, and she accepts it at once",
-                "weight": 0.5
+                "weight": 0.55
             },
             {
                 "id": "ba-now-yes",
@@ -2797,7 +2797,7 @@
             {
                 "id": "m-his-mouth",
                 "first": "his-mouth",
-                "with": "she says plainly what she wants from your mouth, and whether you do it is yours",
+                "with": "she says herself, plainly, what she wants from your mouth, and whether you do it is yours",
                 "weight": 1,
                 "when": {
                     "mode": [
