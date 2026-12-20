@@ -1044,11 +1044,19 @@ function leewayHow(deck, card, plan, L, f, key, a, rng) {
 function bareBend(deck, card, plan, L, key, rng) {
     if (!card?.bull || !plan?.leeway || plan.firstWithYou || !['likes', 'crush'].includes(plan.liking) || card.bare === 'no') return false;
     if (!(card.bare === 'ask' || (card.bare === 'agreed-if' && metCondition(L, key)))) return false;
+    // (her own condition involves her boyfriend: going without is never "not cleared with him")
+    if (conditionNamesHim(card)) return false;
     // (he wanted her to ask him first about it: she asks)
     if (BARE_PAIR.some(k => withMan(L, k, key)?.askFirst === true)) return false;
     const no = BARE_PAIR.map(k => withMan(L, k, key)?.no).find(obj);
     if (no) return no.by === 'bf' && no.bend === true && earlierNight(no, plan);
     return rng() < LEE(deck, 'bareBend', 0.1);
+}
+/** Her own condition for going without names her boyfriend (he reads, decides, meets the man, hears of it): it involves him */
+function conditionNamesHim(card) {
+    const c = String(card?.bareCondition ?? '');
+    const p = String(card?.partner ?? '').trim();
+    return !!c && ((p && new RegExp(`\\b${esc(p)}\\b`, 'i').test(c)) || /\b(?:her )?(?:boyfriend|husband|fianc[eé]e?|partner)\b/i.test(c));
 }
 /** A no of his from an earlier meeting than this one (never the night he said it) */
 const earlierNight = (no, plan) => Number.isInteger(no?.meeting) && Number.isInteger(plan?.n) && no.meeting < plan.n;
@@ -1435,6 +1443,8 @@ export function sheetPart(card, state, { userName = '', meeting = true } = {}) {
     properties.happened = { type: 'array', items: { type: 'string' }, description: `Items that actually happened between her and ${him} in ${you}'s last message or the latest message` };
     properties.withBoyfriend = { type: 'array', items: { type: 'string' }, description: `The same, between her and ${bf}` };
     properties.bareRaised = { type: 'string', enum: ['yes', 'no'], description: `yes only if ${you}'s last message asks for or proposes sex without a condom (a no to it is "no")${card.bare === 'ask' && card.bareCondition ? `, or the story has plainly reached her own condition for it (${card.bareCondition.split(/;/)[0]})` : ''}` };
+    // (a Bull card: whether your own message went there, apart from her condition being reached)
+    if (card.bull) properties.bareYou = { type: 'string', enum: ['yes', 'no'], description: `yes only if ${you}'s own last message asks for or proposes sex without a condom; her wish, her condition being reached or anything else is "no"` };
     properties.where = { type: 'string', description: 'Where she is now, in a few words' };
     properties.withHim = { type: 'string', enum: WITH_HIM, description: `Where she stands with ${him} at the end of the latest message` };
     const schema = { type: 'object', description: 'For the story engine: the latest exchange only, never carried forward', properties };
@@ -1632,7 +1642,7 @@ export function readOutcome(part, { user = '', bull = false, toUser = false, ask
     const meeting = ['on her way', 'on her way to him'].includes(m) ? 'way' : ['with him', 'with you'].includes(m) ? 'with' : m === 'no' ? 'no' : '';
     return { asked: one(part.asked), answer, standing, happened: items(part.happened), withBoyfriend: items(part.withBoyfriend), withYou: bull ? [] : items(typeof part.withYou === 'string' ? part.withYou.split(/[,;]/) : part.withYou).filter(k => HOME_ITEMS.includes(k)),
         bareRaised: str(part.bareRaised) === 'yes', where: typeof part.where === 'string' ? part.where.slice(0, 200) : '', withHim: WITH_HIM.includes(w) ? w : '',
-        meeting, man: typeof part.man === 'string' ? part.man.trim().slice(0, 60) : '' };
+        meeting, man: typeof part.man === 'string' ? part.man.trim().slice(0, 60) : '', ...(bull ? { bareYou: str(part.bareYou) === 'yes' } : {}) };
 }
 const LEDGER_OF = { kiss: 'kiss', hands: 'hands', 'her-mouth': 'her-mouth', 'his-mouth': 'his-mouth', toy: 'toy', 'sex-condom': 'sex-condom', 'sex-bare': 'sex-bare', anal: 'anal', 'finish-inside': 'finish-inside', overnight: 'overnight', photos: 'photos', 'second-man': 'second-man' };
 /** The ledger takes what the sheet says actually happened: with him (other) and with her boyfriend (bf). Never agreement. */
@@ -1840,7 +1850,7 @@ function askStep(deck, plan, arc, beat, { outcome, messageId, rng, bull, clock =
             const need = askNeed(arc, 'sex-bare', 'you', { card: { bare: 'agreed-if' } });
             if (need === null) plan.bare = true;
             // (a leeway night: rarely her own call, not cleared with him; you raised it, so tonight is without)
-            else if (need !== 'closed' && plan.leeway && bareBend(deck, { bull: true, bare: 'agreed-if' }, plan, L, 'you', rng)) Object.assign(plan, { bare: true, bareBent: true, own: { ...(plan.own ?? {}), 'sex-bare': 'bare' } });
+            else if (need !== 'closed' && plan.leeway && plan.bareYou === true && bareBend(deck, { bull: true, bare: 'agreed-if', partner: beat.bfName ?? '', bareCondition: beat.condition ?? '' }, plan, L, 'you', rng)) Object.assign(plan, { bare: true, bareBent: true, own: { ...(plan.own ?? {}), 'sex-bare': 'bare' } });
             else if (need !== 'closed') plan.beats.splice(plan.at, 0, makeAsk(deck, L, 'sex-bare', { rng, bull: true, memory: {}, place: null, card: null, key: 'you', again: need === 'again', leeway: !!plan.leeway }));
         }
         return answer === 'yes' ? 'answered' : 'branch';
@@ -2056,18 +2066,21 @@ function askBare(deck, card, state, rng) {
     // a Bull card's leeway night: rarely her own call, not cleared with him (decided once a night); your message raised it, so
     // tonight is without (her own condition, if she has one, still holds in the note)
     if (card.bull && p.leeway && (card.bare === 'ask' || met)) {
-        if (p.bareBend === undefined) p.bareBend = bareBend(deck, card, p, L, key, rng);
-        if (p.bareBend) {
+        // (only once your own message went there; her condition being reached alone is her question to him, as before)
+        if (p.bareBend === undefined && p.bareYou === true) p.bareBend = bareBend(deck, card, p, L, key, rng);
+        if (p.bareBend && p.bareYou === true) {
             Object.assign(p, { bare: true, bareBent: true, own: { ...(obj(p.own) ? p.own : {}), 'sex-bare': 'bare' } });
             if (card.bare === 'ask' && card.bareCondition) p.bareCondition = card.bareCondition;
             return true;
         }
+        // her own wish tonight, not cleared with him: it waits for your own message, a condom until then
+        if (p.bareBend) return false;
     }
     let a = null;
     if (card.bare === 'ask' || met) a = makeAsk(deck, L, 'sex-bare', { rng, bull: card.bull, memory: state.memory, place: state.place, card, key, again: need === 'again', leeway: !!p.leeway });
     else if (card.bare === 'agreed-if' && card.bull && !p.metAsked) {
         // her standing arrangement: whether you met her condition is asked of you, in her words, never assumed (once a meeting)
-        a = { ...makeAsk(deck, L, 'sex-bare', { rng, bull: true, memory: state.memory, place: state.place, card, key }), toUser: true, condition: card.bareCondition, partner: null, who: 'may-i' };
+        a = { ...makeAsk(deck, L, 'sex-bare', { rng, bull: true, memory: state.memory, place: state.place, card, key }), toUser: true, condition: card.bareCondition, partner: null, who: 'may-i', ...(p.leeway ? { bfName: card.partner || '' } : {}) };
         p.metAsked = true;
     }
     if (!a) return false;
@@ -2207,6 +2220,19 @@ function owedTelling(deck, card, state, { where = 'home', messageId = null, max 
     };
     return { lines, commit, restrict, reaction: r.id, ks };
 }
+/**
+ * A Bull card: her condition's first part whole, never cut mid-phrase (at a comma if it is long; else pointing to her rules,
+ * where all of it is)
+ */
+function condWhole(cond) {
+    const c = clean(String(cond ?? '').split(';')[0]);
+    const w = c.split(/\s+/).filter(Boolean);
+    if (w.length <= 16) return c;
+    const head = w.slice(0, 16).join(' ');
+    const at = head.lastIndexOf(',');
+    return at > 0 && head.slice(0, at).split(/\s+/).length >= 6 ? head.slice(0, at) : 'as her rules say it';
+}
+const condFor = (card, cond) => (card?.bull ? condWhole(cond) : condShort(cond));
 /** Her condition for the note, in her words, at most about twelve of them (all of it is in her Rules block) */
 function condShort(cond) {
     const c = clean(String(cond ?? '').split(';')[0]);
@@ -2335,9 +2361,9 @@ export function composeNote(deck, card, state, { alt = false, noNow = false } = 
             const wish = lee && !plan.bare && plan.own?.['sex-bare'] === 'bare' && !shown(plan, 'sex-bare');
             if (wish) parts.push({ must: `She wants it without a condom tonight and says so; going without would be her own call, not cleared with ${v.partner}, and it happens only if your own message goes there, until then with a condom.`, rank: 1 });
             else if (!plan.bare) parts.push({ must: 'With a condom.', rank: 1 });
-            else if (lee && plan.bareBent) parts.push({ must: plan.bareCondition ? `Nothing between them only if her own condition is met, ${condShort(plan.bareCondition)}; otherwise with a condom. It is her own call, not cleared with ${v.partner}, and she tells ${v.partner} after.`
+            else if (lee && plan.bareBent) parts.push({ must: plan.bareCondition ? `Nothing between them only if her own condition is met, ${condFor(card, plan.bareCondition)}; otherwise with a condom. It is her own call, not cleared with ${v.partner}, and she tells ${v.partner} after.`
                 : `Nothing between them, since your message went there; it is her own call tonight, not cleared with ${v.partner}, and she tells ${v.partner} after.`, rank: 1 });
-            else parts.push({ must: plan.bareCondition ? `Nothing between them only if her own condition is met, ${condShort(plan.bareCondition)}; otherwise with a condom.` : plan.bareMet ? 'Nothing between them, as she and you arranged with a man who met her condition.'
+            else parts.push({ must: plan.bareCondition ? `Nothing between them only if her own condition is met, ${condFor(card, plan.bareCondition)}; otherwise with a condom.` : plan.bareMet ? 'Nothing between them, as she and you arranged with a man who met her condition.'
                 : plan.bareStanding ? (card.bull ? `Nothing between them, as ${v.partner} said is fine from now on.` : 'Nothing between them, as you said is fine with him from now on.') : 'Nothing between them, as was asked and answered.', rank: 1 });
         }
         if (beat.kind === 'act' && !card.bull && man?.cock === 'thicker') parts.push({ drop: 'He is thicker than she is used to, not longer, so the first push is slow.' });
@@ -2679,9 +2705,9 @@ function askLines(deck, card, state, beat, v) {
     const way = beat.way ? clean(fill(card.bull ? (beat.way?.with ?? beat.way?.text) : beat.way?.text, v)) : 'by text';
     const nerves = clean(beat.nerves?.text) || 'nervous but sure';
     const who = clean(fill(item(deck, 'whoFirst', beat.who)?.[card.bull ? 'with' : 'text'], { ...v, what }));
-    const cond = beat.first === 'sex-bare' && beat.condition && !beat.toUser ? `Her own condition for it holds, ${condShort(beat.condition)}; without it, no.` : '';
+    const cond = beat.first === 'sex-bare' && beat.condition && !beat.toUser ? `Her own condition for it holds, ${condFor(card, beat.condition)}; without it, no.` : '';
     if (beat.toUser) {
-        return [`Before going without a condom, she asks you once, in her own words, whether you have met her own condition for it, ${condShort(beat.condition)}.`,
+        return [`Before going without a condom, she asks you once, in her own words, whether you have met her own condition for it, ${condFor(card, beat.condition)}.`,
             { keep: 'Only your own clear yes counts; until then, and after anything else, a condom.' }, { keep: 'Then she waits.' }];
     }
     if (beat.follow && beat.second) {
@@ -3461,6 +3487,13 @@ function takeMeetingReply(deck, card, state, plan, outcome, { id = null, rng = M
     if (yesBefore && plan.yesFor === yesBefore) plan.yesFor = null;
     if (beat?.kind === 'after' && beat.item?.id) state.arc.lastLeft = beat.item.id;
     if (outcome?.bareRaised) { state.arc.bareRaised = true; state.arc.bareRaisedNow = true; }
+    // (a Bull card's leeway night: your own message proposed going without; your earlier no to it is then your own to lift)
+    if (card.bull && plan.leeway && outcome?.bareYou) {
+        plan.bareYou = true;
+        state.arc.bareRaised = true;
+        const mb = withMan(state.arc.ledger, 'sex-bare', key);
+        if (mb?.no?.by === 'you') delete mb.no;
+    }
     if (outcome?.where) state.sheetWhere = outcome.where;
     // your words that seem to say "from now on" (or to take it back): her question about it comes next, naming him
     const trigger = noteTrigger(deck, card, state, outcome, { id, rng });
@@ -3676,7 +3709,7 @@ export function pictureHint(deck, state) {
         man: man ? { name: man.name, body: man.persona ? '' : (man.fromCard ? man.body : (item(deck, 'body', man.body)?.tags ?? []).join(', ')),
             cock: man.persona ? '' : (man.cock ?? ''), fromCard: !!man.fromCard, persona: !!man.persona } : null,
         photoDue: kind ? { kind, when: beat.kind, what: clean(beat.item?.text ?? '') } : null,
-        condom: sex ? (plan.bare ? 'bare' : 'condom') : null,
+        condom: sex ? (plan.bare && !(plan.leeway && plan.bareBent && plan.bareCondition) ? 'bare' : 'condom') : null,
         place: state?.place ? { words: state.place.words, known: !!state.place.known, facts: state.place.facts } : null,
         first: beat && state?.arc?.ledger ? (beat.first ?? firstOf(beat, state.arc.ledger, plan.bare, manKey(man))) : null,
     };
