@@ -1056,6 +1056,15 @@ function bareBend(deck, card, plan, L, key, rng) {
     if (no) return no.by === 'bf' && no.bend === true && earlierNight(no, plan);
     return rng() < LEE(deck, 'bareBend', 0.1);
 }
+/** A leeway night after a no (yours or his): what was still to come as her own call tonight goes; tonight stays at what was agreed */
+function holdBackTonight(plan) {
+    if (!plan?.leeway || !obj(plan.own)) return;
+    for (const [k, how] of Object.entries(plan.own)) {
+        if (!['own', 'behind', 'bare'].includes(how) || shown(plan, k)) continue;
+        dropCrossing(plan, k, plan.at);
+        delete plan.own[k];
+    }
+}
 /** Her question to you, a leeway night: your own no to this stands from before, and only your own yes lifts it */
 const yourNoAsk = (a) => ({ ...a, toUser: true, yourNo: true, partner: null, who: 'may-i' });
 /** Her question to you about your earlier no, answered (your clear yes lifts it; then his part as on any step), or not */
@@ -1902,6 +1911,8 @@ function askStep(deck, plan, arc, beat, { outcome, messageId, rng, bull, clock =
         // kept for him: no note offers or directs it, nor calls it fine, until her next question about it gets a clear yes
         noteRefusal(arc, beat.first, plan.manKey ?? null, { is: answer, at: messageId, meeting: plan.n ?? null, by: lee ? 'bf' : null });
         branchOn(deck, plan, arc, beat, answer, rng, bull, bull ? 'bf' : null);
+        // (a leeway night: after his no, tonight stays at what was agreed; she starts nothing new of her own)
+        if (lee) holdBackTonight(plan);
         // a leeway night: whether she later goes behind this no of his (never tonight), rolled once now
         if (lee) {
             const m = withMan(arc.ledger, beat.first, plan.manKey ?? null);
@@ -2260,7 +2271,8 @@ function owedTelling(deck, card, state, { where = 'home', messageId = null, max 
                 plan.firsts.push(k);
             } else if (!(where === 'arrive' && r.effect === 'askFirst')) {
                 state.arc.no = { ...(obj(state.arc.no) ? state.arc.no : {}), [k]: true };
-                if (where === 'arrive') dropCrossing(plan, k, plan.at + 1);
+                // (also the same night: nothing later tonight brings it, a second round included)
+                dropCrossing(plan, k, plan.at + 1);
             }
         }
     };
@@ -2367,7 +2379,9 @@ export function composeNote(deck, card, state, { alt = false, noNow = false } = 
             : plan.capBy === 'you' ? ', as you set it' : `, by her own choice, not ${v.partner}'s`;
         const stopWords = ownStop && plan.liking === 'no-click' ? `She isn't in the mood for more with you tonight; that is her own choice, not ${v.partner}'s, and she says so as her own. `
             : `${morning ? 'It goes' : 'Tonight goes'} no further than this${whose}. `;
-        parts.push(`${branch || plan.setAside?.length || plan.capped ? stopWords : ''}Afterwards, ${(fitsBranch && it(beat.item)) || 'she takes a moment'}.`);
+        // (a leeway night: no aftermath that says otherwise than tonight's own end, nor that she is glad she asked when she did not)
+        const clash = lee && (((ownStop || plan.capped) && ['am-more', 'am-glow'].includes(beat.item?.id)) || (beat.item?.id === 'am-branch-glad' && !plan.beats.some(b => b.kind === 'ask' && !b.toUser && b.answer && b.answer !== 'none')));
+        parts.push(`${branch || plan.setAside?.length || plan.capped ? stopWords : ''}Afterwards, ${(fitsBranch && !clash && it(beat.item)) || 'she takes a moment'}.`);
         // (a leeway night: what she did without asking him first is told as owed, below)
         if (card.bull && !lee && plan.tellAfter?.length) parts.push(`She tells ${v.partner} honestly about ${plan.tellAfter.map(f => (FIRST_WORDS[f] ?? f).replace(/\bhis\b/g, 'your').replace(/\bhim\b/g, 'you')).join(' and ')}, which she never asked about first.`);
         if (branch) parts.push(card.bull ? `Nothing more happened${morning ? '' : ' tonight'}; she says honestly how she feels about that.` : `Nothing more happened${morning ? '' : ' tonight'}; she tells you honestly how she feels about that, and she is still yours.`);
@@ -2433,7 +2447,8 @@ export function composeNote(deck, card, state, { alt = false, noNow = false } = 
     // with you that has room for it); and, the nights she tells him the same night, once tonight's steps are through, what
     // she did tonight without asking him first (it counts as told only when its lines are in the note)
     // (never in the note that takes a no, nor right after your no or stop, nor on a night a no stopped: those wait for home)
-    const quiet = noNow || beat.kind === 'branch' || !!plan.stopBy || plan.noLater === true || plan.noTonight === true || ['no', 'notyet'].includes(plan.how);
+    const quiet = noNow || beat.kind === 'branch' || !!plan.stopBy || plan.noLater === true || plan.noTonight === true || ['no', 'notyet'].includes(plan.how)
+        || (beat.kind === 'after' && beat.item?.id === 'am-no-details');
     const carryNow = lee && !quiet ? owedTelling(deck, card, state, { where: 'arrive', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
     if (carryNow) parts.splice(1, 0, { must: carryNow.lines.tell, rank: 3, carry: true }, ...(carryNow.lines.you ? [{ keep: carryNow.lines.you, owedYou: true }] : []));
     const owedNow = lee && !quiet && plan.tellNight && !hold && ['after', 'later'].includes(beat.kind) ? owedTelling(deck, card, state, { where: 'night', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
@@ -2981,7 +2996,8 @@ function extendLater(deck, card, state, rng) {
     }
     p.laterStarted = true;
     // a night that stopped, was cut short or brought nothing: no second round, no night together
-    const branch = ['no', 'notyet', 'bf-first', 'stays-ours', 'stopped'].includes(p.how) || p.beats.some(b => b.kind === 'after' && b.branch) || (!!p.capped && !(p.seen ?? []).length);
+    const branch = ['no', 'notyet', 'bf-first', 'stays-ours', 'stopped'].includes(p.how) || p.beats.some(b => b.kind === 'after' && b.branch) || (!!p.capped && !(p.seen ?? []).length)
+        || (card.bull && !!p.leeway && (!!p.capped || !!p.setAside?.length || p.noTonight === true || !!p.stopBy));
     const sexTonight = (p.seen ?? []).some(a => ['sex-condom', 'sex-bare'].includes(a)) || state.arc.yes?.['sex-condom'] === 'yes' || L['sex-condom'].agreed === true;
     const second = table.find(i => i.id === 'l-second');
     if (!branch && sexTonight && rng() < 0.3 && second && !needsOf({ kind: 'later', item: second }, state.arc, p.bare, key, { card }).length) add('l-second');
@@ -3684,8 +3700,9 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
         }
         // anywhere else a plain no ends nothing: only the sheet's "left him", your pin or /ppstory end end a meeting
         live.yesFor = null;
-        // (a Bull card's leeway night: after a no or stop of yours, what she tells her boyfriend waits until she is home)
-        if (card.bull && live.leeway) live.noTonight = true;
+        // (a Bull card's leeway night: after a no or stop of yours, what she tells her boyfriend waits until she is home, and she
+        // starts nothing new of her own tonight)
+        if (card.bull && live.leeway) { live.noTonight = true; holdBackTonight(live); }
     }
     if (live && !live.over && (P.end || leftYou(card, user))) { endMeeting(state, 'your message'); state.endedByYou = true; }
     if (live && !live.over && live.at >= live.beats.length) extendLater(deck, card, state, rng);
