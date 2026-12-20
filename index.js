@@ -210,6 +210,7 @@ import {
     readCardAvoid,
     cardAvoidApplies,
     keepOutCardAvoid,
+    seenMarks,
     replaceMarkersInHtml,
     splitUndressedLooks,
     takeCameraLine,
@@ -1815,7 +1816,7 @@ async function wearsCondom(marker, message, character, bases) {
  * { prompt, negative }, and null leaves it as it is; negatives go into avoid. At debug level each step that changed
  * the prompt is logged with what it added and took out, so a wrong picture can be traced to the step.
  * @param {string} body
- * @param {[string, (prompt: string) => string | { prompt: string, negative?: string | string[] } | null][]} steps
+ * @param {[string, (prompt: string) => string | { prompt: string, negative?: string | string[], why?: string[] } | null][]} steps
  * @param {string[]} avoid gathers the negatives
  * @returns {string}
  */
@@ -1832,7 +1833,9 @@ function runSteps(body, steps, avoid) {
         if (prompt !== body || negative.length) {
             const before = new Set(splitTagsLower(body));
             const after = new Set(splitTagsLower(prompt));
-            trace.push({ step: name, added: [...after].filter(tag => !before.has(tag)), removed: [...before].filter(tag => !after.has(tag)), negative });
+            // (and why, when the step says: seenMarks does, for each mark it lets in or leaves out)
+            const why = typeof result === 'string' ? [] : [result.why ?? []].flat().filter(Boolean);
+            trace.push({ step: name, added: [...after].filter(tag => !before.has(tag)), removed: [...before].filter(tag => !after.has(tag)), negative, ...(why.length ? { why } : {}) });
         }
         body = prompt;
     }
@@ -2224,7 +2227,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         // Everything a picture's prompt goes through, in order: each step a rule in lib.js that gives the prompt back,
         // or { prompt, negative }, whose negatives are gathered; null leaves it as it is. Logged at debug level: which
         // step added or took out what
-        /** @type {[string, (prompt: string) => string | { prompt: string, negative?: string | string[] } | null][]} */
+        /** @type {[string, (prompt: string) => string | { prompt: string, negative?: string | string[], why?: string[] } | null][]} */
         const steps = [
             // A writer's note about someone's framing that leaked in as a tag ("john: silhouette"), first: "John with
             // clenched teeth" read as the start of the sentences, and every step before it took the tags after it for sentence
@@ -2444,6 +2447,13 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['strayCondoms', prompt => strayCondoms(prompt)],
             // The room tells what happened, in a picture that takes it in
             ['roomTellsStory', prompt => roomTellsStory(prompt, { outfitBefore: hers[0]?.outfit ?? '', message: String(message?.mes ?? ''), propped: cameraMode === 'propped', sameRoom })],
+            // A mark or a thing worn on one part of someone (a navel piercing, a mole under her eye, black nails) only where
+            // that part shows, once the view is settled: in where it's known to show, whichever of their lists has it, out
+            // where it's known to be hidden, as it was where that isn't known (see seenMarks)
+            ['seenMarks', prompt => seenMarks(prompt, bases.map(base => ({
+                name: String(base.name ?? ''), looks: base.prompt, undressed: base.undressed ?? '', framing: framing[base.avatar] ?? '', gender: guessGender(base.prompt),
+                outfit: (written || saysWhatsWorn(marker.description) ? wearing[base.avatar] : base.outfit) ?? '',
+            })), { women })],
             ['ratePicture', (prompt) => {
                 if (!settings.ratingTags) {
                     return null;
