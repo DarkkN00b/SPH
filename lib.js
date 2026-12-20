@@ -2085,6 +2085,102 @@ export function readCarriedLooks(looks, style) {
     return { base: split.dressed, undressed };
 }
 
+/** How much of a card's avoid list is read: the first 24 tags, each at most 48 characters and 5 words */
+const CARD_AVOID_MAX = { tags: 24, chars: 48, words: 5 };
+/** A tag as a card's avoid list may give one: letters, digits, spaces, hyphens, apostrophes and underscores, so no
+ * weight, bracket, colon, LoRA or anything else a prompt reads as more than a word (nor BREAK or AND, which some
+ * image tools read as a keyword whatever their case) */
+const CARD_AVOID_TAG = /^(?!(?:break|and)$)[\p{L}\p{N}](?:[\p{L}\p{N} '’_-]*[\p{L}\p{N}])?$/iu;
+
+/**
+ * What a card keeps out of its own character's pictures: data.extensions.phone_photos.base.avoid, a comma-separated
+ * list of tags for the negative prompt (a line break counts as a comma). Body size is what it's for: on the user's model a
+ * positive "small ass" was ignored once the pose pointed the camera at it, while "large ass, wide hips, thick thighs" in
+ * the negative held. Tags only: each trimmed and lower-cased, as CARD_AVOID_TAG allows, at most 5 words and 48
+ * characters, each once, the first 24. Left out too: a people count (1girl, 2boys, solo, multiple girls: who is in the
+ * picture isn't hers to say), a rating (the picture's), the safety and throat terms (in every negative already, in their
+ * place), and a tag her own carried tags or undressed looks have (her look as the card gives it goes in word for word).
+ * Anything else in the field is ignored; no field, an empty one or one that isn't a string gives none. Only the card's
+ * own character (base) has one, not its side characters (people).
+ * @param {unknown} looks What the card carries for its character (data.extensions.phone_photos.base)
+ * @returns {string[]}
+ */
+export function readCardAvoid(looks) {
+    /** @type {any} */
+    const given = looks && typeof looks === 'object' && !Array.isArray(looks) ? looks : null;
+    if (typeof given?.avoid !== 'string') {
+        return [];
+    }
+    const lower = (/** @type {string[]} */ tags) => tags.map(tag => tag.toLowerCase());
+    const own = new Set(lower([given.tags, given.undressed].filter(text => typeof text === 'string').flatMap(text => [...splitTags(text), ...splitTags(fixLookTags(text))])));
+    const always = new Set(lower(splitTags(`${SAFETY_NEGATIVE}, ${THROAT_NEGATIVE}`)));
+    /** @type {string[]} */
+    const found = [];
+    for (const piece of given.avoid.split(/[,\r\n]+/)) {
+        const tag = piece.trim().replace(/\s+/g, ' ').toLowerCase();
+        if (!tag || tag.length > CARD_AVOID_MAX.chars || tag.split(' ').length > CARD_AVOID_MAX.words || !CARD_AVOID_TAG.test(tag)
+            || COUNT_TAG.test(tag) || /^multiple (?:girls|boys|others)$/.test(tag) || RATING_TAG.test(tag) || always.has(tag) || own.has(tag) || found.includes(tag)) {
+            continue;
+        }
+        found.push(tag);
+        if (found.length >= CARD_AVOID_MAX.tags) {
+            break;
+        }
+    }
+    return found;
+}
+
+/**
+ * Whether a card's avoid list (readCardAvoid) goes into a picture its character is drawn in (more of her than a hand):
+ * only when no other woman is in it. A negative can't be aimed at one person: with another woman in it, "large ass" for
+ * her would change the other one's body too, so the list stays out then. Another woman is anyone else with a base
+ * prompt who is a woman or may be one (no 1girl or 1boy to tell), a girls' count above one or multiple girls, someone
+ * counted whose sex can't be told (1other), two women told of in the closing sentence, or the extension's own count of
+ * the women in it (womenInPicture). A man's card keeps his list out with any woman in it, or another man.
+ * @param {string} prompt The picture's prompt as it stands
+ * @param {{ gender?: 'female' | 'male' | '', others?: ('female' | 'male' | '')[], women?: number }} [facts] gender: hers,
+ *   by her base prompt; others: everyone else with a base prompt who is drawn in it, by theirs; women: womenInPicture's
+ * @returns {boolean}
+ */
+export function cardAvoidApplies(prompt, { gender = '', others = [], women = 0 } = {}) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const counts = tags.filter(tag => COUNT_TAG.test(tag)).join(' ');
+    const count = (/** @type {string} */ word) => [...counts.matchAll(new RegExp(`(\\d+)\\+?\\s*${word}s?\\b`, 'gi'))].reduce((n, match) => n + Number(match[1]), 0);
+    const many = (/** @type {string} */ word) => tags.some(tag => tag.toLowerCase() === `multiple ${word}s`);
+    const said = womenSaid(start < 0 ? '' : all.slice(start).join(', '));
+    if (count('other') > 0) {
+        return false;
+    }
+    if (gender === 'male') {
+        return !others.length && count('girl') === 0 && !many('girl') && count('boy') <= 1 && !many('boy') && said === 0 && women === 0;
+    }
+    return !others.some(other => other !== 'male') && count('girl') <= 1 && !many('girl') && said < 2 && women < 2;
+}
+
+/**
+ * A picture's prompt without the tags its card's avoid list (readCardAvoid) keeps out, and the list for its negative:
+ * the card wins over the writer, a sheet or a step, as her base prompt wins over the Looks sheet, and the prompt and
+ * negative never say the opposite. Only tags go (one joined to the closing sentence by a full stop, or run together
+ * with another by a semicolon, too); the closing sentence is left as it is, as reconcileNegative leaves it.
+ * @param {string} prompt
+ * @param {string[]} avoid
+ * @returns {{ prompt: string, negative: string[] }} the prompt as it was, byte for byte, when none of them is in it
+ */
+export function keepOutCardAvoid(prompt, avoid) {
+    const out = new Set(avoid.map(tag => tag.toLowerCase()));
+    const drop = (/** @type {string} */ tag) => out.has(tag.trim().toLowerCase());
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const [first, ...rest] = start < 0 ? [] : all.slice(start);
+    const pieces = tags.flatMap(tag => (tag.includes(';') && tag.split(/\s*;\s*/).some(drop) ? tag.split(/\s*;\s*/).filter(Boolean) : [tag]));
+    const kept = [...dropTags(pieces, drop), ...(first === undefined ? [] : dropTags([first], drop)), ...rest];
+    const changed = kept.length !== all.length || kept.some((tag, i) => tag !== all[i]);
+    return { prompt: changed ? kept.join(', ') : String(prompt ?? ''), negative: [...avoid] };
+}
+
 /**
  * The form someone a card carries tags for is in (people.Name.forms: [{ label, when, tags, ... }], such as a demon form):
  * the one asked for by its label, or else the first whose words the description has; null for their usual look.
