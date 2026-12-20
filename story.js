@@ -273,9 +273,16 @@ export function readPlace({ user = '', sheetPlace = '', picturePlace = '', repli
     sources.push(['the greeting', greeting]);
     for (const [from, text] of sources) {
         const p = placeIn(text);
+        if (p && bull && ['the Scene sheet', 'the greeting'].includes(from) && p.facts.owner === 'yours' && yourWord(text, p.words)) return { ...p, facts: { ...p.facts, owner: 'his' }, from, known: true };
         if (p) return { ...p, from, known: true };
     }
     return { words: '', from: 'nothing', known: false, facts: F({ owner: 'unknown' }) };
+}
+/** The place's own words in a text come with "your" just before them (second person: the man the text speaks to) */
+function yourWord(text, words) {
+    const t = String(text ?? '').toLowerCase();
+    const at = t.lastIndexOf(String(words ?? '').toLowerCase());
+    return at >= 0 && /\byour\b/.test(t.slice(Math.max(0, at - 25), at + String(words).length + 5)) && !/\b(?:my|our|mine)\b/.test(t.slice(Math.max(0, at - 25), at));
 }
 /** Her own limits about places, from her Rules: no sex in your shared bed or home */
 export function placeLimits(rules) {
@@ -430,6 +437,8 @@ export function seedLedger(deck, card, { rng, greeting = -1 }) {
     // (before: with the man of the greeting's story, his once he is the man of a meeting; until then only the weight)
     for (const k of otherDone) Object.assign(L[k], { other: true, firstWith: L[k].firstWith ?? 'other', source: 'greeting', before: true });
     const never = card.bare === 'no';
+    // (a Bull card whose own rule is bare once her condition is met: past their first time, that time was without a condom)
+    if (card.bull && card.bare === 'agreed-if' && otherDone.includes('sex-condom') && !otherDone.includes('sex-bare')) Object.assign(L['sex-bare'], { other: true, firstWith: L['sex-bare'].firstWith ?? 'other', source: 'greeting', before: true });
     Object.assign(L['sex-bare'], { agreed: never ? false : null, condition: card.bareCondition ?? '', met: [] });
     if (never || card.bareCondition) L['sex-bare'].source = 'rules';
     L['finish-inside'].agreed = never ? false : null;
@@ -503,7 +512,7 @@ function manEntry(L, k, key) {
  * What she did before this chat (its greeting's story) is the greeting's man's: given to him when he is the man of a
  * meeting (called only then). Until then, and for history no man can be named for, it only makes a first lighter.
  */
-export function assignHistory(L, key) {
+export function assignHistory(L, key, card = null) {
     const got = [];
     if (!goodKey(key)) return got;
     for (const k of LEDGER) {
@@ -514,6 +523,8 @@ export function assignHistory(L, key) {
         Object.assign(manEntry(L, k, key), { done: true, source: 'greeting', wellMeetings: 1, meetings: 1 });
         got.push(k);
     }
+    // (a Bull card whose own rule is bare once her condition is met: the greeting's man met it, as their history says)
+    if (card?.bull && card.bare === 'agreed-if' && got.includes('sex-bare')) L['sex-bare'].met = [...new Set([...(Array.isArray(L['sex-bare'].met) ? L['sex-bare'].met : []), key])];
     return got;
 }
 /**
@@ -1164,7 +1175,7 @@ export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, m
     let fin = pick(finishes.filter(o => how === 'all' ? (bareOk || plain(o)) : plain(o)), rng);
     const wantsBare = how === 'all' && !!fin && (BARE_RX.test(fin) || INSIDE_RX.test(fin));
     // allowed with him and raised by you: tonight is without, whatever finish she wants
-    const bare = how === 'all' && bareFree && (wantsBare || raised);
+    const bare = how === 'all' && bareFree && (wantsBare || raised || (leeway && card.bull && met));
     let bareAsk = false;
     if (how === 'all' && !bare && !bareClosed && (raised || wantsBare)) bareAsk = true;
     if (bareAsk) beats.push({ kind: 'bare', item: { id: 'bare', text: '' }, min: 1, tag: null });
@@ -3133,7 +3144,7 @@ function openingNote(deck, card, state, { greeting = '', user = '', alt = false,
     const named = (card.men ?? []).map(m => m.name).filter(x => x && new RegExp(`\\b${esc(x)}\\b`).test(String(greeting ?? '')));
     const key = card.bull ? 'you' : (named.length === 1 ? named[0] : null);
     const L = structuredClone(state.arc.ledger);
-    if (key) assignHistory(L, key);
+    if (key) assignHistory(L, key, card);
     // whom she would ask about: the one man of hers your message names, else the greeting's man unless your message names
     // another of hers; else no name rather than the wrong one
     const inYours = card.bull ? [] : (card.men ?? []).map(m => m.name).filter(x => x && new RegExp(`\\b${esc(x)}\\b`, 'i').test(String(user ?? '')));
@@ -3141,7 +3152,8 @@ function openingNote(deck, card, state, { greeting = '', user = '', alt = false,
     // as the next meeting will see it: a yes was for one night, and a new meeting starts with none
     const arc = { ...state.arc, ledger: L, yes: {} };
     const need = (x, kk) => askNeed(arc, x, kk, { card });
-    const said = (x) => { const w = W.items[x] ?? x; return card.bull ? w.replace(/\bhim\b/g, 'you').replace(/\bhis\b/g, 'your') : w; };
+    // (a Bull card whose own rule is bare with a man who met her condition, and you did: sex, not sex with a condom)
+    const said = (x) => { const w = x === 'sex-condom' && card.bull && card.bare === 'agreed-if' && key && metCondition(L, key) ? 'sex' : (W.items[x] ?? x); return card.bull ? w.replace(/\bhim\b/g, 'you').replace(/\bhis\b/g, 'your') : w; };
     const list = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}` : xs[0] ?? '');
     const isAre = (xs) => (xs.length > 1 ? 'are' : 'is');
     // what the greeting's story put behind her with him: settled (no need to ask), fine from now on, or a light check (never
@@ -3288,7 +3300,7 @@ function startMeeting(deck, card, state, { rng, messageId, midScene, recent = []
     state.man = state.men[key];
     // what she did with another man before the chat (its greeting) is his only when he is the man of the greeting's story
     // (on a Bull card, you); otherwise it only makes a first lighter
-    if (greetingMan && key === greetingMan) assignHistory(state.arc.ledger, key);
+    if (greetingMan && key === greetingMan) assignHistory(state.arc.ledger, key, card);
     // a yes is for tonight, and so is your raising bare: a new meeting starts with neither (your no to an act stays with
     // that man, in her history, until her next question about it gets a clear yes; only tonight's closing of it goes)
     state.arc.yes = {};
