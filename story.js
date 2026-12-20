@@ -1710,7 +1710,10 @@ function askStep(deck, plan, arc, beat, { outcome, messageId, rng, bull, clock =
     const askedBefore = beat.asked === true;
     if (outcome?.asked === beat.first) beat.asked = true;
     else if (outcome && earlier === 0) beat.asked = false;
-    if (beat.again && shown(plan, beat.first) && outcome?.answer?.about !== beat.first) {
+    // Bull: she asked him in this reply and his answer, given in the note, is a no or not yet: kept as every no is (below),
+    // even when the act was already seen tonight; never passed as crossed or told
+    const bullNo = bull && !beat.toUser && !beat.follow && outcome?.asked === beat.first && ['no', 'notyet'].includes(heldAnswer(beat.first, beat.partner?.answer ?? 'notyet'));
+    if (beat.again && shown(plan, beat.first) && outcome?.answer?.about !== beat.first && !bullNo) {
         // it happened again before she checked: nothing to confess, it was not new with him; passed as crossed
         beat.answer = 'crossed';
         beat.done = messageId;
@@ -1730,7 +1733,9 @@ function askStep(deck, plan, arc, beat, { outcome, messageId, rng, bull, clock =
     }
     let answer = null;
     if (bull && !beat.toUser) {
-        if (shown(plan, beat.first)) { tell(plan, beat, messageId); return 'told'; }
+        if (shown(plan, beat.first) && !bullNo) { tell(plan, beat, messageId); return 'told'; }
+        // (already seen when she asked: her telling you once she is with you is not owed for it, as when it was passed as told)
+        if (shown(plan, beat.first)) beat.wasSeen = true;
         if (outcome?.asked === beat.first) answer = beat.partner?.answer ?? 'notyet';
     } else {
         // your own answer, after she has asked (the sheet said so), about exactly that; for the heaviest questions only once
@@ -2127,9 +2132,11 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     }
     const slot = plan.photos?.[beat.kind];
     if (slot && !hold) parts.push(photoLine(slot, v, mode));
-    // a colour line that names an act you said no to with him (tonight, or before and not asked again since) is left out
+    // a colour line that names an act you said no to with him (tonight, or before and not asked again since) is left out,
+    // wherever it sits: also first, where it stands when the beat has no line of its own (only colour lines ever go here;
+    // the guard and the close always follow, so the note is never empty)
     const refused = refusedRx(state);
-    if (refused) for (let i = parts.length - 1; i >= 1; i--) if (parts[i]?.drop !== undefined && refused.test(parts[i].drop)) parts.splice(i, 1);
+    if (refused) for (let i = parts.length - 1; i >= 0; i--) if (parts[i]?.drop !== undefined && refused.test(parts[i].drop)) parts.splice(i, 1);
     // under the word cap, what goes first: the colour lines (nerves, favourites, him; last first), then tonight's plain lines,
     // then the kept lines (the wait, what is no answer, what she tells). Kept in full: the first line (the beat or her
     // question), what must stay (his answer, her own condition, how it is done tonight), the line that keeps your steering,
@@ -2382,7 +2389,7 @@ function tellLine(deck, card, state, beat, v) {
  */
 function arrivalTell(deck, card, state, v) {
     const plan = state.plan;
-    const b = plan.beats.find((x, i) => i < plan.at && x.kind === 'ask' && x.way?.pos === 'before' && x.asked === true && !x.toldYou && ['yes', 'only-if', 'no', 'notyet'].includes(x.answer));
+    const b = plan.beats.find((x, i) => i < plan.at && x.kind === 'ask' && x.way?.pos === 'before' && x.asked === true && !x.toldYou && !x.wasSeen && ['yes', 'only-if', 'no', 'notyet'].includes(x.answer));
     // she asks him about it again tonight (your pin planned the night anew): that ask is what she tells; nothing is carried
     if (b && plan.beats.some((x, i) => i >= plan.at && x.kind === 'ask' && x.first === b.first && x.done === null)) { b.toldYou = true; return ''; }
     if (plan.beats[plan.at]?.kind === 'ask' && plan.heldAt !== plan.at) return '';
