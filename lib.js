@@ -1859,9 +1859,10 @@ const WEARS_NOTHING = /^\W*(?:(?:completely|fully|entirely|totally|stark|now)\s+
  * field. The latest one wins.
  * @param {{ value: Record<string, any>, messageId: number }[]} values From findTrackerValues
  * @param {string[]} names The person's names (see getNameVariants)
+ * @param {RegExp} [field] The field's name: clothing, or another (findHairNote)
  * @returns {string} '' when the notes don't say
  */
-export function findClothingNote(values, names) {
+export function findClothingNote(values, names, field = /^(?:clothing|clothes|attire|wearing|outfit)$/i) {
     const wanted = names.map(name => String(name).trim().toLowerCase()).filter(Boolean);
     let best = { text: '', messageId: -1 };
     const visit = (node, messageId, depth) => {
@@ -1870,7 +1871,7 @@ export function findClothingNote(values, names) {
         }
         const name = typeof node.name === 'string' ? node.name.trim().toLowerCase() : '';
         if (name && wanted.some(want => want === name || name.startsWith(`${want} `) || want.startsWith(`${name} `))) {
-            const [, text] = Object.entries(node).find(([key, field]) => typeof field === 'string' && field.trim() && /^(?:clothing|clothes|attire|wearing|outfit)$/i.test(key)) ?? [];
+            const [, text] = Object.entries(node).find(([key, value]) => typeof value === 'string' && value.trim() && field.test(key)) ?? [];
             if (text && messageId > best.messageId) {
                 best = { text: text.trim(), messageId };
             }
@@ -1883,6 +1884,17 @@ export function findClothingNote(values, names) {
         visit(entry.value, entry.messageId, 0);
     }
     return best.text;
+}
+
+/**
+ * How someone's hair is worn now, from a sheet or tracker module about the scene (the Scene sheet's hair field: "high
+ * ponytail, neat", "down, messy"). The latest one wins.
+ * @param {{ value: Record<string, any>, messageId: number }[]} values From findTrackerValues
+ * @param {string[]} names The person's names (see getNameVariants)
+ * @returns {string} '' when the notes don't say
+ */
+export function findHairNote(values, names) {
+    return findClothingNote(values, names, /^(?:hair|hairstyle)$/i);
 }
 
 /**
@@ -5993,6 +6005,193 @@ export function looseHair(prompt, description = '') {
     const sentence = (start < 0 ? [] : all.slice(start)).map(piece => piece.replace(intoSaid, 'down').replace(withSaid, '')
         .replace(tiedSaid, match => (/^her\b/i.test(match) ? 'her hair' : 'hair')).replace(/\s{2,}/g, ' ').trim()).filter(Boolean);
     return { prompt: [...kept, ...sentence].join(', '), negative: tied };
+}
+
+/**
+ * One way a card's character wears her hair (see readCardHair): its name, its tags, and the kind of hairstyle they are
+ * @typedef {{ name: string, tags: string[], kind: string }} HairState
+ * @typedef {{ states: HairState[], default: string }} HairStates
+ */
+
+/** Hairstyles by kind, for telling which of her states the story's hair is (the first named wins) */
+const HAIR_KINDS = /** @type {[string, RegExp][]} */ ([
+    ['ponytail', /\bponytails?\b/i],
+    ['bun', /\b(?:buns?|updo|half updo|chignon|top ?knot)\b/i],
+    ['braid', /\b(?:braids?|braided|plaits?|plaited)\b/i],
+    ['twintails', /\b(?:twintails|twin tails|pigtails)\b/i],
+    ['towel', /\b(?:hair in a towel|towel on head|hair towel|towel turban)\b/i],
+    ['clip', /\b(?:claw clip|clipped up|hair clipped)\b/i],
+]);
+/** A tag that is a way of wearing the hair, not a thing named after one ("braided bracelet") */
+const HAIR_STYLE_TAG = /^(?:[\w-]+ ){0,2}(?:ponytails?|twintails|twin tails|pigtails|braids?|plaits?|buns?|updo|chignon|top ?knot)$|^(?:hair in a towel|towel on head|hair towel|towel turban|claw clip|hair clipped up)$/i;
+/** The same in words, in a description or the scene notes (a "cinnamon bun" or a "braided bracelet" is no hairstyle) */
+const HAIR_KINDS_SAID = /** @type {[string, RegExp][]} */ ([
+    ['ponytail', /\bponytails?\b/i],
+    ['bun', /\b(?:messy|top|high|low|tight|loose|neat|hair) bun\b|\bhair\b[^.;,]{0,25}\bbun\b|\bbun\b[^.;,]{0,10}\bhair\b|\b(?:updo|chignon|top ?knot)\b/i],
+    ['braid', /\bbraid(?:s|ed)?\b(?![^.;,]{0,12}\b(?:bracelets?|leather|straps?|rugs?|bread|belt))|\bplait(?:s|ed)?\b/i],
+    ['twintails', /\b(?:twintails|twin tails|pigtails)\b/i],
+    ['towel', /\b(?:hair|head)\b[^.;,]{0,25}\btowel\b|\btowel\b[^.;,]{0,15}\b(?:hair|head)\b/i],
+    ['clip', /\bclaw clip\b|\bclipped up\b/i],
+]);
+/** Tied, without saying how: her one tied state */
+const HAIR_UP_ANY = /^(?:hair up|tied hair|hair tied|hair tied up|tied up|hair pulled back|pulled back)$/i;
+/** Down, as a tag: let down, or as bed or the shower leaves it */
+const HAIR_DOWN_TAG = /^(?:hair down|loose hair|let down hair|unbound hair|bedhead|wet hair)$/i;
+/** ...and as the tags that say it's worn down, which go when she wears it another way (not bedhead or wet hair, which a
+ * ponytail can be too) */
+const HAIR_DOWN_STYLE = /^(?:hair down|loose hair|let down hair|unbound hair)$/i;
+/** The scene notes' words for it: "down, messy", "high ponytail", "wet, in a towel" */
+const HAIR_DOWN_SAID = /\b(?:down|loose|unbound|let down|undone|wet)\b/i;
+const HAIR_UP_SAID = /\b(?:tied (?:up|back)|pulled back|up)\b/i;
+
+/**
+ * The kind of hairstyle some tags give: the first tied style named (ponytail, bun, braid, twintails, a towel, a clip),
+ * else "up" for tied without saying how, else "down"; '' when they say nothing of it (messy hair alone says nothing).
+ * @param {string[]} tags
+ * @returns {string}
+ */
+function hairKind(tags) {
+    for (const [kind, style] of HAIR_KINDS) {
+        if (tags.some(tag => HAIR_STYLE_TAG.test(tag) && style.test(tag))) {
+            return kind;
+        }
+    }
+    return tags.some(tag => HAIR_UP_ANY.test(tag)) ? 'up' : tags.some(tag => HAIR_DOWN_TAG.test(tag)) ? 'down' : '';
+}
+
+/**
+ * How a card's own character wears her hair, by state: data.extensions.phone_photos.base.hair, such as
+ * { "up": "high ponytail", "down": "hair down, hair over one eye", "default": "up" }. Each state is tags (cleaned as an
+ * avoid list's are: letters, digits, spaces, hyphens, apostrophes, underscores, at most 8 of up to five words, no people
+ * count or rating) and must say a hairstyle (a ponytail, a bun, braids, hair down…); one state per kind of hairstyle, at
+ * most four. "default" names the state for a picture whose story says nothing of her hair. Anything else is ignored;
+ * null when there's no usable state, and then nothing about her hair changes.
+ * @param {unknown} looks What the card carries for its character (data.extensions.phone_photos.base)
+ * @returns {HairStates | null}
+ */
+export function readCardHair(looks) {
+    /** @type {any} */
+    const given = looks && typeof looks === 'object' && !Array.isArray(looks) ? looks.hair : null;
+    if (!given || typeof given !== 'object' || Array.isArray(given)) {
+        return null;
+    }
+    /** @type {HairState[]} */
+    const states = [];
+    for (const [key, value] of Object.entries(given)) {
+        const name = String(key).trim().toLowerCase();
+        if (name === 'default' || !name || typeof value !== 'string' || states.length >= 4) {
+            continue;
+        }
+        const tags = [...new Set(value.split(/[,\r\n]+/).map(tag => tag.trim().replace(/\s+/g, ' ').toLowerCase()))]
+            .filter(tag => tag && tag.length <= CARD_AVOID_MAX.chars && tag.split(' ').length <= CARD_AVOID_MAX.words && CARD_AVOID_TAG.test(tag) && !COUNT_TAG.test(tag) && !RATING_TAG.test(tag))
+            .slice(0, 8);
+        const kind = hairKind(tags);
+        if (kind && !states.some(state => state.kind === kind || state.name === name)) {
+            states.push({ name, tags, kind });
+        }
+    }
+    if (!states.length) {
+        return null;
+    }
+    const wanted = typeof given.default === 'string' ? given.default.trim().toLowerCase() : '';
+    return { states, default: states.some(state => state.name === wanted) ? wanted : '' };
+}
+
+/**
+ * Looks without her hair states' tags (readCardHair): a "hair over one eye" of her hair worn down is no fringe of hers, so
+ * the card's own fringe or the Looks sheet's, filled in where her base prompt has none, never pins it into every picture.
+ * @param {{ base: string, undressed: string }} looks
+ * @param {HairStates} hair
+ * @returns {{ base: string, undressed: string }}
+ */
+export function withoutHairStates(looks, hair) {
+    const states = new Set(hair.states.flatMap(state => state.tags));
+    return { ...looks, base: splitTags(looks.base).filter(tag => !states.has(tag.toLowerCase())).join(', ') };
+}
+
+/**
+ * Which of her hair states a picture has, from what is known of the scene, in the order the writer is told to read it:
+ * the photo's description (her hair said to be loose, or a style named), her outfit line for this picture (the hair
+ * the chat tracks with her outfit), her hair in the scene notes, the picture's own hairstyle tags, and her card's
+ * default when none of them says. A hairstyle that is none of her states (a bun when hers are a ponytail and down, a
+ * towel): no state, and the story's own hair stays.
+ * @param {HairStates} hair
+ * @param {{ description?: string, outfit?: string, note?: string, prompt?: string }} said outfit: her outfit line; note: her
+ *   hair in the scene notes (findHairNote); prompt: the picture's prompt as it stands, for its hairstyle tags
+ * @returns {{ state: HairState | null, kind: string, from: string }}
+ */
+export function hairStateFor(hair, { description = '', outfit = '', note = '', prompt = '' } = {}) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = (start < 0 ? all : all.slice(0, start)).map(tag => tag.toLowerCase());
+    const text = String(description ?? '');
+    const noteText = String(note ?? '');
+    const sources = /** @type {[string, string][]} */ ([
+        ['the description', HAIR_LOOSE.test(text) ? 'down' : HAIR_KINDS_SAID.find(([, style]) => style.test(text))?.[0] ?? ''],
+        ['her outfit line', hairKind(splitTags(outfit).map(tag => tag.toLowerCase()))],
+        // (the notes' hair field is about nothing else: "in a bun", "wet, in a towel" are hers)
+        ['the scene notes', [...HAIR_KINDS_SAID, ['bun', /\bbuns?\b/i], ['towel', /\btowel\b/i], ['clip', /\bclip(?:ped)?\b/i]].find(([, style]) => style.test(noteText))?.[0]
+            ?? (HAIR_DOWN_SAID.test(noteText) ? 'down' : HAIR_UP_SAID.test(noteText) ? 'up' : '')],
+        ['the picture\'s tags', hairKind(tags)],
+    ]);
+    const found = sources.find(([, kind]) => kind);
+    if (!found) {
+        const state = hair.states.find(own => own.name === hair.default) ?? null;
+        return { state, kind: state?.kind ?? '', from: state ? 'her card\'s default' : '' };
+    }
+    const [from, kind] = found;
+    const tied = hair.states.filter(own => own.kind !== 'down');
+    // (tied without saying how is her tied state when she has one; tied a way she has no state for, her "up" if that's
+    // what her tied state says)
+    const state = hair.states.find(own => own.kind === kind)
+        ?? (kind === 'up' && tied.length === 1 ? tied[0] : null)
+        ?? (kind !== 'down' && kind !== 'up' ? hair.states.find(own => own.kind === 'up') ?? null : null);
+    return { state, kind, from };
+}
+
+/**
+ * A prompt with her hair in the state chosen (hairStateFor): that state's tags in, after her own tags or where her
+ * hair was, and the other states' tags and any other way of wearing it out (a stray "hair over one eye" beside her
+ * ponytail, a "ponytail" when her hair is down, a "low ponytail" where hers is high), so only one of her states is in
+ * it. Her hair's state (messy, wet) stays. A fringe tag of a state ("hair over one eye") only where her face is in it.
+ * No state chosen: the prompt as it was, byte for byte.
+ * @param {string} prompt
+ * @param {HairStates} hair
+ * @param {{ state: HairState | null, kind: string, from: string }} choice
+ * @param {{ own?: string[], faceOut?: boolean, add?: boolean, name?: string }} [her] own: her own tags (base prompt,
+ *   outfit), for where the state goes; faceOut: her face isn't in it; add: her hair is in the picture, so the state's tags
+ *   go in (else only the others go out); name: hers, for the trace
+ * @returns {{ prompt: string, why: string[] }}
+ */
+export function wearHairState(prompt, hair, choice, { own = [], faceOut = false, add = true, name = '' } = {}) {
+    if (!choice.state) {
+        return { prompt: String(prompt ?? ''), why: [] };
+    }
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const rest = start < 0 ? [] : all.slice(start);
+    const chosen = new Set(choice.state.tags);
+    const others = new Set(hair.states.filter(state => state !== choice.state).flatMap(state => state.tags).filter(tag => !chosen.has(tag)));
+    // Another way of wearing it: tied any way that isn't hers (another style, or hers another way: a low ponytail where
+    // hers is high), or down when hers isn't
+    const otherStyle = (/** @type {string} */ tag) => !chosen.has(tag) && (HAIR_STYLE_TAG.test(tag) || HAIR_UP_ANY.test(tag)
+        || (choice.state?.kind !== 'down' && HAIR_DOWN_STYLE.test(tag)));
+    const out = tags.filter(tag => others.has(tag.toLowerCase()) || otherStyle(tag.toLowerCase()));
+    const at = tags.findIndex(tag => out.includes(tag));
+    const kept = tags.filter(tag => !out.includes(tag));
+    const wanted = add ? choice.state.tags.filter(tag => !kept.some(other => other.toLowerCase() === tag) && !(faceOut && FRINGE.test(tag))) : [];
+    if (wanted.length) {
+        const mine = new Set(own.map(tag => tag.toLowerCase()));
+        const removedBefore = at < 0 ? -1 : tags.slice(0, at).filter(tag => !out.includes(tag)).length;
+        const last = kept.findLastIndex(tag => mine.has(tag.toLowerCase()));
+        kept.splice(removedBefore >= 0 ? removedBefore : last >= 0 ? last + 1 : kept.length, 0, ...wanted);
+    }
+    if (!out.length && !wanted.length) {
+        return { prompt: String(prompt ?? ''), why: [] };
+    }
+    const changes = [wanted.length ? `in ${wanted.join(', ')}` : '', out.length ? `out ${out.join(', ')}` : ''].filter(Boolean).join('; ');
+    return { prompt: [...kept, ...rest].join(', '), why: [`${name ? `${name}'s` : 'Her'} hair ${choice.state.name} (${choice.from === 'her card\'s default' ? choice.from : `from ${choice.from}: ${choice.kind}`}): ${changes}`] };
 }
 
 /**

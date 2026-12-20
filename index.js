@@ -211,6 +211,12 @@ import {
     cardAvoidApplies,
     keepOutCardAvoid,
     seenMarks,
+    readCardHair,
+    hairStateFor,
+    wearHairState,
+    withoutHairStates,
+    findHairNote,
+    sceneFacts,
     replaceMarkersInHtml,
     splitUndressedLooks,
     takeCameraLine,
@@ -1527,8 +1533,8 @@ function writeBasePrompt(subject, style) {
  * An added character in a picture: their base prompt, and the outfit from their latest picture before it.
  * undressed: what only shows undressed; framing: how much of them the description puts in the picture
  * (a hand, when it names only their hand), unless the writer's outfit line for them says; avoid: for a card's own
- * character, the tags her card keeps out of her pictures (readCardAvoid)
- * @typedef {{ avatar: string, name: string, prompt: string, undressed?: string, outfit: string, framing?: import('./lib.js').Framing, safe?: boolean, avoid?: string[] }} PictureBase
+ * character, the tags her card keeps out of her pictures (readCardAvoid); hair: how she wears her hair, by state (readCardHair)
+ * @typedef {{ avatar: string, name: string, prompt: string, undressed?: string, outfit: string, framing?: import('./lib.js').Framing, safe?: boolean, avoid?: string[], hair?: import('./lib.js').HairStates }} PictureBase
  */
 
 /**
@@ -1758,15 +1764,19 @@ async function getPictureBases(marker, message, style, onStage) {
         // there is for someone made up
         // (a base prompt written on its own before the card carried a fringe gets the card's: never one typed by hand)
         const entry = settings.basePrompts[subject.key];
-        const fringed = prompt && entry?.auto && !entry.typed?.[style] ? withCarriedFringe(prompt, readCarriedLooks(subject.looks, style)) : prompt;
-        const looks = prompt ? fillFromLooks(fringed, undressed, own, style) : { base: own?.base ?? '', undressed: own?.undressed ?? '' };
+        // (her hair states, base.hair, are no fringe of hers: neither the card's fringe nor the Looks sheet's pins one of
+        // them into every picture; the hairState step puts in the one the scene has)
+        const hair = subject.kind ? null : readCardHair(subject.looks);
+        const unpinned = (/** @type {{ base: string, undressed: string } | null} */ given) => (hair && given ? withoutHairStates(given, hair) : given);
+        const fringed = prompt && entry?.auto && !entry.typed?.[style] ? withCarriedFringe(prompt, unpinned(readCarriedLooks(subject.looks, style))) : prompt;
+        const looks = prompt ? fillFromLooks(fringed, undressed, unpinned(own), style) : { base: own?.base ?? '', undressed: own?.undressed ?? '' };
         // Someone else the description names only by a part of them shows only that: their hand ("Daniel's
         // hand"), or their body without the face ("Daniel's neck"); the writer's outfit line can say otherwise
         const how = subject.key === sender?.avatar ? '' : howNamed(marker.description, getNameVariants(subject.name));
         const framing = how === 'hand' ? 'hand' : how === 'body' ? 'body' : '';
         // What a card's own character's card keeps out of her pictures (not a side character's, nor you)
         const avoid = subject.kind ? [] : readCardAvoid(subject.looks);
-        return { avatar: subject.key, name: subject.name, prompt: looks.base, undressed: looks.undressed, outfit, ...(framing ? { framing } : {}), ...(neverExplicit(subject) ? { safe: true } : {}), ...(avoid.length ? { avoid } : {}) };
+        return { avatar: subject.key, name: subject.name, prompt: looks.base, undressed: looks.undressed, outfit, ...(framing ? { framing } : {}), ...(neverExplicit(subject) ? { safe: true } : {}), ...(avoid.length ? { avoid } : {}), ...(hair ? { hair } : {}) };
     };
     const bases = found.map(toBase).filter(base => base !== null);
     // The sender, when her own photo neither names her nor speaks as her ("a small hand around his cock"): the writer's
@@ -2255,6 +2265,30 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['colorsFromMessage', prompt => colorsFromMessage(prompt, marker.description, { his: bases.filter(base => guessGender(base.prompt) === 'male').flatMap(base => [wearing[base.avatar] ?? '', base.outfit ?? '']).join(', ') })],
             // Her hair down when the description says so, over the style her looks give
             ['looseHair', prompt => looseHair(prompt, marker.description)],
+            // Her hair in the one of her card's states (base.hair) the scene has: from the description, her outfit line, her
+            // hair in the scene notes or the picture's own hairstyle tags, else her card's default; its tags in, the other
+            // states' and any other way of wearing it out. A hairstyle that is none of hers (a bun, a towel) stays as the
+            // story has it. Only with no one else of her sex in it: a tag can't be aimed at one of two women
+            ['hairState', (prompt) => {
+                const drawn = (/** @type {PictureBase} */ base) => !['out', 'hand'].includes(framing[base.avatar] ?? '');
+                const her = bases.find(base => base.hair && drawn(base));
+                if (!her?.hair) {
+                    return null;
+                }
+                const sex = guessGender(her.prompt) === 'male' ? 'male' : 'female';
+                const counted = sex === 'male' ? /(?:^|,)\s*(?:[2-9]|\d{2,})\+?\s*boys\b|(?:^|,)\s*multiple boys\s*(?:,|$)/i : /(?:^|,)\s*(?:[2-9]|\d{2,})\+?\s*girls\b|(?:^|,)\s*multiple girls\s*(?:,|$)/i;
+                if (bases.some(other => other !== her && drawn(other) && (guessGender(other.prompt) === 'male' ? 'male' : 'female') === sex) || counted.test(prompt) || (sex === 'female' && women >= 2)) {
+                    return null;
+                }
+                const outfit = String((written || saysWhatsWorn(marker.description) ? wearing[her.avatar] : her.outfit) ?? '');
+                const choice = hairStateFor(her.hair, { description: marker.description, outfit, note: findHairNote(notes, getNameVariants(String(her.name ?? ''))), prompt });
+                const shown = framing[her.avatar] ?? '';
+                // (her own view has her hair only where it shows: its colour or length already in it)
+                const hairTags = splitTagsLower(her.prompt).filter(tag => /\bhair$/.test(tag));
+                const add = ['', 'body', 'back'].includes(shown) || (shown === 'pov' && splitTagsLower(prompt).some(tag => hairTags.includes(tag)));
+                const faceOut = shown !== '' || sceneFacts(prompt, marker.description).herFaceOut;
+                return wearHairState(prompt, her.hair, choice, { own: [...splitTagsLower(her.prompt), ...splitTagsLower(outfit)], faceOut, add, name: String(her.name ?? '') });
+            }],
             // ...without eyes on the camera when hers are closed or on him in a kiss (in the negative then)
             // (a selfie's own tags only when it's taken as one: someone else's photo, a set-down phone or her own eyes took
             // them out again)
