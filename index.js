@@ -5591,6 +5591,7 @@ ${tagFields}
                     A card added here gets a base prompt written from it: how that character always looks.
                     It goes into every picture they're in, word for word, so they look the same each time. Edit it if something's off.
                     A card can carry its own picture tags (data.extensions.phone_photos.base, and .people for its side characters), and then those are used as they are.
+                    Its base can also have avoid, tags that go into the negative prompt (and out of the prompt) whenever that character is in a picture and no other woman is.
                     You get one too, from your persona, when a picture shows you; so do a card's side characters from its lorebook when a picture names them.
                     With the Looks sheet (under Sheets), each chat keeps everyone's looks in tags, starting from these base prompts and filling in what they leave out
                     (chest size from a body sheet, say). Pictures take from it only that: a base prompt is never overridden.
