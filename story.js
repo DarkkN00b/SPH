@@ -2140,7 +2140,9 @@ function owedTelling(deck, card, state, { where = 'home', messageId = null } = {
     const owed = state?.arc?.owed;
     if (!card?.bull || !Array.isArray(owed) || !owed.length) return null;
     const plan = state.plan && !state.plan.over ? state.plan : null;
-    const due = owed.filter(e => obj(e) && LEDGER.includes(e.k) && (where === 'night' ? !!plan && e.n === (plan.n ?? null) : where === 'arrive' ? !!plan && e.n !== (plan.n ?? null) : true));
+    // (with you, never about a step that got a no tonight, yours or his: that she tells him at home)
+    const closedTonight = (k) => (where === 'night' || where === 'arrive') && obj(state.arc?.no) && state.arc.no[k] === true;
+    const due = owed.filter(e => obj(e) && LEDGER.includes(e.k) && !closedTonight(e.k) && (where === 'night' ? !!plan && e.n === (plan.n ?? null) : where === 'arrive' ? !!plan && e.n !== (plan.n ?? null) : true));
     if (!due.length) return null;
     const P = card.partner || 'her boyfriend';
     const v = { she: card.name, partner: P, him: 'you' };
@@ -2218,7 +2220,7 @@ function forbidden(card, state, f) {
     return false;
 }
 /** The note for the next reply: the current moment only, plain story words, under a hundred words, no labels */
-export function composeNote(deck, card, state, { alt = false } = {}) {
+export function composeNote(deck, card, state, { alt = false, noNow = false } = {}) {
     const plan = state.plan;
     const beat = plan?.beats?.[plan.at];
     if (!plan || plan.over || !beat) return '';
@@ -2356,9 +2358,11 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     // a Bull card's leeway: what she still owed her boyfriend from an earlier meeting, told before tonight (in the first note
     // with you that has room for it); and, the nights she tells him the same night, once tonight's steps are through, what
     // she did tonight without asking him first (it counts as told only when its lines are in the note)
-    const carryNow = lee ? owedTelling(deck, card, state, { where: 'arrive', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
+    // (never in the note that takes a no, nor right after your no or stop, nor on a night a no stopped: those wait for home)
+    const quiet = noNow || beat.kind === 'branch' || !!plan.stopBy || plan.noLater === true || plan.noTonight === true || ['no', 'notyet', 'stop', 'stopped'].includes(plan.how);
+    const carryNow = lee && !quiet ? owedTelling(deck, card, state, { where: 'arrive', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
     if (carryNow) parts.splice(1, 0, { must: carryNow.lines.tell, rank: 3, carry: true }, ...(carryNow.lines.you ? [{ keep: carryNow.lines.you, owedYou: true }] : []));
-    const owedNow = lee && plan.tellNight && !hold && ['after', 'later', 'branch'].includes(beat.kind) ? owedTelling(deck, card, state, { where: 'night', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
+    const owedNow = lee && !quiet && plan.tellNight && !hold && ['after', 'later'].includes(beat.kind) ? owedTelling(deck, card, state, { where: 'night', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
     if (owedNow) parts.push({ must: owedNow.lines.tell, rank: 2, owed: true }, ...(owedNow.lines.you ? [{ keep: owedNow.lines.you, owedYou: true }] : []));
     if (!hold && plan.yesFor && beat.kind !== 'ask' && !card.bull) parts.push({ keep: 'She stops at once if your last message does not mean it.' });
     // what happened before she asked: told once, honestly; never beside a question about another first; what was never
@@ -3086,7 +3090,7 @@ function runOnNote(card, state, alt = false, deck = null) {
             : card.bull ? `nothing new with you starts unless she asks ${v.partner} first, and if your message already went there, she goes with you and tells ${v.partner} afterwards`
                 : `nothing new with ${v.him} starts unless she asks you first, and only a clear yes in your own words counts`;
     // the nights she tells him the same night: what she still owes him from tonight
-    const owed = lee && p.tellNight && deck && !stopped ? owedTelling(deck, card, state, { where: 'night', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
+    const owed = lee && p.tellNight && deck && !stopped && p.noTonight !== true ? owedTelling(deck, card, state, { where: 'night', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
     const note = (tell) => `[For this reply only: The reply carries on from your message; ${ask}.${tell} ${GUARD[card.bull ? 'with' : 'away'][k]} ${CLOSE[k]}]`;
     // (her telling only where it fits under a hundred words, with or without what she tells you; else it waits, at home at the latest)
     const full = owed ? [` ${owed.lines.tell}${owed.lines.you ? ` ${owed.lines.you}` : ''}`, ` ${owed.lines.tell}`].find(x => words(note(x)) <= 94) : undefined;
@@ -3568,6 +3572,8 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
         }
         // anywhere else a plain no ends nothing: only the sheet's "left him", your pin or /ppstory end end a meeting
         live.yesFor = null;
+        // (a Bull card's leeway night: after a no or stop of yours, what she tells her boyfriend waits until she is home)
+        if (card.bull && live.leeway) live.noTonight = true;
     }
     if (live && !live.over && (P.end || leftYou(card, user))) { endMeeting(state, 'your message'); state.endedByYou = true; }
     if (live && !live.over && live.at >= live.beats.length) extendLater(deck, card, state, rng);
@@ -3613,7 +3619,7 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
         return homeNote(deck, card, state, rng, !!state.reword);
     }
     followNow(deck, card, state);
-    const note = composeNote(deck, card, state, { alt: !!state.reword });
+    const note = composeNote(deck, card, state, { alt: !!state.reword, noNow: !!no });
     if (state.plan.tellUsed) state.plan.tellNow = [];
     // nothing left in the plan while she is still with him: only what holds at every step, no direction of its own
     return note || runOnNote(card, state, !!state.reword, deck);
