@@ -2336,10 +2336,11 @@ export function composeNote(deck, card, state, { alt = false, noNow = false } = 
     // (a meeting planned since her asks wait for the moment) her question waits as its act would: for the place, and for
     // the moment (see askWaits)
     const waits = plan.moment ? askWaits(deck, card, state, beat, place) : '';
-    // a Bull card's leeway night: her own step beyond a kiss or hands comes only once what comes before it has happened tonight
-    // (her mouth or yours: at least a kiss; sex: more than a kiss); until then it builds slowly, and she moves herself after
+    // a Bull card's leeway night: her own step beyond a kiss or hands comes only once something has actually happened between
+    // you tonight (a kiss at least), and, as her question would, once a closer moment was played or more than a kiss happened;
+    // until then it builds slowly, and she moves herself after
     const tonight = plan.seen ?? [];
-    const readyNow = ['act', 'position'].includes(beat.kind) ? tonight.some(a => a !== 'kiss') : tonight.length > 0;
+    const readyNow = tonight.length > 0 && ((plan.closer ?? 0) > 0 || tonight.some(a => a !== 'kiss'));
     const ownWait = !waits && card.bull && plan.leeway && ['her-mouth', 'his-mouth', 'act', 'position'].includes(beat.kind)
         && ownOpen(plan, beat).some(x => !['kiss', 'hands'].includes(x)) && !readyNow;
     const hold = !!waits || ownWait || !fitBeat(deck, beat, place, limits, mode, plan);
@@ -2349,7 +2350,9 @@ export function composeNote(deck, card, state, { alt = false, noNow = false } = 
     // tonight that she moves toward herself
     const lee = card.bull && !!plan.leeway;
     const ownNow = lee ? ownOpen(plan, beat) : [];
-    const openNow = lee ? stepsOpen(state, beat) : [];
+    // (her own move toward it, also after his yes tonight: past a kiss or hands only once it is ready by what happened tonight;
+    // after your no or stop tonight she starts nothing herself)
+    const openNow = lee && plan.noTonight !== true ? stepsOpen(state, beat).filter(k => readyNow || ['kiss', 'hands'].includes(k)) : [];
     // a beat held for the place doesn't count a turn
     plan.heldAt = hold ? plan.at : null;
     if (waits === 'closer' || ownWait) plan.heldFor = 'closer';
@@ -2467,7 +2470,8 @@ export function composeNote(deck, card, state, { alt = false, noNow = false } = 
         || (beat.kind === 'after' && beat.item?.id === 'am-no-details');
     const carryNow = lee && !quiet ? owedTelling(deck, card, state, { where: 'arrive', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
     if (carryNow) parts.splice(1, 0, { must: carryNow.lines.tell, rank: 3, carry: true }, ...(carryNow.lines.you ? [{ keep: carryNow.lines.you, owedYou: true }] : []));
-    const owedNow = lee && !quiet && plan.tellNight && !hold && ['after', 'later'].includes(beat.kind) ? owedTelling(deck, card, state, { where: 'night', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
+    // (never in the middle of a second round)
+    const owedNow = lee && !quiet && plan.tellNight && !hold && ['after', 'later'].includes(beat.kind) && beat.item?.id !== 'l-second' ? owedTelling(deck, card, state, { where: 'night', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
     if (owedNow) parts.push({ must: owedNow.lines.tell, rank: 2, owed: true }, ...(owedNow.lines.you ? [{ keep: owedNow.lines.you, owedYou: true }] : []));
     if (!hold && plan.yesFor && beat.kind !== 'ask' && !card.bull) parts.push({ keep: 'She stops at once if your last message does not mean it.' });
     // what happened before she asked: told once, honestly; never beside a question about another first; what was never
@@ -3202,10 +3206,11 @@ function runOnNote(card, state, alt = false, deck = null) {
     const v = { him: card.bull ? 'you' : (state.man?.name || 'him'), partner: card.partner || 'her boyfriend' };
     // a night that turned on your no or stop, or on her own no: nothing new starts tonight, and nothing invites a new question
     const p = state.plan;
-    const stopped = !!p && (p.noLater === true || ['no', 'notyet', 'stop', 'stopped', 'bf-first', 'stays-ours'].includes(p.how) || (p.beats ?? []).some(b => b.kind === 'ask' && ['no', 'notyet'].includes(b.answer)));
+    // (a Bull card's leeway night: also after your plain no tonight)
+    const stopped = !!p && (p.noLater === true || ['no', 'notyet', 'stop', 'stopped', 'bf-first', 'stays-ours'].includes(p.how) || (p.beats ?? []).some(b => b.kind === 'ask' && ['no', 'notyet'].includes(b.answer)) || (card.bull && !!p.leeway && p.noTonight === true));
     // a Bull card's leeway night: nothing new starts from her side tonight, said as her own choice (after a no, whose it was)
     const lee = card.bull && !!p?.leeway;
-    const whose = !lee || !stopped ? '' : p.noLater === true || p.stopBy === 'you' ? ' after your no' : p.stopBy === 'bf' ? ` after ${v.partner}'s no` : ' by her own choice';
+    const whose = !lee || !stopped ? '' : p.noLater === true || p.stopBy === 'you' || p.noTonight === true ? ' after your no' : p.stopBy === 'bf' ? ` after ${v.partner}'s no` : ' by her own choice';
     const ask = lee ? `${stopped ? `nothing new starts tonight${whose}` : `she starts nothing new tonight, her own choice, not ${v.partner}'s`}, and if your message already went there, she goes with you and tells ${v.partner} after`
         : stopped ? (card.bull ? `nothing new starts tonight, and if your message already went there, she goes with you and tells ${v.partner} afterwards` : `nothing new with ${v.him} starts tonight`)
             : card.bull ? `nothing new with you starts unless she asks ${v.partner} first, and if your message already went there, she goes with you and tells ${v.partner} afterwards`
