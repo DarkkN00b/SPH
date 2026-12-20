@@ -2204,8 +2204,11 @@ function herMoveLine(deck, k, v) {
  * nothing is owed. commit(): kept as told (only once its lines are in a note), what he said kept for each step.
  */
 function owedTelling(deck, card, state, { where = 'home', messageId = null, max = 3 } = {}) {
-    const owed = state?.arc?.owed;
-    if (!card?.bull || !Array.isArray(owed) || !owed.length) return null;
+    if (!card?.bull || !Array.isArray(state?.arc?.owed) || !state.arc.owed.length) return null;
+    // (what you corrected away, "with you: no", is no longer owed him)
+    state.arc.owed = state.arc.owed.filter(e => !obj(e) || withMan(state.arc.ledger, e.k, 'you')?.done === true);
+    const owed = state.arc.owed;
+    if (!owed.length) return null;
     const plan = state.plan && !state.plan.over ? state.plan : null;
     // (with you, never about a step that got a no tonight, yours or his: that she tells him at home)
     const closedTonight = (k) => (where === 'night' || where === 'arrive') && obj(state.arc?.no) && state.arc.no[k] === true;
@@ -3622,7 +3625,9 @@ function oweTelling(state, plan, outcome, { seen0, firsts, unsettled0, yes, key,
     for (const k of now) {
         const m = withMan(L, k, key);
         const own = plan.own?.[k];
-        if (['yes', 'only-if'].includes(yes[k]) || m?.standing === true || L[k]?.agreed === true) continue;
+        // (his yes tonight, his standing yes or an agreement of theirs; never your own setting in the panel, which says nothing
+        // of what he knows)
+        if (['yes', 'only-if'].includes(yes[k]) || (m?.standing === true && m.by !== 'you') || (L[k]?.agreed === true && L[k].source !== 'you')) continue;
         if (!(firsts.includes(k) || unsettled0.includes(k) || ['own', 'behind', 'bare'].includes(own))) continue;
         if ((state.arc.owed ?? []).some(e => obj(e) && e.k === k)) continue;
         const how = own === 'behind' || (obj(m?.no) && m.no.by === 'bf') ? 'behind' : own === 'bare' || BARE_PAIR.includes(k) ? 'bare' : own === 'own' ? 'own' : 'crossed';
@@ -4094,7 +4099,7 @@ export const PANEL_WORDS = {
         owedBull: 'done; {bf} doesn\'t know yet', behindBull: 'done behind {bf}\'s no; he doesn\'t know yet', toldBull: 'done; told {bf} after', askFirstBull: '{bf}: ask first next time',
         hisNoBull: '{bf} said no; she asks him first', yourNoBull: 'your no stands; she asks you first' },
     told: '{bf} was told after, message {at}',
-    leeway: { own: 'she decides herself; tells {bf} after', behind: 'behind {bf}\'s no; tells him after', bare: 'without a condom only if your message goes there; tells {bf} after', again: 'no check tonight', asks: 'she asks {bf} first' },
+    leeway: { own: 'she decides herself; tells {bf} after', behind: 'behind {bf}\'s no; tells him after', bare: 'without a condom only if your message goes there; tells {bf} after', again: 'no check tonight', asks: 'she asks {bf} first', asksYou: 'she asks you first (your no stands)' },
     standing: { sheet: 'fine from now on: your yes to her question', rolled: 'fine from now on: {bf}\'s answer to her question', you: 'you set it' },
     beats: { arrive: 'she arrives', foreplay: 'closer', 'her-mouth': 'her mouth on him', 'his-mouth': 'his mouth on her', act: 'sex', position: 'another position', twist: 'something goes differently', redirect: 'she says what she wants', finish: 'the finish', after: 'afterwards', branch: 'after an answer', later: 'later', ask: 'a question' },
     asks: { first: 'a question', again: 'a check, again tonight', follow: 'her question, whether it can be fine from now on' },
@@ -4138,7 +4143,7 @@ function allowedWords(card, state, k, key) {
     // a Bull card's leeway: what she still owes him, his "ask me first", whose no it was, and what she told him after
     if (card.bull) {
         const bf = card.partner || 'her boyfriend';
-        const owe = (Array.isArray(state?.arc?.owed) ? state.arc.owed : []).find(e => obj(e) && e.k === k);
+        const owe = (Array.isArray(state?.arc?.owed) ? state.arc.owed : []).find(e => obj(e) && e.k === k && m?.done === true);
         if (owe && m?.done) return fill(owe.how === 'behind' ? W.allowed.behindBull : W.allowed.owedBull, { bf });
         if (m?.askFirst === true) return fill(W.allowed.askFirstBull, { bf });
         if (obj(m?.no) && ['bf', 'you'].includes(m.no.by)) return fill(m.no.by === 'bf' ? W.allowed.hisNoBull : W.allowed.yourNoBull, { bf });
@@ -4176,11 +4181,16 @@ export function panelModel(deck, card, state, { man = null } = {}) {
     if (card.bull) {
         const items = (ks) => [...new Set(ks)].map(k => W.items[k] ?? k).join(', ');
         if (plan?.leeway) {
-            const mine = Object.entries(obj(plan.own) ? plan.own : {}).filter(([, x]) => x !== 'again').map(([k]) => k);
+            // (each step with its own words: her own call, behind his no, going without; she asks him first; she asks you)
+            const own = Object.entries(obj(plan.own) ? plan.own : {}).filter(([, x]) => x !== 'again');
+            const byHow = ['own', 'behind', 'bare'].map(h => [h, own.filter(([, x]) => x === h).map(([k]) => k)]).filter(([, ks]) => ks.length);
             const asked = plan.beats.filter(b => b.kind === 'ask' && !b.again && !b.follow && !b.toUser).map(b => b.first);
-            if (mine.length || asked.length) now.push(`Tonight's new steps with you: ${[mine.length ? `${items(mine)}, ${fill(W.leeway.own, { bf })}` : '', asked.length ? `${items(asked)}, ${fill(W.leeway.asks, { bf })}` : ''].filter(Boolean).join('; ')}.`);
+            const yours = plan.beats.filter(b => b.kind === 'ask' && b.yourNo).map(b => b.first);
+            const parts0 = [...byHow.map(([h, ks]) => `${items(ks)}, ${fill(W.leeway[h], { bf })}`), asked.length ? `${items(asked)}, ${fill(W.leeway.asks, { bf })}` : '', yours.length ? `${items(yours)}, ${W.leeway.asksYou}` : ''].filter(Boolean);
+            if (parts0.length) now.push(`Tonight's new steps with you: ${parts0.join('; ')}.`);
         }
-        const owed = (Array.isArray(state?.arc?.owed) ? state.arc.owed : []).filter(e => obj(e) && LEDGER.includes(e.k));
+        // (what she owes him for something you corrected away is no longer owed)
+        const owed = (Array.isArray(state?.arc?.owed) ? state.arc.owed : []).filter(e => obj(e) && LEDGER.includes(e.k) && withMan(L, e.k, 'you')?.done === true);
         if (owed.length) now.push(`${bf} doesn't know yet about ${items(owed.map(e => e.k))}; she tells him after.`);
     }
     const own = state?.overrides?.ledger ?? {};
@@ -4217,7 +4227,7 @@ export function panelModel(deck, card, state, { man = null } = {}) {
     const planLines = (plan?.beats ?? []).map((b, i) => {
         const told = b.kind === 'ask' ? askTell(deck, card, state, b) : null;
         const ownHere = lee && b.kind !== 'ask' && obj(plan.own) ? crossesOf(b, plan.bare).filter(k => plan.own[k] && plan.own[k] !== 'again') : [];
-        const leeText = ownHere.length ? `; ${ownHere.map(k => W.items[k] ?? k).join(' and ')}: ${fill(W.leeway[plan.own[ownHere[0]]] ?? W.leeway.own, { bf })}` : '';
+        const leeText = ownHere.length ? `; ${ownHere.map(k => `${W.items[k] ?? k}: ${fill(W.leeway[plan.own[k]] ?? W.leeway.own, { bf })}`).join('; ')}` : '';
         const asksText = lee && b.kind === 'ask' && !b.toUser && !b.follow && !b.again ? ` (${fill(W.leeway.asks, { bf })})` : '';
         const what = b.kind === 'ask' ? `${W.asks[b.follow ? 'follow' : b.again ? 'again' : 'first']}: ${W.items[b.first] ?? b.first}${card.bull && !b.toUser ? `, to ${bf}${asksText}${told ? `; ${(tellNo(b) && told.panelNo) || told.panel || 'she tells you'}` : ''}` : ', to you'}` : `${W.beats[b.kind] ?? b.kind}${b.item?.text ? `: ${clean(fill(card.bull ? (b.item.with ?? b.item.text) : b.item.text, { she: card.name, him: cur, partner: bf }), { normal: !card.bull })}` : ''}${leeText}`;
         const held = i === plan.at && plan.heldAt === plan.at ? (plan.heldFor === 'closer' ? ' (waits until it gets closer)' : ' (waits until you are somewhere private)') : (i === plan.at && b.kind === 'ask' && card.bull && !b.toUser ? ` (waits for ${bf}'s answer)` : (i === plan.at && b.kind === 'ask' ? ' (waits for your answer)' : ''));
