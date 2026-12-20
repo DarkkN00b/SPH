@@ -2349,8 +2349,9 @@ export function composeNote(deck, card, state, { alt = false, noNow = false } = 
         // (kept as how it is done tonight is kept: an older card line about asking first must never win over it)
         if (mine.length) parts.push({ must: `Tonight ${leeList(mine)} ${mine.length > 1 ? 'are' : 'is'} her own call; she doesn't ask ${v.partner} first, and she tells ${v.partner} after.`, rank: 1 });
         if (behind.length) parts.push({ must: `Tonight she goes behind ${v.partner}'s no on ${leeList(behind)}, knowing she is breaking it, and she tells ${v.partner} after.`, rank: 1 });
-        // her own move toward a step open tonight: she never waits on your message to lead there
-        const mv = openNow.length && beat.kind !== 'finish' ? herMoveLine(deck, openNow.find(x => x !== 'kiss') ?? openNow[0], v) : '';
+        // her own move toward a step open tonight: she never waits on your message to lead there (later in the night the moment
+        // itself is her asking to stay; no move line beside a line that already says it happens)
+        const mv = openNow.length && !['finish', 'later'].includes(beat.kind) ? herMoveLine(deck, openNow.find(x => x !== 'kiss') ?? openNow[0], v) : '';
         if (mv) parts.push({ keep: mv });
     }
     // asked before she was with you (in the taxi, at your door): she tells you in the first note after it, once, never cut
@@ -2921,7 +2922,8 @@ function extendLater(deck, card, state, rng) {
         if (how) p.own = { ...(obj(p.own) ? p.own : {}), overnight: how };
         else p.beats.push(a);
         p.firsts.push('overnight');
-        add('l-sleep', 'l-wake', 'l-breakfast');
+        // (her own call: before anything says she stays, she asks you plainly and waits for your answer; your no is read there)
+        add(...(how ? ['l-stay-ask'] : []), 'l-sleep', 'l-wake', 'l-breakfast');
     } else if (!morning) add('l-not-staying');
     add('l-goodbye', 'l-way-home');
     return true;
@@ -3576,10 +3578,20 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
             if (!card.bull && b.kind !== 'ask') state.tookBack = takeBackOn(state, crossesOf(b, live.bare));
             if (b.kind !== 'ask') for (const k of new Set([b.tag, b.item?.act].map(a => ledgerItemOf(a, live.bare)).filter(Boolean))) noteRefusal(state.arc, k, live.manKey ?? null, { is: kind, at: messageId, meeting: live.n ?? null, by: card.bull && live.leeway ? 'you' : null });
             stopNight(deck, live, state.arc, 'no', rng, card.bull);
+        } else if (card.bull && live.leeway && no !== 'stop' && b?.kind === 'later' && crossesOf(b, live.bare).length) {
+            // (a Bull card's leeway night) your plain no at a later moment that would bring something (staying the night, another
+            // round): that is off for the night, kept as your no; nothing after it says otherwise
+            for (const k of crossesOf(b, live.bare)) {
+                noteRefusal(state.arc, k, live.manKey ?? null, { is: kind, at: messageId, meeting: live.n ?? null, by: 'you' });
+                dropCrossing(live, k, live.at);
+                if (obj(live.own)) delete live.own[k];
+            }
+            live.turns = 0;
         } else if (no === 'stop') {
             // stop: nothing more is planned; a night together, a second round, an open question about it go
             live.noLater = true;
             live.beats = live.beats.filter((x, i) => i < live.at || !((x.kind === 'later' && (x.item?.where ?? []).includes('private')) || (x.kind === 'ask' && x.first === 'overnight')));
+            if (card.bull && live.leeway && obj(live.own)) delete live.own.overnight;
         }
         // anywhere else a plain no ends nothing: only the sheet's "left him", your pin or /ppstory end end a meeting
         live.yesFor = null;

@@ -2705,6 +2705,16 @@
                 ]
             },
             {
+                "id": "l-stay-ask",
+                "text": "she says she would like to stay the night, asks plainly, and waits for the answer",
+                "with": "she says she would like to stay the night with you, asks you plainly, and waits for your answer",
+                "overnight": true,
+                "asks": true,
+                "where": [
+                    "private"
+                ]
+            },
+            {
                 "id": "l-sleep",
                 "text": "she falls asleep beside him, after texting you goodnight",
                 "with": "she falls asleep beside you, after texting {partner} goodnight",
