@@ -580,8 +580,9 @@ export function noteRefusal(arc, k, key, { is = 'no', at = null, meeting = null,
 function noteYes(L, k, key) {
     const m = withMan(L, k, key);
     if (!m) return;
-    delete m.no;
-    if (m.done) m.asked = 'yes';
+    // (a Bull card: your own no is lifted only by your own yes, never by his)
+    if (m.no?.by !== 'you') delete m.no;
+    if (m.done && !obj(m.no)) m.asked = 'yes';
 }
 /** What a beat needs asked with this man: { k, need } for each act it crosses that needs anything, in order (kiss first) */
 export function needsOf(beat, arc, bare, key, opts = {}) {
@@ -1025,6 +1026,9 @@ const LEE = (deck, k, d) => { const x = Number(deck?.bullLeeway?.[k]); return Nu
  */
 function leewayHow(deck, card, plan, L, f, key, a, rng) {
     if (['bf-first', 'stays-ours'].includes(a?.who)) return null;
+    // your own no stands (only your own yes lifts it): going without is not planned at all tonight; anything else, she asks you
+    if (BARE_PAIR.some(x => withMan(L, x, key)?.no?.by === 'you') && BARE_PAIR.includes(f)) return 'skip';
+    if (withMan(L, f, key)?.no?.by === 'you') return 'askYou';
     if (BARE_PAIR.includes(f)) {
         if (plan.bareBend === undefined) plan.bareBend = bareBend(deck, card, plan, L, key, rng);
         return plan.bareBend ? 'bare' : null;
@@ -1051,6 +1055,27 @@ function bareBend(deck, card, plan, L, key, rng) {
     const no = BARE_PAIR.map(k => withMan(L, k, key)?.no).find(obj);
     if (no) return no.by === 'bf' && no.bend === true && earlierNight(no, plan);
     return rng() < LEE(deck, 'bareBend', 0.1);
+}
+/** Her question to you, a leeway night: your own no to this stands from before, and only your own yes lifts it */
+const yourNoAsk = (a) => ({ ...a, toUser: true, yourNo: true, partner: null, who: 'may-i' });
+/** Her question to you about your earlier no, answered (your clear yes lifts it; then his part as on any step), or not */
+function yourNoAnswered(deck, plan, arc, beat, answer, { rng, messageId }) {
+    const k = beat.first;
+    const key = plan.manKey ?? null;
+    const m = withMan(arc.ledger, k, key);
+    if (answer === 'yes') {
+        if (m && m.no?.by === 'you') { delete m.no; if (obj(m.hisNo)) { m.no = m.hisNo; delete m.hisNo; } }
+        // his part, as on any step of a leeway night: behind his no only as rolled when he said it, else she asks him first
+        // (his no, his "ask me first", or about one step in five), else her own call
+        if (obj(m?.no) && m.no.by === 'bf' && m.no.bend === true && earlierNight(m.no, plan)) plan.own = { ...(obj(plan.own) ? plan.own : {}), [k]: 'behind' };
+        else if (obj(m?.no) || m?.askFirst === true || rng() < LEE(deck, 'askFirst', 0.2)) plan.beats.splice(plan.at, 0, makeAsk(deck, arc.ledger, k, { rng, bull: true, key, leeway: true }));
+        else plan.own = { ...(obj(plan.own) ? plan.own : {}), [k]: 'own' };
+        return 'answered';
+    }
+    // anything else: your no stands; tonight it does not happen
+    noteRefusal(arc, k, key, { is: answer === 'notyet' ? 'notyet' : 'no', at: messageId, meeting: plan.n ?? null, by: 'you' });
+    dropCrossing(plan, k, plan.at);
+    return 'branch';
 }
 /** Her own condition for going without names her boyfriend (he reads, decides, meets the man, hears of it): it involves him */
 function conditionNamesHim(card) {
@@ -1235,6 +1260,8 @@ export function insertAsks(deck, plan, arc, { rng, bull, memory = {}, midScene =
         const a = makeAsk(deck, L, f, { rng, bull, memory, place, early, card, key, again, leeway: lee });
         // a Bull card's leeway: her own call (no question; she tells him after), or she asks him first
         const how = lee ? leewayHow(deck, card, plan, L, f, key, a, rng) : null;
+        if (how === 'skip') return;
+        if (how === 'askYou') { out.push(yourNoAsk(a)); plan.firsts.push(f); return; }
         if (how) {
             plan.own[f] = how;
             if (!again) plan.firsts.push(f);
@@ -1429,11 +1456,12 @@ export function sheetPart(card, state, { userName = '', meeting = true } = {}) {
     }
     const him = card.bull ? you : (state?.man?.name || 'the other man');
     const bf = card.bull ? (card.partner || 'her boyfriend') : you;
-    const asks = card.bull ? bf : you;
+    const toUser = card.bull && state?.plan?.beats?.[state.plan.at]?.toUser === true;
+    // (a Bull card, her question to you: the one she asks is you)
+    const asks = card.bull && !toUser ? bf : you;
     const properties = {
         asked: { type: 'string', description: `If in the latest message she asks ${asks} for a yes to something with ${him} (new with him, again tonight, or from now on): that item; else ""` },
     };
-    const toUser = card.bull && state?.plan?.beats?.[state.plan.at]?.toUser === true;
     if (!card.bull || toUser) {
         const longTerm = !card.bull && state?.plan?.beats?.[state.plan.at]?.follow === true;
         properties.answer = { type: 'object', properties: {
@@ -1846,6 +1874,8 @@ function askStep(deck, plan, arc, beat, { outcome, messageId, rng, bull, clock =
         beat.done = messageId;
         plan.at = plan.beats.indexOf(beat) + 1;
         plan.turns = 0;
+        // (a leeway night: her question to you about your earlier no)
+        if (beat.yourNo) return yourNoAnswered(deck, plan, arc, beat, answer, { rng, messageId });
         if (answer === 'yes') {
             // you said you met it: kept for the chat (only your own words can say so); bare with you is then her arrangement,
             // still asked as a first with you (her boyfriend's answer, rolled), then hers to plan
@@ -2210,7 +2240,10 @@ function owedTelling(deck, card, state, { where = 'home', messageId = null, max 
                 m.askFirst = true;
                 if (obj(m.no) && m.no.by === 'bf') delete m.no;
             } else {
-                m.no = { is: 'no', at: Number.isInteger(messageId) ? messageId : null, meeting: Number.isInteger(e.n) ? e.n : null, by: 'bf', bend: rng() < LEE(deck, 'behindNo', 0.125) * (BARE_PAIR.includes(e.k) ? LEE(deck, 'bareBend', 0.1) : 1) };
+                const his = { is: 'no', at: Number.isInteger(messageId) ? messageId : null, meeting: Number.isInteger(e.n) ? e.n : null, by: 'bf', bend: rng() < LEE(deck, 'behindNo', 0.125) * (BARE_PAIR.includes(e.k) ? LEE(deck, 'bareBend', 0.1) : 1), ...(clockDayOf(state.clock) !== null ? { day: clockDayOf(state.clock) } : {}) };
+                // (your own no stands as it is; his waits behind it and counts once yours is lifted by your own yes)
+                if (obj(m.no) && m.no.by !== 'bf') m.hisNo = his;
+                else m.no = his;
                 delete m.askFirst;
             }
         }
@@ -2719,6 +2752,12 @@ function askLines(deck, card, state, beat, v) {
     const nerves = clean(beat.nerves?.text) || 'nervous but sure';
     const who = clean(fill(item(deck, 'whoFirst', beat.who)?.[card.bull ? 'with' : 'text'], { ...v, what }));
     const cond = beat.first === 'sex-bare' && beat.condition && !beat.toUser ? `Her own condition for it holds, ${condFor(card, beat.condition)}; without it, no.` : '';
+    if (beat.toUser && beat.yourNo) {
+        // your own no from before: she asks you, plainly, once; only your own clear yes lifts it
+        const w = leeWhat(beat.first);
+        if (beat.turns >= 1 && beat.asked !== false) return [`She has asked you whether ${w} is a yes from you now, after your no last time.`, { must: 'Only a clear yes in your own words counts; anything else and tonight it does not happen.' }, { keep: 'Then she waits.' }];
+        return [`Last time it was your no to ${w}; before it again she asks you plainly, once, in her own words, whether it is a yes from you now.`, { keep: 'Only your own clear yes counts; after anything else, tonight it does not happen.' }, { keep: 'Then she waits.' }];
+    }
     if (beat.toUser) {
         return [`Before going without a condom, she asks you once, in her own words, whether you have met her own condition for it, ${condFor(card, beat.condition)}.`,
             { keep: 'Only your own clear yes counts; until then, and after anything else, a condom.' }, { keep: 'Then she waits.' }];
@@ -2958,11 +2997,12 @@ function extendLater(deck, card, state, rng) {
         const a = makeAsk(deck, L, 'overnight', { rng, bull: card.bull, memory: state.memory, place: state.place, card, key, again: askNeed(state.arc, 'overnight', key, { card }) === 'again', leeway: !!p.leeway });
         // (a Bull card's leeway night: staying is mostly her own call, told after)
         const how = card.bull && p.leeway ? leewayHow(deck, card, p, L, 'overnight', key, a, rng) : null;
-        if (how) p.own = { ...(obj(p.own) ? p.own : {}), overnight: how };
-        else p.beats.push(a);
+        const own = how && !['askYou', 'skip'].includes(how);
+        if (own) p.own = { ...(obj(p.own) ? p.own : {}), overnight: how };
+        else p.beats.push(how === 'askYou' ? yourNoAsk(a) : a);
         p.firsts.push('overnight');
         // (her own call: before anything says she stays, she asks you plainly and waits for your answer; your no is read there)
-        add(...(how ? ['l-stay-ask'] : []), 'l-sleep', 'l-wake', 'l-breakfast');
+        add(...(own ? ['l-stay-ask'] : []), 'l-sleep', 'l-wake', 'l-breakfast');
     } else if (!morning) add('l-not-staying');
     add('l-goodbye', 'l-way-home');
     return true;
@@ -4033,7 +4073,7 @@ export const PANEL_WORDS = {
     allowed: { yes: 'fine from now on', tonight: 'asked: yes for tonight', no: 'no', null: 'not asked yet', condition: 'under her condition', again: 'she checks each time', done: 'no need to ask',
         unasked: 'it happened without your yes; she asks first', refused: 'your no stands; she asks first', unaskedBull: 'it happened without {bf}\'s yes; she asks him first', refusedBull: 'a no stands; she asks {bf} first',
         owedBull: 'done; {bf} doesn\'t know yet', behindBull: 'done behind {bf}\'s no; he doesn\'t know yet', toldBull: 'done; told {bf} after', askFirstBull: '{bf}: ask first next time',
-        hisNoBull: '{bf} said no; she asks him first', yourNoBull: 'your no stands; she asks {bf} first' },
+        hisNoBull: '{bf} said no; she asks him first', yourNoBull: 'your no stands; she asks you first' },
     told: '{bf} was told after, message {at}',
     leeway: { own: 'she decides herself; tells {bf} after', behind: 'behind {bf}\'s no; tells him after', bare: 'without a condom only if your message goes there; tells {bf} after', again: 'no check tonight', asks: 'she asks {bf} first' },
     standing: { sheet: 'fine from now on: your yes to her question', rolled: 'fine from now on: {bf}\'s answer to her question', you: 'you set it' },
