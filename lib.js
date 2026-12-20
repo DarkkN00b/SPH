@@ -1859,9 +1859,10 @@ const WEARS_NOTHING = /^\W*(?:(?:completely|fully|entirely|totally|stark|now)\s+
  * field. The latest one wins.
  * @param {{ value: Record<string, any>, messageId: number }[]} values From findTrackerValues
  * @param {string[]} names The person's names (see getNameVariants)
+ * @param {RegExp} [field] The field's name: clothing, or another (findHairNote)
  * @returns {string} '' when the notes don't say
  */
-export function findClothingNote(values, names) {
+export function findClothingNote(values, names, field = /^(?:clothing|clothes|attire|wearing|outfit)$/i) {
     const wanted = names.map(name => String(name).trim().toLowerCase()).filter(Boolean);
     let best = { text: '', messageId: -1 };
     const visit = (node, messageId, depth) => {
@@ -1870,7 +1871,7 @@ export function findClothingNote(values, names) {
         }
         const name = typeof node.name === 'string' ? node.name.trim().toLowerCase() : '';
         if (name && wanted.some(want => want === name || name.startsWith(`${want} `) || want.startsWith(`${name} `))) {
-            const [, text] = Object.entries(node).find(([key, field]) => typeof field === 'string' && field.trim() && /^(?:clothing|clothes|attire|wearing|outfit)$/i.test(key)) ?? [];
+            const [, text] = Object.entries(node).find(([key, value]) => typeof value === 'string' && value.trim() && field.test(key)) ?? [];
             if (text && messageId > best.messageId) {
                 best = { text: text.trim(), messageId };
             }
@@ -1883,6 +1884,17 @@ export function findClothingNote(values, names) {
         visit(entry.value, entry.messageId, 0);
     }
     return best.text;
+}
+
+/**
+ * How someone's hair is worn now, from a sheet or tracker module about the scene (the Scene sheet's hair field: "high
+ * ponytail, neat", "down, messy"). The latest one wins.
+ * @param {{ value: Record<string, any>, messageId: number }[]} values From findTrackerValues
+ * @param {string[]} names The person's names (see getNameVariants)
+ * @returns {string} '' when the notes don't say
+ */
+export function findHairNote(values, names) {
+    return findClothingNote(values, names, /^(?:hair|hairstyle)$/i);
 }
 
 /**
