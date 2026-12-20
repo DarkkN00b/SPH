@@ -2322,10 +2322,12 @@ export function composeNote(deck, card, state, { alt = false, noNow = false } = 
     // (a meeting planned since her asks wait for the moment) her question waits as its act would: for the place, and for
     // the moment (see askWaits)
     const waits = plan.moment ? askWaits(deck, card, state, beat, place) : '';
-    // a Bull card's leeway night: her own step beyond a kiss or hands comes, as her question would, once something closer has
-    // been played since she arrived (one reply that builds; then she moves herself)
-    const ownWait = !waits && card.bull && plan.leeway && plan.moment && ['her-mouth', 'his-mouth', 'act', 'position'].includes(beat.kind)
-        && ownOpen(plan, beat).some(x => !['kiss', 'hands'].includes(x)) && !((plan.closer ?? 0) > 0 || (plan.seen ?? []).some(a => a !== 'kiss'));
+    // a Bull card's leeway night: her own step beyond a kiss or hands comes only once what comes before it has happened tonight
+    // (her mouth or yours: at least a kiss; sex: more than a kiss); until then it builds slowly, and she moves herself after
+    const tonight = plan.seen ?? [];
+    const readyNow = ['act', 'position'].includes(beat.kind) ? tonight.some(a => a !== 'kiss') : tonight.length > 0;
+    const ownWait = !waits && card.bull && plan.leeway && ['her-mouth', 'his-mouth', 'act', 'position'].includes(beat.kind)
+        && ownOpen(plan, beat).some(x => !['kiss', 'hands'].includes(x)) && !readyNow;
     const hold = !!waits || ownWait || !fitBeat(deck, beat, place, limits, mode, plan);
     // the line that names this beat's own item (a favourite of hers is then said right after it, without naming it again)
     let beatLine = null;
