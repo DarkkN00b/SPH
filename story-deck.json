@@ -3010,7 +3010,7 @@
             {
                 "id": "r-not-again",
                 "effect": "notAgain",
-                "with": "{partner} says not again, not {what}, and she accepts it; it ends nothing between them",
+                "with": "{partner} says not again, not {what}, and she accepts it",
                 "weight": 0.3,
                 "when": {
                     "lean": [
@@ -3065,7 +3065,7 @@
             {
                 "id": "r-b-hurt",
                 "effect": "askFirst",
-                "with": "{partner} is hurt and says so, and wants her to ask him first next time about {what}; it ends nothing between them",
+                "with": "{partner} is hurt and says so, and wants her to ask him first next time about {what}",
                 "weight": 1.5,
                 "when": {
                     "lean": [
@@ -3076,7 +3076,7 @@
             {
                 "id": "r-b-not-again",
                 "effect": "notAgain",
-                "with": "{partner} says not again, not {what}, and she accepts it; it ends nothing between them",
+                "with": "{partner} says not again, not {what}, and she accepts it",
                 "weight": 1,
                 "when": {
                     "lean": [

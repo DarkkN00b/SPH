@@ -2136,13 +2136,14 @@ function herMoveLine(deck, k, v) {
  * sentence naming him; otherwise, with you, she tells you what he said or keeps it to herself (askTell's told). null when
  * nothing is owed. commit(): kept as told (only once its lines are in a note), what he said kept for each step.
  */
-function owedTelling(deck, card, state, { where = 'home', messageId = null } = {}) {
+function owedTelling(deck, card, state, { where = 'home', messageId = null, max = 3 } = {}) {
     const owed = state?.arc?.owed;
     if (!card?.bull || !Array.isArray(owed) || !owed.length) return null;
     const plan = state.plan && !state.plan.over ? state.plan : null;
     // (with you, never about a step that got a no tonight, yours or his: that she tells him at home)
     const closedTonight = (k) => (where === 'night' || where === 'arrive') && obj(state.arc?.no) && state.arc.no[k] === true;
-    const due = owed.filter(e => obj(e) && LEDGER.includes(e.k) && !closedTonight(e.k) && (where === 'night' ? !!plan && e.n === (plan.n ?? null) : where === 'arrive' ? !!plan && e.n !== (plan.n ?? null) : true));
+    // (at most three steps at a time, the oldest first, fewer where a note has less room: a telling stays short; the rest comes next)
+    const due = owed.filter(e => obj(e) && LEDGER.includes(e.k) && !closedTonight(e.k) && (where === 'night' ? !!plan && e.n === (plan.n ?? null) : where === 'arrive' ? !!plan && e.n !== (plan.n ?? null) : true)).slice(0, Math.max(1, max));
     if (!due.length) return null;
     const P = card.partner || 'her boyfriend';
     const v = { she: card.name, partner: P, him: 'you' };
@@ -2155,11 +2156,11 @@ function owedTelling(deck, card, state, { where = 'home', messageId = null } = {
     const heavy = pool.reduce((a, e) => (HEAVY_ORDER.indexOf(e.k) > HEAVY_ORDER.indexOf(a.k) ? e : a), pool[0]);
     const restrict = ['askFirst', 'notAgain'].includes(r.effect);
     const ks = [...new Set(due.map(e => e.k))].sort((a, b) => HEAVY_ORDER.indexOf(a) - HEAVY_ORDER.indexOf(b));
-    const how = due.every(e => e.how === 'behind') ? 'behind his no' : due.some(e => e.how === 'behind') ? 'without clearing it with him first, part of it behind his no' : 'without clearing it with him first';
-    const lead = where === 'night' ? `She texts ${P} now about ${leeShort(ks)}, which she did ${how}.`
-        : where === 'arrive' ? `First, by text, she tells ${P} about ${leeShort(ks)}, which she did with you ${how}.`
-            : `She tells ${P} about ${leeShort(ks)}, which she did with you ${how}.`;
-    const what = leeWhat(heavy.k);
+    const how = due.every(e => e.how === 'behind') ? 'done behind his no' : due.some(e => e.how === 'behind') ? 'not cleared with him before, part of it behind his no' : 'not cleared with him before';
+    const lead = where === 'night' ? `She texts ${P} now about ${leeShort(ks)}, ${how}.`
+        : where === 'arrive' ? `First she texts ${P} about ${leeShort(ks)}, ${how}.`
+            : `She tells ${P} about ${leeShort(ks)}, ${how}.`;
+    const what = LEE_SHORT[heavy.k] ?? leeWhat(heavy.k);
     const withYou = where === 'night' || where === 'arrive';
     // what holds you two back she always tells you, naming him (in the same sentence as his reaction); the rest, with you, she
     // tells or keeps (its own roll)
@@ -2359,7 +2360,7 @@ export function composeNote(deck, card, state, { alt = false, noNow = false } = 
     // with you that has room for it); and, the nights she tells him the same night, once tonight's steps are through, what
     // she did tonight without asking him first (it counts as told only when its lines are in the note)
     // (never in the note that takes a no, nor right after your no or stop, nor on a night a no stopped: those wait for home)
-    const quiet = noNow || beat.kind === 'branch' || !!plan.stopBy || plan.noLater === true || plan.noTonight === true || ['no', 'notyet', 'stop', 'stopped'].includes(plan.how);
+    const quiet = noNow || beat.kind === 'branch' || !!plan.stopBy || plan.noLater === true || plan.noTonight === true || ['no', 'notyet'].includes(plan.how);
     const carryNow = lee && !quiet ? owedTelling(deck, card, state, { where: 'arrive', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
     if (carryNow) parts.splice(1, 0, { must: carryNow.lines.tell, rank: 3, carry: true }, ...(carryNow.lines.you ? [{ keep: carryNow.lines.you, owedYou: true }] : []));
     const owedNow = lee && !quiet && plan.tellNight && !hold && ['after', 'later'].includes(beat.kind) ? owedTelling(deck, card, state, { where: 'night', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
@@ -2969,11 +2970,14 @@ function homeNote(deck, card, state, rng, alt = false) {
     const guard = card.bull ? GUARD.with[alt ? 1 : 0] : 'Write her; your words, acts and feelings stay yours. If your message steers elsewhere, follow it.';
     // a Bull card's leeway: what she still owes him she tells him now, at home (under a hundred words: the home moment gives way
     // to it; a telling that still does not fit waits for the next note at home)
-    const owed = card.bull ? owedTelling(deck, card, state, { where: 'home', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
     const mk = (item, tell) => `[For this reply only: ${lead}, ${where}${item ? `; ${t}` : ''}.${tell ? ` ${tell}` : ''} ${guard} ${CLOSE[alt ? 1 : 0]}]`;
-    const fit = owed ? [mk(true, owed.lines.tell), mk(false, owed.lines.tell)].find(x => words(x) <= 94) : null;
-    if (fit) owed.commit();
-    return fit ?? mk(true, '');
+    for (const max of card.bull ? [3, 2, 1] : []) {
+        const owed = owedTelling(deck, card, state, { where: 'home', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null, max });
+        if (!owed) break;
+        const fit = [mk(true, owed.lines.tell), mk(false, owed.lines.tell)].find(x => words(x) <= 94);
+        if (fit) { owed.commit(); return fit; }
+    }
+    return mk(true, '');
 }
 /**
  * Her telling you in the opening note, in short (the deck's askTell item's "opening"): the same choice, a no always told
@@ -3009,14 +3013,17 @@ function openingNote(deck, card, state, { greeting = '', user = '', alt = false,
     if (between) {
         // between meetings: nothing is planned, nothing is recited, no question is pending; only that anything new with
         // another man is asked first, and only where the scene itself leads there
-        const rule = lee ? `Nothing is planned. If the scene itself leads you two to something new, whether she asks ${v.partner} first or tells ${v.partner} after is her own call, and she always tells him.`
+        const rule = lee ? `Nothing is planned. If the scene itself leads you two to something new, she asks ${v.partner} first or tells him after, her call.`
             : card.bull ? `Nothing is planned. Only if the scene itself leads you two to something new, she asks ${v.partner} first.`
                 : 'Nothing is planned. Only if the scene itself turns to another man, anything new with him she asks you first, and only a clear yes in your own words counts.';
         // what she still owes him from the last meeting she tells him now (a call, a text)
-        const owed = lee ? owedTelling(deck, card, state, { where: 'between', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
         const mk = (tell) => `[For this reply only: ${[rule, tell, steer, guard, CLOSE[k]].filter(Boolean).join(' ')}]`;
-        // (only where it fits under a hundred words; else it waits)
-        if (owed && words(mk(owed.lines.tell)) <= 95) { owed.commit(); return mk(owed.lines.tell); }
+        // (only where it fits under a hundred words, three steps, two or one; else it waits)
+        for (const max of lee ? [3, 2, 1] : []) {
+            const owed = owedTelling(deck, card, state, { where: 'between', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null, max });
+            if (!owed) break;
+            if (words(mk(owed.lines.tell)) <= 95) { owed.commit(); return mk(owed.lines.tell); }
+        }
         return mk('');
     }
     // the man of the greeting's story: you on a Bull card; on a normal card the one man of hers the greeting names, if any;
@@ -3090,12 +3097,16 @@ function runOnNote(card, state, alt = false, deck = null) {
             : card.bull ? `nothing new with you starts unless she asks ${v.partner} first, and if your message already went there, she goes with you and tells ${v.partner} afterwards`
                 : `nothing new with ${v.him} starts unless she asks you first, and only a clear yes in your own words counts`;
     // the nights she tells him the same night: what she still owes him from tonight
-    const owed = lee && p.tellNight && deck && !stopped && p.noTonight !== true ? owedTelling(deck, card, state, { where: 'night', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
     const note = (tell) => `[For this reply only: The reply carries on from your message; ${ask}.${tell} ${GUARD[card.bull ? 'with' : 'away'][k]} ${CLOSE[k]}]`;
-    // (her telling only where it fits under a hundred words, with or without what she tells you; else it waits, at home at the latest)
-    const full = owed ? [` ${owed.lines.tell}${owed.lines.you ? ` ${owed.lines.you}` : ''}`, ` ${owed.lines.tell}`].find(x => words(note(x)) <= 94) : undefined;
-    if (full !== undefined) owed.commit();
-    return note(full ?? '');
+    // (her telling only where it fits under a hundred words, with or without what she tells you, three steps, two or one; else it
+    // waits, at home at the latest)
+    for (const max of lee && p.tellNight && deck && !stopped && p.noTonight !== true ? [3, 2, 1] : []) {
+        const owed = owedTelling(deck, card, state, { where: 'night', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null, max });
+        if (!owed) break;
+        const full = [` ${owed.lines.tell}${owed.lines.you ? ` ${owed.lines.you}` : ''}`, ` ${owed.lines.tell}`].find(x => words(note(x)) <= 94);
+        if (full !== undefined) { owed.commit(); return note(full); }
+    }
+    return note('');
 }
 
 // ---------------------------------------------------------------------------------------------------- one turn
