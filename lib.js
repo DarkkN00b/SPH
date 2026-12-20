@@ -5180,6 +5180,344 @@ function showUndressedLooks(undressed, shown, view = [], allow = null) {
 }
 
 /**
+ * A part of the body a mark or a thing worn sits on, for whether a picture shows it (see seenMarks)
+ * @typedef {'face' | 'ears' | 'neck' | 'collarbone' | 'shoulders' | 'chest' | 'arms' | 'hands' | 'navel' | 'back' | 'hips' | 'thighs' | 'feet'} BodyPart
+ */
+
+/** What makes a look a mark or a thing worn on one part of the body, not how all of it looks (long legs, black eyes) */
+const MARK_WORD = /\b(?:moles?|beauty marks?|birthmarks?|scars?|freckles|tattoos?|tattooed|piercings?|pierced|studs?|earrings?|ear cuffs?|hoops|rings?|bracelets?|bangles?|anklets?|nails|nail polish|toenails|manicure|pedicure|lipstick|eyeliner|eyeshadow|mascara|stickers?|tramp stamp)\b/i;
+/** Each part by the words that place a mark on it, the narrower first: a navel ring is the navel's, a toe ring the feet's,
+ * a shoulder blade the back's. Bare freckles name no part (they can be anywhere on her), so they stay as they were
+ * (a face out of the picture takes them out already: HER_FACE_LOOK) */
+const MARK_PARTS = /** @type {[BodyPart, RegExp][]} */ ([
+    ['feet', /\b(?:feet|foot|toes?|toenails?|ankles?|anklets?|soles?|pedicure)\b/i],
+    ['navel', /\b(?:navel|belly button|belly|stomach|midriff|abdomen|tummy)\b/i],
+    ['back', /\b(?:back|shoulder blades?|spine|tramp stamp)\b/i],
+    ['hips', /\b(?:hips?|hipbones?|hip bones?|waist)\b/i],
+    ['thighs', /\b(?:thighs?|legs?|knees?|calf|calves|shins?)\b/i],
+    ['ears', /\b(?:ears?|earlobes?|earrings?|ear cuffs?|hoops|helix|tragus)\b/i],
+    ['face', /\b(?:eyes?|eyebrows?|eyelids?|cheeks?|nose|nostrils?|septum|lips?|mouth|chin|forehead|face|facial|tongue|beauty marks?|lipstick|eyeliner|eyeshadow|mascara)\b/i],
+    ['neck', /\b(?:neck|nape|throat)\b/i],
+    ['collarbone', /\b(?:collarbones?|clavicles?)\b/i],
+    ['shoulders', /\bshoulders?\b/i],
+    ['chest', /\b(?:breasts?|chest|cleavage|sternum|underboob|sideboob)\b/i],
+    ['arms', /\b(?:arms?|forearms?|biceps?|elbows?|armpits?|sleeve tattoo)\b/i],
+    ['hands', /\b(?:hands?|fingers?|fingernails?|knuckles?|wrists?|palms?|nails|nail polish|manicure|rings?|bracelets?|bangles?)\b/i],
+]);
+
+/**
+ * The part of the body a base prompt's tag is a mark or a thing worn on, by its own words: "mole under eye" her face,
+ * "ear piercing" her ears, "navel piercing" her navel, "mole on collarbone" her collarbone, "black nails" her hands,
+ * "hip tattoo" her hips. '' when it can't be placed (a tattoo with no part named, a tag naming two parts, a look of the
+ * whole body such as "long legs" or "black eyes"), or for a look that only shows undressed (nipples, pubic hair), which
+ * keeps its own rule (undressedPart).
+ * @param {string} tag
+ * @returns {BodyPart | ''}
+ */
+export function markPart(tag) {
+    const text = String(tag ?? '').trim();
+    if (!text || text.split(/\s+/).length > 5 || !MARK_WORD.test(text) || undressedPart(text) || /\bring light\b/i.test(text)) {
+        return '';
+    }
+    const parts = MARK_PARTS.filter(([, words]) => words.test(text)).map(([part]) => part);
+    // ("moles on shoulders and ribs" names two)
+    return !parts.length || (parts.length > 1 && /\b(?:and|or)\b|&/i.test(text)) ? '' : parts[0];
+}
+
+/** Clothes that keep a part covered, worn closed (one opened, lifted or pulled aside doesn't: OPENED_WORDS) */
+const COVERED_BY = /** @type {Partial<Record<BodyPart, RegExp>>} */ ({
+    // (a crop top, a bra or a bikini leaves her midriff bare: they aren't here)
+    navel: /\b(?:dress|gown|sundress|minidress|shirt|t-shirt|tee|blouse|sweater|jumper|turtleneck|pullover|hoodie|sweatshirt|tank top|camisole|jacket|blazer|coat|parka|bodysuit|robe|bathrobe|nightgown|nightie|nightdress|nightshirt|pajamas|pyjamas|cardigan|kimono|yukata|leotard|swimsuit|jumpsuit|overalls|uniform|jersey)\b/i,
+    back: /\b(?:dress|gown|sundress|minidress|shirt|t-shirt|tee|blouse|sweater|jumper|turtleneck|pullover|hoodie|sweatshirt|tank top|camisole|jacket|blazer|coat|parka|bodysuit|robe|bathrobe|nightgown|nightie|nightdress|nightshirt|pajamas|pyjamas|cardigan|kimono|yukata|leotard|swimsuit|jumpsuit|overalls|uniform|jersey)\b/i,
+    chest: /\b(?:shirt|t-shirt|tee|blouse|sweater|jumper|turtleneck|pullover|hoodie|sweatshirt|jacket|blazer|coat|parka|uniform|jersey)\b/i,
+    collarbone: /\b(?:sweater|jumper|turtleneck|pullover|hoodie|sweatshirt|jacket|blazer|coat|parka|high collar|scarf)\b/i,
+    shoulders: /\b(?:shirt|t-shirt|tee|blouse|sweater|jumper|turtleneck|pullover|hoodie|sweatshirt|jacket|blazer|coat|parka|cardigan|robe|bathrobe|kimono|yukata|uniform|jersey|long sleeves|long-sleeved)\b/i,
+    arms: /\b(?:sweater|jumper|turtleneck|pullover|hoodie|sweatshirt|jacket|blazer|coat|parka|cardigan|robe|bathrobe|kimono|yukata|long sleeves|long-sleeved)\b/i,
+    neck: /\b(?:turtleneck|scarf|high collar|neck gaiter)\b/i,
+    hips: /\b(?:jeans|trousers|pants|joggers|sweatpants|leggings|shorts|skirt|miniskirt|dress|gown|sundress|minidress|robe|bathrobe|jumpsuit|overalls|kimono|yukata|pajamas|pyjamas|swimsuit|leotard|bodysuit|tights|pantyhose|coat|parka|towel)\b/i,
+    thighs: /\b(?:jeans|trousers|pants|joggers|sweatpants|leggings|gown|maxi|long skirt|long dress|ankle-length|floor-length|robe|bathrobe|jumpsuit|overalls|kimono|yukata|tights|pantyhose)\b/i,
+    hands: /\b(?:gloves?|mittens)\b/i,
+    feet: /\b(?:boots|socks|kneehighs|sneakers|trainers|shoes|loafers|slippers)\b/i,
+});
+/** What she wears that leaves a part bare, when nothing worn over it covers it */
+const BARED_BY = /** @type {Partial<Record<BodyPart, RegExp>>} */ ({
+    navel: /\b(?:crop top|cropped|midriff|bra|bralette|bikini|lingerie|underwear|tube top|tied shirt|front-tie)\b/i,
+    collarbone: /\b(?:bra|bralette|bikini|lingerie|camisole|tank top|strapless|off[- ]shoulder|tube top|slip dress|spaghetti straps?|halter|towel|negligee|babydoll|chemise|corset|bustier|low-cut|plunging neckline)\b/i,
+    shoulders: /\b(?:bra|bralette|bikini|lingerie|camisole|tank top|strapless|off[- ]shoulder|tube top|slip dress|spaghetti straps?|halter|towel|negligee|babydoll|chemise|corset|bustier|sleeveless)\b/i,
+    arms: /\b(?:bra|bralette|bikini|lingerie|camisole|tank top|strapless|off[- ]shoulder|tube top|slip dress|spaghetti straps?|halter|towel|negligee|babydoll|chemise|corset|bustier|sleeveless)\b/i,
+    hips: /\b(?:panties|thong|knickers|underwear|g-string|bikini|lingerie)\b/i,
+    thighs: /\b(?:panties|thong|knickers|underwear|g-string|bikini|lingerie)\b/i,
+    back: /\b(?:backless|bra|bralette|bikini|lingerie|underwear)\b/i,
+});
+/** The picture's own tags that show a part of the one woman in it */
+const PART_TAGGED = /** @type {Partial<Record<BodyPart, RegExp>>} */ ({
+    ears: /^(?:ear focus|hair behind ear|tucking hair behind ear|ears visible)$/i,
+    neck: /^(?:neck|bare neck|neck focus|nape)$/i,
+    navel: /^(?:navel|midriff|stomach|bare stomach|belly|navel focus|bare midriff)$/i,
+    collarbone: /^(?:collarbone|bare shoulders|cleavage|off shoulder|strapless)$/i,
+    shoulders: /^(?:bare shoulders|off shoulder|strapless|shoulders)$/i,
+    arms: /^(?:bare arms|sleeveless)$/i,
+    back: /^(?:bare back|back focus|backless outfit|backless dress)$/i,
+    hips: /^(?:hips|bare hips|hip focus)$/i,
+    thighs: /^(?:thighs|thigh focus|bare legs|bare thighs)$/i,
+    feet: /^(?:barefoot|feet|foot focus|soles|toes|feet up|footjob|bare feet)$/i,
+    hands: /^pov hands$/i,
+});
+/** A piece shoved or pushed out of the way, in its own words ("black tank top shoved up", "jeans pushed down") */
+const SHOVED = /\b(?:shoved|pushed|rolled|bunched|rucked|hitched|yanked|tugged) (?:up|down|aside|off|open|round|around|over)\b|\bdown (?:round|around) (?:her |his )?(?:thighs|knees|ankles)\b/i;
+/** A whole body bare, or the top or the bottom of it */
+const NUDE_WORN = /^(?:nude|naked|completely nude|full nude)$/i;
+const TOPLESS_WORN = /^(?:topless|topless female|no shirt)$/i;
+const BOTTOMLESS_WORN = /^(?:bottomless|no pants|pantsless)$/i;
+/** Something worn on the lower body opened or pulled out of the way */
+const LOWER_OPENED = /^(?:skirt lift|dress lift|pants pull|pants down|panty pull|clothes lift|clothing aside|panties aside)$/i;
+/** A worn piece that isn't on the body where it would cover something (a towel on her head, a jacket over her shoulders) */
+const NOT_COVERING = /\b(?:on head|in hair|around (?:her |his )?(?:neck|waist|shoulders)|over (?:her |his )?shoulders?|tied around|pooled|around (?:her |his )?(?:ankles|feet|knees)|on (?:the )?floor|beside|discarded|hanging)\b/i;
+/** Framing of the one woman in it: the parts each leaves out */
+const VIEW_HIDES = /** @type {[RegExp, BodyPart[], string][]} */ ([
+    [/^(?:head out of frame|face out of frame|faceless female|faceless)$/i, ['face', 'ears'], 'the head is out of frame'],
+    [/^(?:lower body|pussy focus|crotch focus|foot focus|feet only|legs focus)$/i, ['face', 'ears', 'neck', 'collarbone', 'shoulders', 'chest'], 'the frame takes only the lower body'],
+    [/^(?:portrait|face focus|headshot|head shot)$/i, ['arms', 'navel', 'back', 'hips', 'thighs', 'feet'], 'a close picture of the face'],
+    [/^(?:upper body|bust shot)$/i, ['hips', 'thighs', 'feet'], 'the frame ends at the waist'],
+    [/^(?:lying on stomach|on stomach|prone bone|face down)$/i, ['navel', 'chest'], 'lying on the front'],
+    [/^(?:hands out of frame|hands in pockets|arms out of frame)$/i, ['hands'], 'the hands are out of sight'],
+]);
+/** Tags that put a hand of hers in a close picture of her face (not her nails or rings, which are her looks) */
+const HAND_IN_VIEW = /\b(?:hands?|fingers?|peace sign|v sign|waving|holding|covering|grabbing|reaching|thumbs? up|fist|pointing|salute|finger to (?:mouth|lips))\b|^v$/i;
+/** The camera behind her: whatever else is in the picture ("facing away" or "back" can be the man's) */
+const CAMERA_BEHIND = /^(?:from behind|back view|rear view|from below behind)$/i;
+/** She faces the camera: her back can't show */
+const FACING = /^(?:looking at viewer|selfie|facing viewer|from front|lying on back|on back|missionary)$/i;
+
+/**
+ * Which parts of someone a picture shows (shown: true), keeps hidden (false) or doesn't say (left out), each with why,
+ * from what is known for certain: how much of them is in it (their framing: a hand only, their own view, their head out
+ * of it), what they wear in it (a closed coat covers her collarbone, arms and midriff; a bra and panties leave her midriff
+ * and collarbone bare; nude leaves everything bare), and, for the one woman in it, the picture's own tags: seen from
+ * behind (her navel and collarbone away from the camera, her face too unless she looks back), cropped (the frame ending at
+ * her waist leaves out her hips, thighs and feet; a close picture of her face her hands unless one is tagged), lying on
+ * her front, facing the camera (her back), or a part tagged (navel, barefoot). Both a reason to show it and one to hide
+ * it: not known. A part nothing speaks of: not known.
+ * @param {{ tags?: string[], outfit?: string[], framing?: Framing, reads?: boolean, alone?: boolean }} facts tags: the picture's
+ *   tags before its closing sentence; outfit: what they wear in it; reads: the picture's own tags are about them (the one
+ *   woman in it); alone: no one else is in it (then "back" or "facing away" is hers too, not only "from behind")
+ * @returns {Partial<Record<BodyPart, { shown: boolean, why: string }>>}
+ */
+export function partsInView({ tags = [], outfit = [], framing = '', reads = false, alone = false } = {}) {
+    /** @type {Partial<Record<BodyPart, { shown: boolean, why: string }>>} */
+    const seen = {};
+    const all = /** @type {BodyPart[]} */ (MARK_PARTS.map(([part]) => part));
+    // (only a hand, or the arm with it: the arm isn't known)
+    if (framing === 'hand') {
+        for (const part of all.filter(part => part !== 'arms')) {
+            seen[part] = { shown: part === 'hands', why: 'only a hand of theirs is in it' };
+        }
+        return seen;
+    }
+    const own = outfit.map(tag => String(tag).trim().toLowerCase()).filter(tag => tag && !NOT_COVERING.test(tag));
+    const view = tags.map(tag => String(tag).trim().toLowerCase()).filter(Boolean);
+    const viewed = reads && framing !== 'pov' ? view : [];
+    // Bare by what they wear; by the picture's own tags only when their outfit doesn't say (with him in it, his
+    // "shirtless" or her "nude" told by the tags isn't hers to know when her outfit says what she has on)
+    const bareWord = (/** @type {string} */ tag) => NUDE_WORN.test(tag) || TOPLESS_WORN.test(tag) || BOTTOMLESS_WORN.test(tag);
+    const told = own.some(tag => bareWord(tag) || GARMENTS.some(garment => garment.test(tag))) || !reads ? own : view;
+    const nude = told.some(tag => NUDE_WORN.test(tag));
+    const topless = nude || told.some(tag => TOPLESS_WORN.test(tag));
+    const bottomless = nude || told.some(tag => BOTTOMLESS_WORN.test(tag));
+    // (opened or pulled aside, by the tags too: it only makes a part unknown)
+    const said = [...own, ...(reads ? view : [])];
+    const upperOpened = said.some(tag => TOP_OPENED.test(tag));
+    const lowerOpened = said.some(tag => LOWER_OPENED.test(tag));
+    const upperParts = ['navel', 'back', 'chest', 'collarbone', 'shoulders', 'arms'];
+    const lowerParts = ['hips', 'thighs'];
+    /** @type {Partial<Record<BodyPart, string>>} out of the frame or turned away from the camera */
+    const away = {};
+    /** @type {Partial<Record<BodyPart, string>>} covered by what they wear */
+    const covered = {};
+    /** @type {Partial<Record<BodyPart, string>>} */
+    const shown = {};
+    const hide = (/** @type {BodyPart} */ part, /** @type {string} */ why) => { away[part] ??= why; };
+    const show = (/** @type {BodyPart} */ part, /** @type {string} */ why) => { shown[part] ??= why; };
+    // How much of them is in it
+    if (framing === 'body') {
+        hide('face', 'the head is out of frame');
+        hide('ears', 'the head is out of frame');
+    } else if (framing === 'pov') {
+        for (const part of /** @type {BodyPart[]} */ (['face', 'ears', 'neck', 'back'])) {
+            hide(part, 'the picture is their own view');
+        }
+    }
+    // The picture's own tags, when they are about her: where the camera is and how much of her it takes in
+    // (with someone else in it, only the camera's own tags say she's seen from behind)
+    const back = viewed.some(tag => (alone ? BACK_VIEW : CAMERA_BEHIND).test(tag));
+    // Her face as its expression tells it (not "looking away", which is turned from the camera)
+    const faceTold = (/** @type {string} */ tag) => FACE_SHOWN.test(tag) && !/^looking (?:away|to the side)$/.test(tag);
+    if (back) {
+        hide('navel', 'seen from behind');
+        hide('collarbone', 'seen from behind');
+        // (her breasts in view as an act or a part tagged, not her size or shape: her looks have those in every picture)
+        if (!viewed.some(tag => BRINGS_INTO_VIEW.upper.test(tag) && !CHEST_TAG.test(tag) && !BREAST_SHAPE.test(tag))) {
+            hide('chest', 'seen from behind');
+        }
+        // (as sceneFacts reads her face: turned away unless she looks back; her eyes or mouth tagged show it too)
+        if (!viewed.some(tag => /^(?:looking back|looking over shoulder|looking at viewer)$/.test(tag) || faceTold(tag))) {
+            hide('face', 'seen from behind, the face turned away');
+        }
+    } else if (viewed.some(tag => FACING.test(tag))) {
+        hide('back', 'facing the camera');
+    }
+    for (const [test, parts, why] of VIEW_HIDES) {
+        if (viewed.some(tag => test.test(tag))) {
+            parts.forEach(part => hide(part, why));
+        }
+    }
+    // (her hand at her face is in the close picture of it)
+    if (viewed.some(tag => /^(?:portrait|face focus|headshot|head shot)$/.test(tag)) && !viewed.some(tag => HAND_IN_VIEW.test(tag))) {
+        hide('hands', 'a close picture of the face, no hand in it');
+    }
+    if (viewed.some(tag => /^cowboy shot$/.test(tag)) && !viewed.some(tag => /^(?:kneeling|sitting|squatting|seiza|wariza|indian style|legs up|crossed legs|on lap|straddling)$/.test(tag))) {
+        hide('feet', 'the frame ends at the thighs');
+    }
+    if (!back && viewed.some(tag => /^(?:hands behind back|arms behind back)$/.test(tag))) {
+        hide('hands', 'the hands are behind the back');
+    }
+    // What they wear: a piece worn closed over the part covers it, unless nude, topless or bottomless says it's off
+    for (const [part, covers] of /** @type {[BodyPart, RegExp][]} */ (Object.entries(COVERED_BY))) {
+        const bare = upperParts.includes(part) ? topless : lowerParts.includes(part) ? bottomless : nude;
+        const opened = upperParts.includes(part) ? upperOpened : lowerParts.includes(part) ? lowerOpened : false;
+        const piece = own.find(tag => covers.test(tag) && !OPENED_WORDS.test(tag) && !SHOVED.test(tag) && !(part === 'navel' && /\b(?:crop|cropped|tied|knotted)\b/i.test(tag)) && !(part === 'back' && /\bbackless\b/i.test(tag)));
+        if (piece && !bare && !opened) {
+            covered[part] ??= `${piece} covers it`;
+        }
+    }
+    // Bare and facing the camera: shown. Only where the picture's own tags say where the camera is (theirs to read, not
+    // her own view): bare alone doesn't say the part faces the camera
+    if (viewed.length) {
+        for (const [part, bares] of /** @type {[BodyPart, RegExp][]} */ (Object.entries(BARED_BY))) {
+            // ("no bra" bares nothing: the top over it says)
+            const piece = own.find(tag => bares.test(tag) && !/^(?:no|without)\b/.test(tag));
+            if (piece && part !== 'back' && !covered[part] && !away[part]) {
+                show(part, `${piece} leaves it bare`);
+            }
+        }
+        const bareAs = nude ? 'nude' : topless ? 'topless' : bottomless ? 'bottomless' : '';
+        for (const part of all.filter(part => !['face', 'ears', 'neck', 'hands', 'back', 'feet'].includes(part))) {
+            const bare = nude || (topless && upperParts.includes(part)) || (bottomless && lowerParts.includes(part));
+            if (bare && !covered[part] && !away[part]) {
+                show(part, bareAs);
+            }
+        }
+        // (her back only seen from behind)
+        if (back && !covered.back && (nude || topless || viewed.some(tag => /^(?:bare back|backless)$/.test(tag)) || own.some(tag => BARED_BY.back?.test(tag) && !/^(?:no|without)\b/.test(tag)))) {
+            show('back', 'seen from behind, the back bare');
+        }
+        // (her face by its expression too: with her head said to be out of frame as well, it isn't known)
+        const face = viewed.find(tag => faceTold(tag) || /^(?:selfie|portrait|face focus)$/.test(tag));
+        if (face && !(back && away.face)) {
+            show('face', `the picture tags ${face}`);
+        }
+    }
+    // A part tagged as in view, in her own view too (her navel, her hands, her bare feet as she looks down)
+    if (reads) {
+        for (const [part, test] of /** @type {[BodyPart, RegExp][]} */ (Object.entries(PART_TAGGED))) {
+            const tag = view.find(other => test.test(other));
+            if (tag && (part !== 'hands' || framing === 'pov')) {
+                show(part, `the picture tags ${tag}`);
+            }
+        }
+    }
+    // (the ears go with the face: where something says the face shows, a head said to be out of frame doesn't settle them)
+    if (shown.face && away.ears && !shown.ears) {
+        delete away.ears;
+    }
+    /** @type {Partial<Record<BodyPart, string>>} */
+    const hidden = { ...covered, ...away };
+    for (const part of all) {
+        if (hidden[part] && shown[part]) {
+            continue;
+        }
+        if (hidden[part]) {
+            seen[part] = { shown: false, why: hidden[part] };
+        } else if (shown[part]) {
+            seen[part] = { shown: true, why: shown[part] };
+        }
+    }
+    return seen;
+}
+
+/**
+ * Marks and things worn on one part of the body only where that part shows: a navel piercing in her bra and panties
+ * (it sat in her undressed looks and was left out, her navel plainly in view), not in her buttoned coat (as a look it
+ * would go into every picture and bare her midriff); a mole under her eye, black nails, a mole on her collarbone not
+ * where her face, hands or collarbone are out of view (three dots on her chest in a pose that hid it, the user's call,
+ * 2026-12-21). For each person with a base prompt, each tag of theirs, in their looks or their undressed looks, that
+ * markPart can place: where partsInView knows the part shows, it's in the prompt (after their own tags); where it knows
+ * the part is hidden, it's out, wherever it came from (unless someone else in it has the same tag where it shows); where
+ * it doesn't know, it stays as it was. Nothing goes in that their base prompt doesn't have, and a tag that can't be
+ * placed stays as it was. The picture's own tags speak for the one woman in it only: with two women, or none, only
+ * framing and clothes decide.
+ * @param {string} prompt
+ * @param {{ name: string, looks: string, undressed?: string, outfit?: string, framing?: Framing, gender?: string }[]} people
+ *   Everyone with a base prompt in the picture: their looks, undressed looks, what they wear in it, how much of them is in
+ *   it, and their gender by their base prompt
+ * @param {{ women?: number }} [facts] women: how many women the extension knows are in it (womenInPicture)
+ * @returns {{ prompt: string, why: string[] }} the prompt as it was, byte for byte, when nothing changed
+ */
+export function seenMarks(prompt, people, { women = 0 } = {}) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const rest = start < 0 ? [] : all.slice(start);
+    const lower = tags.map(tag => tag.toLowerCase());
+    const drawn = people.filter(person => !['out', 'back'].includes(person.framing ?? ''));
+    const herself = drawn.filter(person => person.gender === 'female' && person.framing !== 'hand');
+    const counts = tags.filter(tag => COUNT_TAG.test(tag)).join(' ');
+    const girls = [...counts.matchAll(/(\d+)\+?\s*girls?\b/gi)].reduce((n, match) => n + Number(match[1]), 0);
+    const oneWoman = herself.length === 1 && girls <= 1 && !lower.includes('multiple girls') && women < 2 ? herself[0] : null;
+    /** @type {{ tag: string, person: typeof people[number], part: BodyPart, shown: boolean | null, why: string }[]} */
+    const marks = [];
+    for (const person of drawn) {
+        // (their outfit as it stands in the picture: a bare act took her jeans off; their own view puts little of it in)
+        const outfit = splitTags(withoutUnseenPieces(lowerTags(person.outfit ?? '')));
+        const inPrompt = outfit.filter(tag => lower.includes(tag));
+        const worn = ['', 'body'].includes(person.framing ?? '') && inPrompt.length ? inPrompt : outfit;
+        const seen = partsInView({ tags, outfit: worn, framing: person.framing ?? '', reads: person === oneWoman, alone: drawn.length === 1 && !/\d\+?\s*(?:boys?|others?)\b/i.test(counts) });
+        for (const tag of [...splitTags(person.looks), ...splitTags(person.undressed ?? '')]) {
+            const part = markPart(tag);
+            if (part && !marks.some(mark => mark.person === person && mark.tag === tag.toLowerCase())) {
+                marks.push({ tag: tag.toLowerCase(), person, part, shown: seen[part]?.shown ?? null, why: seen[part]?.why ?? '' });
+            }
+        }
+    }
+    const kept = [...tags];
+    const why = [];
+    for (const tag of [...new Set(marks.map(mark => mark.tag))]) {
+        const own = marks.filter(mark => mark.tag === tag);
+        const at = kept.findIndex(other => other.toLowerCase() === tag);
+        const showing = own.find(mark => mark.shown === true);
+        if (showing && at < 0) {
+            // After their own tags, so it goes on them, not on whoever's tags come next (tags someone else in it has too
+            // don't say where theirs are; only a hand of theirs in it: after their hand)
+            const tagsOf = (/** @type {typeof people[number]} */ person) => [...splitTags(person.looks), ...splitTags(person.undressed ?? ''), ...splitTags(lowerTags(person.outfit ?? ''))].map(other => other.toLowerCase());
+            const shared = new Set(drawn.filter(person => person !== showing.person).flatMap(tagsOf));
+            const theirs = new Set(tagsOf(showing.person).filter(other => !shared.has(other)));
+            const hand = showing.person.gender === 'female' ? /\bfemale hand$/i : /(?<!fe)male hand$|^hand$/i;
+            const last = showing.person.framing === 'hand' ? kept.findLastIndex(other => hand.test(other)) : kept.findLastIndex(other => theirs.has(other.toLowerCase()));
+            kept.splice(last < 0 ? kept.length : last + 1, 0, tag);
+            why.push(`${tag}: in, ${showing.person.name}'s ${showing.part} in view (${showing.why})`);
+        } else if (!showing && at >= 0 && own.every(mark => mark.shown === false)) {
+            for (let i = kept.length - 1; i >= 0; i--) {
+                if (kept[i].toLowerCase() === tag) {
+                    kept.splice(i, 1);
+                }
+            }
+            why.push(`${tag}: out, ${own[0].person.name}'s ${own[0].part} out of view (${own[0].why})`);
+        }
+    }
+    return why.length ? { prompt: [...kept, ...rest].join(', '), why } : { prompt: String(prompt ?? ''), why: [] };
+}
+
+/**
  * @typedef {{ looks: string, undressed?: string, outfit?: string, framing?: Framing }} PictureBase
  *   looks: the base prompt; undressed: what only shows undressed; outfit: what they wear in this picture;
  *   framing: how much of them the picture shows (see readFraming)
