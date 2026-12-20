@@ -3916,7 +3916,11 @@ export const PANEL_WORDS = {
         her: 'her own decision', migrated: 'from before her history was kept per man' },
     her: { rolled: 'rolled', card: 'her card', you: 'you set it' },
     allowed: { yes: 'fine from now on', tonight: 'asked: yes for tonight', no: 'no', null: 'not asked yet', condition: 'under her condition', again: 'she checks each time', done: 'no need to ask',
-        unasked: 'it happened without your yes; she asks first', refused: 'your no stands; she asks first', unaskedBull: 'it happened without {bf}\'s yes; she asks him first', refusedBull: 'a no stands; she asks {bf} first' },
+        unasked: 'it happened without your yes; she asks first', refused: 'your no stands; she asks first', unaskedBull: 'it happened without {bf}\'s yes; she asks him first', refusedBull: 'a no stands; she asks {bf} first',
+        owedBull: 'done; {bf} doesn\'t know yet', behindBull: 'done behind {bf}\'s no; he doesn\'t know yet', toldBull: 'done; told {bf} after', askFirstBull: '{bf}: ask first next time',
+        hisNoBull: '{bf} said no; she asks him first', yourNoBull: 'your no stands; she asks {bf} first' },
+    told: '{bf} was told after, message {at}',
+    leeway: { own: 'she decides herself; tells {bf} after', behind: 'behind {bf}\'s no; tells him after', bare: 'without a condom only if your message goes there; tells {bf} after', again: 'no check tonight', asks: 'she asks {bf} first' },
     standing: { sheet: 'fine from now on: your yes to her question', rolled: 'fine from now on: {bf}\'s answer to her question', you: 'you set it' },
     beats: { arrive: 'she arrives', foreplay: 'closer', 'her-mouth': 'her mouth on him', 'his-mouth': 'his mouth on her', act: 'sex', position: 'another position', twist: 'something goes differently', redirect: 'she says what she wants', finish: 'the finish', after: 'afterwards', branch: 'after an answer', later: 'later', ask: 'a question' },
     asks: { first: 'a question', again: 'a check, again tonight', follow: 'her question, whether it can be fine from now on' },
@@ -3957,6 +3961,15 @@ function allowedWords(card, state, k, key) {
     if (m?.standing === true || e.agreed === true || (k === 'sex-bare' && card.bare === 'agreed-if' && m?.done)) return W.allowed.yes;
     if (state?.arc?.yes?.[k] === 'yes' && manKey(state?.man) === key) return W.allowed.tonight;
     if (k === 'sex-bare' && card.bareCondition && !m?.done) return W.allowed.condition;
+    // a Bull card's leeway: what she still owes him, his "ask me first", whose no it was, and what she told him after
+    if (card.bull) {
+        const bf = card.partner || 'her boyfriend';
+        const owe = (Array.isArray(state?.arc?.owed) ? state.arc.owed : []).find(e => obj(e) && e.k === k);
+        if (owe && m?.done) return fill(owe.how === 'behind' ? W.allowed.behindBull : W.allowed.owedBull, { bf });
+        if (m?.askFirst === true) return fill(W.allowed.askFirstBull, { bf });
+        if (obj(m?.no) && ['bf', 'you'].includes(m.no.by)) return fill(m.no.by === 'bf' ? W.allowed.hisNoBull : W.allowed.yourNoBull, { bf });
+        if (m?.done && m.asked === 'told' && settledWith(m)) return fill(W.allowed.toldBull, { bf });
+    }
     // your no with him stands until her next question gets a clear yes; what only happened, without your yes, is asked first
     if (obj(m?.no)) return card.bull ? fill(W.allowed.refusedBull, { bf: card.partner || 'her boyfriend' }) : W.allowed.refused;
     if (m?.done && !settledWith(m)) return card.bull ? fill(W.allowed.unaskedBull, { bf: card.partner || 'her boyfriend' }) : W.allowed.unasked;
@@ -3986,6 +3999,16 @@ export function panelModel(deck, card, state, { man = null } = {}) {
         if (card.bull && !beat.toUser) now.push(`A question is waiting: ${what}, put to ${bf}. ${beat.answer ? `${bf} answered ${W.answers[beat.answer] ?? beat.answer}.` : `${bf}'s answer will be ${W.answers[heldAnswer(beat.first, beat.partner?.answer, beat.follow)] ?? 'no'}.`}`);
         else now.push(`A question is waiting: ${what}, put to you. ${beat.asked ? 'She has asked; waiting for your answer.' : 'She is about to ask.'}`);
     }
+    if (card.bull) {
+        const items = (ks) => [...new Set(ks)].map(k => W.items[k] ?? k).join(', ');
+        if (plan?.leeway) {
+            const mine = Object.entries(obj(plan.own) ? plan.own : {}).filter(([, x]) => x !== 'again').map(([k]) => k);
+            const asked = plan.beats.filter(b => b.kind === 'ask' && !b.again && !b.follow && !b.toUser).map(b => b.first);
+            if (mine.length || asked.length) now.push(`Tonight's new steps with you: ${[mine.length ? `${items(mine)}, ${fill(W.leeway.own, { bf })}` : '', asked.length ? `${items(asked)}, ${fill(W.leeway.asks, { bf })}` : ''].filter(Boolean).join('; ')}.`);
+        }
+        const owed = (Array.isArray(state?.arc?.owed) ? state.arc.owed : []).filter(e => obj(e) && LEDGER.includes(e.k));
+        if (owed.length) now.push(`${bf} doesn't know yet about ${items(owed.map(e => e.k))}; she tells him after.`);
+    }
     const own = state?.overrides?.ledger ?? {};
     const rows = LEDGER.map((k) => {
         const e = L[k] ?? {};
@@ -3996,6 +4019,7 @@ export function panelModel(deck, card, state, { man = null } = {}) {
         const at = m?.done ? m.at : e.at;
         const parts = [`${W.sources[src] ?? W.sources.rolled}${src === 'sheet' && Number.isInteger(at) ? `, message ${at}` : ''}`];
         if (m?.standing === true && m.by) parts.push(`${fill(W.standing[m.by] ?? W.standing.sheet, { bf })}${m.by !== 'you' && Number.isInteger(m.standingAt) ? `, message ${m.standingAt}` : ''}`);
+        if (card.bull && obj(m?.told) && Number.isInteger(m.told.at)) parts.push(fill(W.told, { bf, at: m.told.at }));
         if (!m?.done && others.length) parts.push(`done with ${others.join(', ')}`);
         if (!m?.done && unassigned) parts.push('before this chat, with another man');
         const yours = src === 'you' || e.source === 'you' || obj(own[k]?.men?.[shownKey]);
@@ -4014,9 +4038,14 @@ export function panelModel(deck, card, state, { man = null } = {}) {
         if (match.length) himLines.push(`He matches what she likes in a man: ${match.join(' and ')}.`);
         himLines.push(`${cap(clean(fill(item(deck, 'liking', m.liking)?.[card.bull ? 'with' : 'text'], v)))}; ${clean(fill(item(deck, 'compare', m.compare)?.[card.bull ? 'with' : 'text'], { ...v, a: m.aspectA, b: m.aspectB }))}.`);
     }
+    // (a Bull card's leeway night: which steps she decides herself and tells him after, and which she asks him first)
+    const lee = card.bull && !!plan?.leeway;
     const planLines = (plan?.beats ?? []).map((b, i) => {
         const told = b.kind === 'ask' ? askTell(deck, card, state, b) : null;
-        const what = b.kind === 'ask' ? `${W.asks[b.follow ? 'follow' : b.again ? 'again' : 'first']}: ${W.items[b.first] ?? b.first}${card.bull && !b.toUser ? `, to ${bf}${told ? `; ${(tellNo(b) && told.panelNo) || told.panel || 'she tells you'}` : ''}` : ', to you'}` : `${W.beats[b.kind] ?? b.kind}${b.item?.text ? `: ${clean(fill(card.bull ? (b.item.with ?? b.item.text) : b.item.text, { she: card.name, him: cur, partner: bf }), { normal: !card.bull })}` : ''}`;
+        const ownHere = lee && b.kind !== 'ask' && obj(plan.own) ? crossesOf(b, plan.bare).filter(k => plan.own[k] && plan.own[k] !== 'again') : [];
+        const leeText = ownHere.length ? `; ${ownHere.map(k => W.items[k] ?? k).join(' and ')}: ${fill(W.leeway[plan.own[ownHere[0]]] ?? W.leeway.own, { bf })}` : '';
+        const asksText = lee && b.kind === 'ask' && !b.toUser && !b.follow && !b.again ? ` (${fill(W.leeway.asks, { bf })})` : '';
+        const what = b.kind === 'ask' ? `${W.asks[b.follow ? 'follow' : b.again ? 'again' : 'first']}: ${W.items[b.first] ?? b.first}${card.bull && !b.toUser ? `, to ${bf}${asksText}${told ? `; ${(tellNo(b) && told.panelNo) || told.panel || 'she tells you'}` : ''}` : ', to you'}` : `${W.beats[b.kind] ?? b.kind}${b.item?.text ? `: ${clean(fill(card.bull ? (b.item.with ?? b.item.text) : b.item.text, { she: card.name, him: cur, partner: bf }), { normal: !card.bull })}` : ''}${leeText}`;
         const held = i === plan.at && plan.heldAt === plan.at ? (plan.heldFor === 'closer' ? ' (waits until it gets closer)' : ' (waits until you are somewhere private)') : (i === plan.at && b.kind === 'ask' && card.bull && !b.toUser ? ` (waits for ${bf}'s answer)` : (i === plan.at && b.kind === 'ask' ? ' (waits for your answer)' : ''));
         return { text: `${cap(what)}${held}`, now: i === plan.at, done: b.done !== null && b.done !== undefined };
     });
