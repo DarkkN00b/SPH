@@ -1358,7 +1358,11 @@ const LOOKS_CARDS_KEY = 'phone_photos_looks_cards';
  * @returns {string}
  */
 function cardPrint(character) {
-    const text = [character?.description, character?.personality, JSON.stringify(character?.data?.extensions?.[MODULE]?.base ?? '')].map(part => String(part ?? '')).join('\n');
+    // (not the card's avoid list, which is no part of how she looks to the Looks sheet: adding one doesn't write her
+    // entry afresh; a card without one has the same print as before)
+    const base = character?.data?.extensions?.[MODULE]?.base;
+    const looks = base && typeof base === 'object' && !Array.isArray(base) && 'avoid' in base ? Object.fromEntries(Object.entries(base).filter(([key]) => key !== 'avoid')) : base;
+    const text = [character?.description, character?.personality, JSON.stringify(looks ?? '')].map(part => String(part ?? '')).join('\n');
     let hash = 5381;
     for (let i = 0; i < text.length; i++) {
         hash = ((hash * 33) ^ text.charCodeAt(i)) >>> 0;
