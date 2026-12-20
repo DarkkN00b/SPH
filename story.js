@@ -2132,9 +2132,11 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     }
     const slot = plan.photos?.[beat.kind];
     if (slot && !hold) parts.push(photoLine(slot, v, mode));
-    // a colour line that names an act you said no to with him (tonight, or before and not asked again since) is left out
+    // a colour line that names an act you said no to with him (tonight, or before and not asked again since) is left out,
+    // wherever it sits: also first, where it stands when the beat has no line of its own (only colour lines ever go here;
+    // the guard and the close always follow, so the note is never empty)
     const refused = refusedRx(state);
-    if (refused) for (let i = parts.length - 1; i >= 1; i--) if (parts[i]?.drop !== undefined && refused.test(parts[i].drop)) parts.splice(i, 1);
+    if (refused) for (let i = parts.length - 1; i >= 0; i--) if (parts[i]?.drop !== undefined && refused.test(parts[i].drop)) parts.splice(i, 1);
     // under the word cap, what goes first: the colour lines (nerves, favourites, him; last first), then tonight's plain lines,
     // then the kept lines (the wait, what is no answer, what she tells). Kept in full: the first line (the beat or her
     // question), what must stay (his answer, her own condition, how it is done tonight), the line that keeps your steering,
