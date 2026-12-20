@@ -1031,7 +1031,7 @@ function leewayHow(deck, card, plan, L, f, key, a, rng) {
     }
     if (!LEEWAY_ACTS.includes(f)) return null;
     const m = withMan(L, f, key);
-    if (obj(m?.no)) return m.no.by === 'bf' && m.no.bend === true ? 'behind' : null;
+    if (obj(m?.no)) return m.no.by === 'bf' && m.no.bend === true && earlierNight(m.no, plan) ? 'behind' : null;
     if (m?.askFirst === true) return null;
     return rng() < LEE(deck, 'askFirst', 0.2) ? null : (a?.again ? 'again' : 'own');
 }
@@ -1047,16 +1047,18 @@ function bareBend(deck, card, plan, L, key, rng) {
     // (he wanted her to ask him first about it: she asks)
     if (BARE_PAIR.some(k => withMan(L, k, key)?.askFirst === true)) return false;
     const no = BARE_PAIR.map(k => withMan(L, k, key)?.no).find(obj);
-    if (no) return no.by === 'bf' && no.bend === true;
+    if (no) return no.by === 'bf' && no.bend === true && earlierNight(no, plan);
     return rng() < LEE(deck, 'bareBend', 0.1);
 }
+/** A no of his from an earlier meeting than this one (never the night he said it) */
+const earlierNight = (no, plan) => Number.isInteger(no?.meeting) && Number.isInteger(plan?.n) && no.meeting < plan.n;
 /**
  * A meeting: beats from how far it goes and the man; then an asking beat before every first it would cross (as many
  * as the meeting's pace allows; a beat crossing a first it may not reach is swapped or the plan ends there). Bare and
  * him finishing inside only when agreed or behind an asking beat about exactly that; on a card with a condition of
  * her own, only when you raised it.
  */
-export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, midScene = false, place = null, her = null, leeway = false }) {
+export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, midScene = false, place = null, her = null, leeway = false, meetingN = null }) {
     const mode = card.bull ? 'with' : 'away';
     const L = arc.ledger;
     const key = manKey(man);
@@ -1168,7 +1170,7 @@ export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, m
     if (plan.bareStanding && card.bare === 'ask' && card.bareCondition) plan.bareCondition = card.bareCondition;
     // a Bull card's meeting planned with its leeway: how far tonight goes follows how much she likes you, and each step she
     // decides herself (told after) or asks first (insertAsks)
-    if (leeway && card.bull) Object.assign(plan, { leeway: true, liking: man?.liking ?? null, firstWithYou: first, own: {} });
+    if (leeway && card.bull) Object.assign(plan, { leeway: true, liking: man?.liking ?? null, firstWithYou: first, own: {}, ...(Number.isInteger(meetingN) ? { n: meetingN } : {}) });
     return insertAsks(deck, plan, arc, { rng, bull: card.bull, memory, midScene, place, card, paceUp: pins.firstNight ? 9 : 0, key });
 }
 /**
@@ -2104,6 +2106,9 @@ const LEE_WORDS = {
 };
 const leeWhat = (k) => LEE_WORDS[k] ?? 'that';
 const leeList = (ks) => (ks.length > 1 ? `${ks.slice(0, -1).map(leeWhat).join(', ')} and ${leeWhat(ks.at(-1))}` : leeWhat(ks[0]));
+/** The same, short, for the list of what she tells him about (its line already says it was with you) */
+const LEE_SHORT = { ...LEE_WORDS, 'hands': 'hands', 'sex-condom': 'sex', 'sex-bare': 'going without a condom', 'anal': 'anal', 'toy': 'a toy', 'overnight': 'staying the night', 'photos': 'photos' };
+const leeShort = (ks) => { const w = ks.map(k => LEE_SHORT[k] ?? 'that'); return w.length > 1 ? `${w.slice(0, -1).join(', ')} and ${w.at(-1)}` : w[0]; };
 /** From the lightest step to the heaviest (what his "ask me first" or "not again" is about, when she tells him of several) */
 const HEAVY_ORDER = ['photos', 'kiss', 'hands', 'toy', 'overnight', 'her-mouth', 'his-mouth', 'sex-condom', 'anal', 'second-man', 'sex-bare', 'finish-inside'];
 /** Her own calls of a leeway night (not asked first) still to come: what this beat would cross that has not happened yet tonight */
@@ -2135,7 +2140,7 @@ function owedTelling(deck, card, state, { where = 'home', messageId = null } = {
     const owed = state?.arc?.owed;
     if (!card?.bull || !Array.isArray(owed) || !owed.length) return null;
     const plan = state.plan && !state.plan.over ? state.plan : null;
-    const due = owed.filter(e => obj(e) && LEDGER.includes(e.k) && (where !== 'night' || (!!plan && e.n === (plan.n ?? null))));
+    const due = owed.filter(e => obj(e) && LEDGER.includes(e.k) && (where === 'night' ? !!plan && e.n === (plan.n ?? null) : where === 'arrive' ? !!plan && e.n !== (plan.n ?? null) : true));
     if (!due.length) return null;
     const P = card.partner || 'her boyfriend';
     const v = { she: card.name, partner: P, him: 'you' };
@@ -2149,9 +2154,9 @@ function owedTelling(deck, card, state, { where = 'home', messageId = null } = {
     const restrict = ['askFirst', 'notAgain'].includes(r.effect);
     const ks = [...new Set(due.map(e => e.k))].sort((a, b) => HEAVY_ORDER.indexOf(a) - HEAVY_ORDER.indexOf(b));
     const how = due.every(e => e.how === 'behind') ? 'behind his no' : due.some(e => e.how === 'behind') ? 'without clearing it with him first, part of it behind his no' : 'without clearing it with him first';
-    const lead = where === 'night' ? `She texts ${P} now about ${leeList(ks)}, which she did ${how}.`
-        : where === 'arrive' ? `First, by text, she tells ${P} about ${leeList(ks)}, which she did with you ${how}.`
-            : `She tells ${P} about ${leeList(ks)}, which she did with you ${how}.`;
+    const lead = where === 'night' ? `She texts ${P} now about ${leeShort(ks)}, which she did ${how}.`
+        : where === 'arrive' ? `First, by text, she tells ${P} about ${leeShort(ks)}, which she did with you ${how}.`
+            : `She tells ${P} about ${leeShort(ks)}, which she did with you ${how}.`;
     const what = leeWhat(heavy.k);
     const withYou = where === 'night' || where === 'arrive';
     // what holds you two back she always tells you, naming him (in the same sentence as his reaction); the rest, with you, she
@@ -2181,10 +2186,20 @@ function owedTelling(deck, card, state, { where = 'home', messageId = null } = {
             }
         }
         state.arc.owed = owed.filter(e => !due.includes(e));
-        // the same night: what he held back is not started again tonight
-        if (restrict && plan && where === 'night') {
-            if (obj(plan.own)) delete plan.own[heavy.k];
-            state.arc.no = { ...(obj(state.arc.no) ? state.arc.no : {}), [heavy.k]: true };
+        // tonight, with you: what he held back is not her own call any more. Told at the start of a meeting, "ask me first" means
+        // she asks him first tonight before it (if tonight comes to it); "not again", or anything the same night, is off tonight
+        if (restrict && plan && (where === 'night' || where === 'arrive')) {
+            const k = heavy.k;
+            if (obj(plan.own)) delete plan.own[k];
+            const ahead = plan.beats.findIndex((b, i) => i > plan.at && b.kind !== 'ask' && !['after', 'branch', 'arrive'].includes(b.kind) && crossesOf(b, plan.bare).includes(k));
+            const asking = plan.beats.some((b, i) => i >= plan.at && b.kind === 'ask' && b.first === k && b.done === null);
+            if (where === 'arrive' && r.effect === 'askFirst' && ahead >= 0 && !asking) {
+                plan.beats.splice(ahead, 0, makeAsk(deck, L, k, { rng, bull: true, memory: state.memory, place: state.place, card, key: 'you', leeway: true }));
+                plan.firsts.push(k);
+            } else if (!(where === 'arrive' && r.effect === 'askFirst')) {
+                state.arc.no = { ...(obj(state.arc.no) ? state.arc.no : {}), [k]: true };
+                if (where === 'arrive') dropCrossing(plan, k, plan.at + 1);
+            }
         }
     };
     return { lines, commit, restrict, reaction: r.id, ks };
@@ -2340,7 +2355,8 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     // a Bull card's leeway: what she still owed her boyfriend from an earlier meeting, told before tonight (in the first note
     // with you that has room for it); and, the nights she tells him the same night, once tonight's steps are through, what
     // she did tonight without asking him first (it counts as told only when its lines are in the note)
-    if (lee && obj(plan.carryTell) && typeof plan.carryTell.tell === 'string') parts.splice(1, 0, { must: plan.carryTell.tell, rank: 2, carry: true }, ...(plan.carryTell.you ? [{ keep: plan.carryTell.you, owedYou: true }] : []));
+    const carryNow = lee ? owedTelling(deck, card, state, { where: 'arrive', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
+    if (carryNow) parts.splice(1, 0, { must: carryNow.lines.tell, rank: 3, carry: true }, ...(carryNow.lines.you ? [{ keep: carryNow.lines.you, owedYou: true }] : []));
     const owedNow = lee && plan.tellNight && !hold && ['after', 'later', 'branch'].includes(beat.kind) ? owedTelling(deck, card, state, { where: 'night', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
     if (owedNow) parts.push({ must: owedNow.lines.tell, rank: 2, owed: true }, ...(owedNow.lines.you ? [{ keep: owedNow.lines.you, owedYou: true }] : []));
     if (!hold && plan.yesFor && beat.kind !== 'ask' && !card.bull) parts.push({ keep: 'She stops at once if your last message does not mean it.' });
@@ -2399,7 +2415,7 @@ export function composeNote(deck, card, state, { alt = false } = {}) {
     // what she must tell honestly counts as told only when its line is in the note (cut for room, it waits for the next one)
     // (her question about what already happened tells it with the rest: its first line names them)
     plan.tellUsed = !!tellable && (parts.some(x => x?.honest === true) || (beat.kind === 'ask' && !!beat.happened && !hold));
-    if (lee && parts.some(x => x?.carry === true)) delete plan.carryTell;
+    if (carryNow && parts.some(x => x?.carry === true)) carryNow.commit();
     if (owedNow && parts.some(x => x?.owed === true)) owedNow.commit();
     return `[For this reply only: ${note}]`;
 }
@@ -3168,16 +3184,11 @@ function startMeeting(deck, card, state, { rng, messageId, midScene, recent = []
     const firstNight = n === 0 && greetingStage(card, state.greeting).firstNight;
     const pins0 = firstNight ? { ...state.pins, how: state.pins?.how ?? 'all', firstNight: true } : state.pins;
     const leeway = card.bull && rolls?.meetings?.[n]?.leeway === 1 && leewayOn(deck);
-    // a Bull card's leeway: what she still owes her boyfriend from an earlier meeting she tells him before tonight is
-    // planned (his reaction counts tonight), and she tells you in the first note with you
-    const carried = leeway ? owedTelling(deck, card, state, { where: 'arrive', messageId }) : null;
-    if (carried) carried.commit();
-    state.plan = buildPlan(deck, card, state.arc, { rng: planRng, man: state.man, memory: state.memory, pins: pins0, midScene, place: state.place, her: herValuesOk(rolls?.meetings?.[n]?.her) ? rolls.meetings[n].her : null, leeway });
+    state.plan = buildPlan(deck, card, state.arc, { rng: planRng, man: state.man, memory: state.memory, pins: pins0, midScene, place: state.place, her: herValuesOk(rolls?.meetings?.[n]?.her) ? rolls.meetings[n].her : null, leeway, meetingN: n });
     if (rolls?.meetings?.[n]?.moment === 1) state.plan.moment = true;
     if (state.plan.leeway) {
         // whether she tells him the same night (from your place, on the way home) or once home: its own roll, nothing else moves
         state.plan.tellNight = seededRandom(hash32(`${state.seed}|tellnight|${n}|${rolls.meetings[n].reroll ?? 0}`))() < LEE(deck, 'sameNight', 0.5);
-        if (carried) state.plan.carryTell = carried.lines;
     }
     if (firstNight) state.plan.firstNight = true;
     state.plan.n = n;
@@ -3295,11 +3306,11 @@ function applyPins(deck, card, state, rng) {
         // your no stays with him in her history until a clear yes)
         delete state.arc.no;
         const done = p.beats.slice(0, p.at);
-        const fresh = buildPlan(deck, card, state.arc, { rng, man: state.man, memory: state.memory, pins: { how: pins.how }, midScene: true, place: state.place, her: herValuesOk(p.her) ? p.her : null, leeway: !!p.leeway });
+        const fresh = buildPlan(deck, card, state.arc, { rng, man: state.man, memory: state.memory, pins: { how: pins.how }, midScene: true, place: state.place, her: herValuesOk(p.her) ? p.her : null, leeway: !!p.leeway, meetingN: p.leeway ? p.n : null });
         state.plan = { ...fresh, beats: [...done, ...fresh.beats.filter(b => b.kind !== 'arrive')], at: done.length, firstMeeting: p.firstMeeting, started: p.started, seen: p.seen ?? [], tellAfter: p.tellAfter ?? [] };
         if (p.moment) Object.assign(state.plan, { moment: true, closer: p.closer ?? 0 }, p.followAfter ? { followAfter: p.followAfter } : {});
         // (a leeway night keeps its meeting, its first-with-you, whether she tells him tonight, and what she has yet to tell you)
-        if (p.leeway) Object.assign(state.plan, { n: p.n, firstWithYou: p.firstWithYou, tellNight: p.tellNight }, p.carryTell ? { carryTell: p.carryTell } : {});
+        if (p.leeway) Object.assign(state.plan, { n: p.n, firstWithYou: p.firstWithYou, tellNight: p.tellNight });
     }
     state.pins = {};
 }

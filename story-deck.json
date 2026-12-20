@@ -2363,13 +2363,13 @@
                 "id": "ba-not-now",
                 "answer": "notyet",
                 "text": "not this time, and she respects it",
-                "weight": 1.1
+                "weight": 0.9
             },
             {
                 "id": "ba-no",
                 "answer": "no",
                 "text": "no, not that, and she accepts it at once",
-                "weight": 0.6
+                "weight": 0.5
             },
             {
                 "id": "ba-now-yes",
