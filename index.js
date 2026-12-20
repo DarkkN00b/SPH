@@ -207,6 +207,9 @@ import {
     readCarriedCast,
     pickLookForm,
     readCarriedLooks,
+    readCardAvoid,
+    cardAvoidApplies,
+    keepOutCardAvoid,
     replaceMarkersInHtml,
     splitUndressedLooks,
     takeCameraLine,
@@ -1130,7 +1133,8 @@ const LOOK_KEY = 'look:';
  * @typedef {{ key: string, name: string, text: string, looks?: unknown, kind?: 'persona' | 'cast' | 'look', owner?: string }} BaseSubject
  *   key: where basePrompts keeps them (a card's avatar, or a persona: or cast: key; a look: key is never kept);
  *   text: what the prompt model writes it from; looks: the picture tags their card carries for them
- *   (data.extensions.phone_photos.base, or .people by name for side characters), read by readCarriedLooks;
+ *   (data.extensions.phone_photos.base, or .people by name for side characters), read by readCarriedLooks, and for a
+ *   card's own character what stays out of her pictures (base.avoid, read by readCardAvoid);
  *   owner: a side character's card
  */
 
@@ -1517,8 +1521,9 @@ function writeBasePrompt(subject, style) {
 /**
  * An added character in a picture: their base prompt, and the outfit from their latest picture before it.
  * undressed: what only shows undressed; framing: how much of them the description puts in the picture
- * (a hand, when it names only their hand), unless the writer's outfit line for them says
- * @typedef {{ avatar: string, name: string, prompt: string, undressed?: string, outfit: string, framing?: import('./lib.js').Framing, safe?: boolean }} PictureBase
+ * (a hand, when it names only their hand), unless the writer's outfit line for them says; avoid: for a card's own
+ * character, the tags her card keeps out of her pictures (readCardAvoid)
+ * @typedef {{ avatar: string, name: string, prompt: string, undressed?: string, outfit: string, framing?: import('./lib.js').Framing, safe?: boolean, avoid?: string[] }} PictureBase
  */
 
 /**
@@ -1754,7 +1759,9 @@ async function getPictureBases(marker, message, style, onStage) {
         // hand"), or their body without the face ("Daniel's neck"); the writer's outfit line can say otherwise
         const how = subject.key === sender?.avatar ? '' : howNamed(marker.description, getNameVariants(subject.name));
         const framing = how === 'hand' ? 'hand' : how === 'body' ? 'body' : '';
-        return { avatar: subject.key, name: subject.name, prompt: looks.base, undressed: looks.undressed, outfit, ...(framing ? { framing } : {}), ...(neverExplicit(subject) ? { safe: true } : {}) };
+        // What a card's own character's card keeps out of her pictures (not a side character's, nor you)
+        const avoid = subject.kind ? [] : readCardAvoid(subject.looks);
+        return { avatar: subject.key, name: subject.name, prompt: looks.base, undressed: looks.undressed, outfit, ...(framing ? { framing } : {}), ...(neverExplicit(subject) ? { safe: true } : {}), ...(avoid.length ? { avoid } : {}) };
     };
     const bases = found.map(toBase).filter(base => base !== null);
     // The sender, when her own photo neither names her nor speaks as her ("a small hand around his cock"): the writer's
@@ -1863,10 +1870,12 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
      * @param {string[]} [avoid] More for the negative: no phone in an arm's-length selfie, nothing beyond the rating
      * @param {string} [intent]
      * @param {string} [place] Where it is, saved so the next picture there starts from it
+     * @param {string} [guardsFrom] The prompt the guards are made from: the prompt as it was before a card's avoid list
+     *   took its tags out of it (see the cardAvoid step), so the list never takes a guard out or changes one
      */
-    const finish = (prompt, outfits, avoid = [], intent = '', place = '') => {
+    const finish = (prompt, outfits, avoid = [], intent = '', place = '', guardsFrom = prompt) => {
         // Keep the hair as the prompt says: brown hair keeps red and orange out of the picture; and only the people it has
-        const guards = tagModel ? [...getLookGuards(prompt), ...getPeopleGuards(prompt), ...getMarkGuards(prompt)].join(', ') : '';
+        const guards = tagModel ? [...getLookGuards(guardsFrom), ...getPeopleGuards(guardsFrom), ...getMarkGuards(guardsFrom)].join(', ') : '';
         const styleNegative = settings.styleQuality ? styleTags.negative.trim().replace(/,+$/, '') : '';
         // A tag model's prompt and negative made to agree: no tag in both (see reconcileNegative)
         const agreed = tagModel
@@ -2161,6 +2170,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     let rating = '';
     /** Whose body the prompt's tags are of (what the story left on her goes on from it): the one woman in it, else '' */
     let bodyOf = '';
+    /** The prompt before a card's avoid list took its tags out of it (the cardAvoid step), which the guards are made from */
+    let beforeCardAvoid = '';
     if (tagModel) {
         // Each base prompt and outfit goes in word for word, so the character looks and dresses the same from picture to
         // picture, and what only shows undressed when the picture shows it
@@ -2437,6 +2448,24 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
                 rating = rated.tags;
                 return rated;
             }],
+            // The card's own word on what stays out of her pictures (base.avoid, see readCardAvoid), last: its tags go into
+            // the negative, and out of the prompt wherever the writer, a sheet or a step put them, when she is drawn in it
+            // (more of her than a hand). A negative can't be aimed at one person: with another woman in it the list stays
+            // out (see cardAvoidApplies), so another woman's body is never changed by it. The guards are made from the
+            // prompt as it was before this step (see finish), and the safety and throat terms stay last in the negative
+            ['cardAvoid', (prompt) => {
+                const drawn = (/** @type {PictureBase} */ base) => !['out', 'hand', 'back'].includes(framing[base.avatar] ?? '');
+                const her = bases.find(base => !!base.avoid?.length && drawn(base) && cardAvoidApplies(prompt, {
+                    gender: guessGender(base.prompt),
+                    others: bases.filter(other => other !== base && drawn(other)).map(other => guessGender(other.prompt)),
+                    women,
+                }));
+                if (!her?.avoid) {
+                    return null;
+                }
+                beforeCardAvoid = prompt;
+                return keepOutCardAvoid(prompt, her.avoid);
+            }],
         ];
         body = runSteps(body, steps, avoid);
     } else if (bases.length && !written) {
@@ -2457,7 +2486,9 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     // A phone set down somewhere takes the room in: the picture lies on its side
     // (and how the camera was held in the end, which decides whether it's upright; her own photo past her shoulder she
     // held up herself, as her own view: wide or upright as that is, not as someone else's photo)
-    return { ...finish(addQualityTags(body, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating), outfits, avoid, intent, place), ...(cameraMode === 'propped' ? { propped: true } : {}), ...(sideView ? { sideView: true } : {}), ...(bigCock ? { bigCock: true } : {}), ...(cameraMode ? { camera: pastHer ? 'pov' : cameraMode } : {}), ...(writerTrouble ? { writerTrouble } : {}), ...(young.length ? { young } : {}), bodyOf };
+    // (the guards from the prompt as it was before a card's avoid list took its tags out, with the same quality tags)
+    const withQuality = (/** @type {string} */ text) => addQualityTags(text, settings.styleQuality ? styleTags.quality : '', settings.styleTags, rating);
+    return { ...finish(withQuality(body), outfits, avoid, intent, place, beforeCardAvoid ? withQuality(beforeCardAvoid) : undefined), ...(cameraMode === 'propped' ? { propped: true } : {}), ...(sideView ? { sideView: true } : {}), ...(bigCock ? { bigCock: true } : {}), ...(cameraMode ? { camera: pastHer ? 'pov' : cameraMode } : {}), ...(writerTrouble ? { writerTrouble } : {}), ...(young.length ? { young } : {}), bodyOf };
 }
 
 // ---------------------------------------------------------------------------------------------------------
