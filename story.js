@@ -3020,7 +3020,10 @@ function extendLater(deck, card, state, rng) {
         || (card.bull && !!p.leeway && (!!p.capped || !!p.setAside?.length || p.noTonight === true || !!p.stopBy));
     const sexTonight = (p.seen ?? []).some(a => ['sex-condom', 'sex-bare'].includes(a)) || state.arc.yes?.['sex-condom'] === 'yes' || L['sex-condom'].agreed === true;
     const second = table.find(i => i.id === 'l-second');
-    if (!branch && sexTonight && rng() < 0.3 && second && !needsOf({ kind: 'later', item: second }, state.arc, p.bare, key, { card }).length) add('l-second');
+    // (a Bull card's leeway night: not after he said tonight he wants to be asked first, or no, about what it brings; without a
+    // condom it is sex with you all the same)
+    const heldBack = (k) => card.bull && !!p.leeway && (withMan(L, k, key)?.askFirst === true || obj(withMan(L, k, key)?.no));
+    if (!branch && sexTonight && rng() < 0.3 && second && !needsOf({ kind: 'later', item: second }, state.arc, p.bare, key, { card }).length && ![...crossesOf({ kind: 'later', item: second }, p.bare), ...crossesOf({ kind: 'later', item: second }, false)].some(heldBack)) add('l-second');
     const stayOk = askNeed(state.arc, 'overnight', key, { card }) === null;
     const ask = ['first', 'again'].includes(askNeed(state.arc, 'overnight', key, { card }));
     const morning = state.clock?.part === 'morning';
