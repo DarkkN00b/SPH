@@ -1920,6 +1920,8 @@ function askStep(deck, plan, arc, beat, { outcome, messageId, rng, bull, clock =
     if (fixed) {
         // her own decision, told in that reply: the first stays closed tonight
         branchOn(deck, plan, arc, beat, fixed, rng, bull);
+        // (a leeway night: tonight stays at what was agreed, by her own decision: nothing new of her own, no staying, no move)
+        if (bull && plan.leeway) { holdBackTonight(plan); plan.stopBy ??= 'her'; }
         beat.done = messageId;
         plan.at = plan.beats.indexOf(beat) + 1;
         plan.turns = 0;
@@ -2420,7 +2422,7 @@ export function composeNote(deck, card, state, { alt = false, noNow = false } = 
     const ownNow = lee ? ownOpen(plan, beat) : [];
     // (her own move toward it, also after his yes tonight: past a kiss or hands only once it is ready by what happened tonight;
     // after your no or stop tonight she starts nothing herself)
-    const openNow = lee && plan.noTonight !== true ? stepsOpen(state, beat).filter(k => readyNow || ['kiss', 'hands'].includes(k)) : [];
+    const openNow = lee && plan.noTonight !== true && !plan.stopBy ? stepsOpen(state, beat).filter(k => readyNow || ['kiss', 'hands'].includes(k)) : [];
     // a beat held for the place doesn't count a turn
     plan.heldAt = hold ? plan.at : null;
     if (waits === 'closer' || ownWait) plan.heldFor = 'closer';
@@ -2544,7 +2546,9 @@ export function composeNote(deck, card, state, { alt = false, noNow = false } = 
     // with you that has room for it); and, the nights she tells him the same night, once tonight's steps are through, what
     // she did tonight without asking him first (it counts as told only when its lines are in the note)
     // (never in the note that takes a no, nor right after your no or stop, nor on a night a no stopped: those wait for home)
-    const quiet = noNow || beat.kind === 'branch' || !!plan.stopBy || plan.noLater === true || plan.noTonight === true || ['no', 'notyet'].includes(plan.how)
+    // (once she doesn't want to give him details yet, nothing of tonight is told him the same night)
+    if (lee && beat.kind === 'after' && beat.item?.id === 'am-no-details') plan.noDetails = true;
+    const quiet = noNow || beat.kind === 'branch' || !!plan.stopBy || plan.noLater === true || plan.noTonight === true || plan.noDetails === true || ['no', 'notyet'].includes(plan.how)
         || (beat.kind === 'after' && beat.item?.id === 'am-no-details');
     const carryNow = lee && !quiet ? owedTelling(deck, card, state, { where: 'arrive', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
     if (carryNow) parts.splice(1, 0, { must: carryNow.lines.tell, rank: 3, carry: true }, ...(carryNow.lines.you ? [{ keep: carryNow.lines.you, owedYou: true }] : []));
@@ -3315,7 +3319,7 @@ function runOnNote(card, state, alt = false, deck = null) {
     const note = (tell) => `[For this reply only: The reply carries on from your message; ${ask}.${tell} ${GUARD[card.bull ? 'with' : 'away'][k]} ${CLOSE[k]}]`;
     // (her telling only where it fits under a hundred words, with or without what she tells you, three steps, two or one; else it
     // waits, at home at the latest)
-    for (const max of lee && p.tellNight && deck && !stopped && p.noTonight !== true ? [3, 2, 1] : []) {
+    for (const max of lee && p.tellNight && deck && !stopped && p.noTonight !== true && p.noDetails !== true ? [3, 2, 1] : []) {
         const owed = owedTelling(deck, card, state, { where: 'night', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null, max });
         if (!owed) break;
         const full = [` ${owed.lines.tell}${owed.lines.you ? ` ${owed.lines.you}` : ''}`, ` ${owed.lines.tell}`].find(x => words(note(x)) <= 94);
