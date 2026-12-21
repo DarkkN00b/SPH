@@ -3764,8 +3764,10 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
     repairState(deck, card, state, rng);
     state.sheetWhere = '';
     for (const p of (Array.isArray(pending) ? pending : []).slice(-20)) applyReply(deck, card, state, p, rng, messageId);
-    // (your reroll: applied once the replies before it are in)
-    if (typeof afterPending === 'function') afterPending();
+    // (your reroll: applied once the replies before it are in; your short no or stop in the same turn is your no to the night that
+    // was running, taken first, and the night planned anew then does not start this turn)
+    const noFirst = typeof afterPending === 'function' && !!refusal(user, { normal: !card.bull }) && !!state.plan && !state.plan.over;
+    if (typeof afterPending === 'function' && !noFirst) afterPending();
     const seen = readPlace({ user, sheetPlace: state.sheetWhere || sheetPlace, picturePlace, replies: replies ?? [lastReply], greeting, bull: card.bull });
     if (seen.known || !state.place) state.place = seen;
     // the Scene sheet names where she is now in words the reader cannot classify ("the cabin"): the place kept from older
@@ -3779,7 +3781,7 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
     // your pins, from your message and your commands, as one
     const P = state.pins ?? {};
     const no = refusal(user, { normal: !card.bull });
-    const live = state.plan && !state.plan.over ? state.plan : null;
+    let live = state.plan && !state.plan.over ? state.plan : null;
     if (no && live) {
         const b = live.beats[live.at];
         const kind = no === 'notyet' ? 'notyet' : 'no';
@@ -3824,6 +3826,7 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
         // starts nothing new of her own tonight)
         if (card.bull && live.leeway) { live.noTonight = true; holdBackTonight(live); }
     }
+    if (noFirst) { afterPending(); live = null; }
     if (live && !live.over && (P.end || leftYou(card, user))) { endMeeting(state, 'your message'); state.endedByYou = true; }
     if (live && !live.over && live.at >= live.beats.length) extendLater(deck, card, state, rng);
     // a meeting starts from the Scene sheet (she is with, or on her way to, a man of hers; on a Bull card with you), or your
