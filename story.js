@@ -1818,6 +1818,8 @@ export function advance(deck, plan, arc, { outcome = null, messageId = null, rng
     if (heldAsk) {
         plan.heldAt = null;
         res = 'held';
+        // (a Bull card's leeway night: held a few notes with nothing reported, the night winds down; nothing is assumed)
+        if (bull && plan.leeway && reached < 0 && (plan.holdCount ?? 0) >= HOLD_CAP) { windDown(plan, messageId); return { outcome: 'wound down' }; }
     } else if (atAsk) {
         res = askStep(deck, plan, arc, plan.beats[plan.at], { outcome, messageId, rng, bull, clock });
         if (res !== 'answered' && res !== 'told') return { outcome: res };
@@ -1850,11 +1852,30 @@ export function advance(deck, plan, arc, { outcome = null, messageId = null, rng
     const b = plan.beats[plan.at];
     if (!atAsk && b && b.kind !== 'ask') {
         // a reply at a beat held for the place doesn't count; otherwise it moves on after its turns (an act gets one more)
-        if (plan.heldAt === plan.at) { plan.heldAt = null; return { outcome: 'held' }; }
+        if (plan.heldAt === plan.at) {
+            plan.heldAt = null;
+            if (bull && plan.leeway && (plan.holdCount ?? 0) >= HOLD_CAP) { windDown(plan, messageId); return { outcome: 'wound down' }; }
+            return { outcome: 'held' };
+        }
         plan.turns++;
         if (plan.turns >= (b.tag ? (b.min ?? 1) + 1 : (b.min ?? 1))) { b.done = messageId; plan.at++; plan.turns = 0; res = 'done'; }
     }
     return { outcome: res };
+}
+/** A Bull card's leeway night: notes in a row one beat may be held (nothing reported) before the night winds down */
+const HOLD_CAP = 3;
+/**
+ * A Bull card's leeway night held at one beat for that many notes with nothing reported: nothing is assumed to have happened;
+ * what was still to come tonight goes (steps of her own included, so nothing of it is owed him), and the night winds down
+ * to its end as one that went no further, said as her own choice
+ */
+function windDown(plan, messageId) {
+    for (let i = plan.beats.length - 1; i >= plan.at; i--) if (!['after', 'branch', 'later'].includes(plan.beats[i].kind)) plan.beats.splice(i, 1);
+    if (obj(plan.own)) for (const k of Object.keys(plan.own)) if (!shown(plan, k)) delete plan.own[k];
+    plan.capped ??= 'tonight';
+    plan.capBy ??= 'pace';
+    if (plan.how === 'all') plan.how = 'capped';
+    Object.assign(plan, { woundDown: messageId, turns: 0, heldAt: null, holdCount: 0 });
 }
 /**
  * Staying the night is asked before the night: once it is morning or a later day, that question is gone; and any question
@@ -2412,6 +2433,13 @@ export function composeNote(deck, card, state, { alt = false, noNow = false } = 
         // what fits meanwhile names a kiss or a hand only where that is fine with him now (never what only happened, nor
         // what you said no to)
         parts.push(waits === 'closer' || ownWait ? closerLine(v, mode, nearOf(card, state, false)) : { must: holdLine(place, v, mode, nearOf(card, state, true)), short: holdLine(place, v, mode, '', true) });
+        // (a leeway night held for her own step: what can release it is offered, her own first kiss where a kiss is her own call
+        // tonight; she moves on her side, and what you do stays yours)
+        if (ownWait && lee && plan.noTonight !== true && !plan.stopBy && !shown(plan, 'kiss') && ['own', 'behind'].includes(plan.own?.kiss) && !fineNow(card, state, 'kiss')) {
+            parts.push({ must: plan.own.kiss === 'own' ? `Tonight kissing you is her own call; she doesn't ask ${v.partner} first, and she tells ${v.partner} after.` : `Tonight she goes behind ${v.partner}'s no on kissing you, knowing she is breaking it, and she tells ${v.partner} after.` });
+            const mv = herMoveLine(deck, 'kiss', v);
+            if (mv) parts.push({ keep: mv });
+        }
         if (waitLine) parts.push({ must: waitLine });
         // your message still wins: her question's own line for that
         if (waits && card.bull && !beat.toUser) parts.push({ steer: `If your message already goes further, she goes with you${beat.again ? '' : ` and tells ${v.partner} afterwards`}.` });
