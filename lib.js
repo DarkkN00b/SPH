@@ -3029,7 +3029,16 @@ export function withoutComicEffects(prompt) {
     // or its sentence, so the two rules agree whichever of them it leaves)
     const rough = tags.some(tag => /^rough sex$/i.test(tag) || /\bthe impact of each thrust\b/i.test(tag));
     const kept = dropTags(tags, tag => COMIC_EFFECT.test(tag) && !(orgasm && ORGASM_EFFECT.test(tag)) && !(rough && /^motion lines$/i.test(tag)));
-    return { prompt: kept.join(', '), negative: orgasm || rough ? ['emphasis lines'] : ['emphasis lines', 'motion lines'] };
+    // Her breath drawn as white puffs by her mouth, for the writer's "heavy breathing" or "panting" in a calm picture: rated no more
+    // than sensitive (nothing bare), no act and no one's hands or mouth on her (spanked, kissed, her hair pulled), not outdoors,
+    // nothing cold (Seoyeon by the wall, 2026-12-21). The tag goes and visible breath goes in the negative: with only the negative
+    // the puffs came back fainter (1 of 1); with both, none on the chat's own seed (1 of 1). Anything hotter, and the cold, as before
+    const facts = sceneFacts(kept.join(', '));
+    const breathing = (/** @type {string} */ tag) => /^(?:heavy breathing|panting)$/i.test(tag);
+    const touched = facts.tags.some(tag => HEAT_PEAK.test(tag) || /\b(?:kiss\w*|spank\w*|handprint|grop\w*|grab\w*|fondl\w*|lick\w*|bit(?:e|es|ing)|suck\w*|finger\w*|masturbat\w*|hair pull\w*|pinned|choking|in another's hair|on another's (?:ass|breasts?|thighs?|crotch))\b/.test(tag));
+    const puffs = kept.some(breathing) && !facts.act && !touched && ['general', 'sensitive'].includes(rateForSafety(kept.join(', ')))
+        && !facts.tags.some(tag => /^outdoors$|\b(?:snow\w*|winter|cold|freezing|frost\w*|visible breath|breath)\b/.test(tag));
+    return { prompt: (puffs ? kept.filter(tag => !breathing(tag)) : kept).join(', '), negative: [...(orgasm || rough ? ['emphasis lines'] : ['emphasis lines', 'motion lines']), ...(puffs ? ['visible breath'] : [])] };
 }
 
 /** A condom in what she wrote: on him, put on, "condom." */
