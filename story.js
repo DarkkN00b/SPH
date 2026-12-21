@@ -3643,7 +3643,7 @@ function takeMeetingReply(deck, card, state, plan, outcome, { id = null, rng = M
         plan.bareYou = true;
         state.arc.bareRaised = true;
         const mb = withMan(state.arc.ledger, 'sex-bare', key);
-        if (mb?.no?.by === 'you') delete mb.no;
+        if (mb?.no?.by === 'you') { delete mb.no; if (obj(mb.hisNo)) { mb.no = mb.hisNo; delete mb.hisNo; } }
     }
     if (outcome?.where) state.sheetWhere = outcome.where;
     // your words that seem to say "from now on" (or to take it back): her question about it comes next, naming him
