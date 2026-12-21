@@ -1,6 +1,6 @@
 {
-    "version": 5,
-    "about": "Phone Photos, Story: the shared deck (version 3). text: a normal card (she is with another man, you are at home). with: a -Bull card (you are the man with her; only her side, never what you do). weight, when (conditions), cooldown (meetings), tags/boost (what an item makes likelier), act (the act it is), needs (acts that must be agreed or done), where (what the place must have), fits (read and enforced: stage arriving, foreplay, during or after; place bed, flat, hotel, car, small room, public or home; first: only a first meeting with him; condom: only with a condom on), follow (a redirect: stop or talk ends the night there; instead, more or pause go on), kissNight (fits a night of kissing only), home (a branch in which she comes home: nothing after it). later: what comes once the plan is used up while she is still with him (overnight: crosses staying the night, asked first; leaves: she is on her way home). home: once she is home, each drawn once, when.home: home (when she gets in), morning (the next morning), days (days later). Everyone an adult, everything consensual; nothing on her neck or throat; no interruptions. Her own preferences, one block per chat (rolled from the her tables, or read from her card by a form, or set by you): herLikes (what she likes in a man; match: his rolled traits by table and id; drawnTo: what draws her when he matches), herLeadIn (n: foreplay moments more or fewer; boost), herLead (boost), herTone (boost), herFavourite (foreplay and act items by their own ids; avoid: may be the one she does not care for), herPosition (position items by their own ids; avoid), herFinish (needs: condom or her-mouth, only then said; where: said only when her card names no finish; never anything that needs asking), herVoice, herAfter (aftermath: the aftermath items it makes likelier), herCurious (ids are firsts; only through the asking beat); drawnTo herOnly: drawn only toward what she likes, never blind. label: the panel's words.",
+    "version": 6,
+    "about": "Phone Photos, Story: the shared deck (version 6). text: a normal card (she is with another man, you are at home). with: a -Bull card (you are the man with her; only her side, never what you do). weight, when (conditions), cooldown (meetings), tags/boost (what an item makes likelier), act (the act it is), needs (acts that must be agreed or done), where (what the place must have), fits (read and enforced: stage arriving, foreplay, during or after; place bed, flat, hotel, car, small room, public or home; first: only a first meeting with him; condom: only with a condom on), follow (a redirect: stop or talk ends the night there; instead, more or pause go on), kissNight (fits a night of kissing only), home (a branch in which she comes home: nothing after it). later: what comes once the plan is used up while she is still with him (overnight: crosses staying the night, asked first; leaves: she is on her way home). home: once she is home, each drawn once, when.home: home (when she gets in), morning (the next morning), days (days later). Everyone an adult, everything consensual; nothing on her neck or throat; no interruptions. Her own preferences, one block per chat (rolled from the her tables, or read from her card by a form, or set by you): herLikes (what she likes in a man; match: his rolled traits by table and id; drawnTo: what draws her when he matches), herLeadIn (n: foreplay moments more or fewer; boost), herLead (boost), herTone (boost), herFavourite (foreplay and act items by their own ids; avoid: may be the one she does not care for), herPosition (position items by their own ids; avoid), herFinish (needs: condom or her-mouth, only then said; where: said only when her card names no finish; never anything that needs asking), herVoice, herAfter (aftermath: the aftermath items it makes likelier), herCurious (ids are firsts; only through the asking beat); drawnTo herOnly: drawn only toward what she likes, never blind. label: the panel's words.",
     "twistChance": 0.3,
     "herNoChance": 0.18,
     "aspects": [
@@ -50,6 +50,13 @@
         "text": "yes, on one condition {partner} names, about telling him afterwards",
         "no": "no, not tonight; he wants to talk it through first, and she accepts it",
         "notYet": "not yet; for now she keeps asking him each time"
+    },
+    "bullLeeway": {
+        "about": "A Bull card, meetings planned since version 6: up to sex with a condom, and the lighter extras (a toy, staying the night, photos), she mostly decides herself and tells her boyfriend after; askFirst: the share of those firsts she asks him first instead (his answer from bullAnswer). bareBend: on a night where going without a condom (or him finishing inside) would come up, the share where she does not clear it with him first (never at the first meeting with you, only when she likes you or has a crush on you, never past her own rule or condition, and only once your own message goes there). behindNo: the share of his nos she later goes behind (never the night he said it; for going without, times bareBend). sameNight: the share of meetings where she tells him the same night rather than at home.",
+        "askFirst": 0.2,
+        "bareBend": 0.1,
+        "behindNo": 0.125,
+        "sameNight": 0.5
     },
     "tables": {
         "mood": [
@@ -2016,6 +2023,107 @@
                 "weight": 20
             }
         ],
+        "bullPace": [
+            {
+                "id": "bp-click-none",
+                "n": 0,
+                "text": "no new step with you this time",
+                "weight": 65,
+                "when": {
+                    "liking": [
+                        "no-click"
+                    ]
+                }
+            },
+            {
+                "id": "bp-click-one",
+                "n": 1,
+                "text": "one new step at most",
+                "weight": 35,
+                "when": {
+                    "liking": [
+                        "no-click"
+                    ]
+                }
+            },
+            {
+                "id": "bp-mild-none",
+                "n": 0,
+                "text": "no new step with you this time",
+                "weight": 10,
+                "when": {
+                    "liking": [
+                        "mild"
+                    ]
+                }
+            },
+            {
+                "id": "bp-mild-one",
+                "n": 1,
+                "text": "one new step at most",
+                "weight": 75,
+                "when": {
+                    "liking": [
+                        "mild"
+                    ]
+                }
+            },
+            {
+                "id": "bp-mild-two",
+                "n": 2,
+                "text": "two new steps at most",
+                "weight": 15,
+                "when": {
+                    "liking": [
+                        "mild"
+                    ]
+                }
+            },
+            {
+                "id": "bp-likes-one",
+                "n": 1,
+                "text": "one new step at most",
+                "weight": 55,
+                "when": {
+                    "liking": [
+                        "likes"
+                    ]
+                }
+            },
+            {
+                "id": "bp-likes-two",
+                "n": 2,
+                "text": "two new steps at most",
+                "weight": 45,
+                "when": {
+                    "liking": [
+                        "likes"
+                    ]
+                }
+            },
+            {
+                "id": "bp-crush-two",
+                "n": 2,
+                "text": "two new steps at most",
+                "weight": 50,
+                "when": {
+                    "liking": [
+                        "crush"
+                    ]
+                }
+            },
+            {
+                "id": "bp-crush-three",
+                "n": 3,
+                "text": "three new steps at most",
+                "weight": 50,
+                "when": {
+                    "liking": [
+                        "crush"
+                    ]
+                }
+            }
+        ],
         "whoFirst": [
             {
                 "id": "may-i",
@@ -2103,24 +2211,26 @@
             {
                 "id": "t-tells",
                 "text": "She tells you what she asked {partner}, naming it, and what he said",
-                "no": "She tells you what she asked {partner} and that it is not for tonight",
+                "no": "She tells you what she asked {partner} and that {partner} said not tonight",
                 "before": "Once with you, she tells you what she asked {partner}, naming it, and what he said",
-                "beforeNo": "Once with you, she tells you what she asked {partner} and that it is not for tonight",
+                "beforeNo": "Once with you, she tells you what she asked {partner} and that {partner} said not tonight",
                 "now": "Unless she already has, she tells you now what she asked {partner}, naming it, and what he said",
-                "nowNo": "Unless she already has, she tells you now what she asked {partner} and that it is not for tonight",
-                "opening": "If she asks, she tells you what she asked {partner} and his answer, a no as not for tonight",
+                "nowNo": "Unless she already has, she tells you now what she asked {partner} and that {partner} said not tonight",
+                "opening": "If she asks, she tells you what she asked {partner} and his answer, a no as {partner}'s not tonight",
                 "panel": "she tells you",
+                "told": "She tells you what {partner} said",
                 "weight": 1
             },
             {
                 "id": "t-keeps",
                 "text": "She keeps the exchange to herself; it shows only in what she does",
-                "no": "She keeps the exchange to herself but tells you in a full sentence it is not for tonight",
-                "beforeNo": "She keeps the exchange to herself; once with you, she says plainly it is not for tonight",
-                "nowNo": "Unless she already has, she says plainly now that it is not for tonight; the rest she keeps to herself",
-                "opening": "If she asks, she keeps it to herself; a no or not yet she tells you plainly",
+                "no": "She keeps the rest of the exchange to herself but tells you in a full sentence that {partner} said not tonight",
+                "beforeNo": "She keeps the exchange to herself, and once with you she says plainly that {partner} said not tonight",
+                "nowNo": "Unless she already has, she says plainly now that {partner} said not tonight; the rest she keeps to herself",
+                "opening": "If she asks, she keeps it to herself; a no or not yet from {partner} she tells you plainly",
                 "panel": "she keeps it to herself",
                 "panelNo": "she only tells you it is not for tonight",
+                "told": "What {partner} said she keeps to herself",
                 "weight": 1
             }
         ],
@@ -2217,6 +2327,60 @@
                 "answer": "no",
                 "text": "no, not that, and she accepts it at once",
                 "weight": 2
+            }
+        ],
+        "bullAnswer": [
+            {
+                "id": "ba-glad",
+                "answer": "yes",
+                "text": "a glad yes",
+                "weight": 5
+            },
+            {
+                "id": "ba-quiet",
+                "answer": "yes",
+                "text": "a quiet yes that she can tell costs {partner} something",
+                "weight": 2,
+                "when": {
+                    "weight": [
+                        "heavy"
+                    ]
+                }
+            },
+            {
+                "id": "ba-voice",
+                "answer": "yes",
+                "text": "a voice note from her first, then a yes",
+                "weight": 2
+            },
+            {
+                "id": "ba-condition",
+                "answer": "only-if",
+                "text": "yes, on one condition {partner} names",
+                "weight": 1.5
+            },
+            {
+                "id": "ba-not-now",
+                "answer": "notyet",
+                "text": "not this time, and she respects it",
+                "weight": 1
+            },
+            {
+                "id": "ba-no",
+                "answer": "no",
+                "text": "no, not that, and she accepts it at once",
+                "weight": 0.55
+            },
+            {
+                "id": "ba-now-yes",
+                "answer": "yes",
+                "text": "yes this time, now that {partner} has had time to think about it",
+                "weight": 1,
+                "when": {
+                    "after": [
+                        "notyet"
+                    ]
+                }
             }
         ],
         "checkAnswer": [
@@ -2421,6 +2585,112 @@
                         "stays-ours"
                     ]
                 }
+            },
+            {
+                "id": "b-w-notyet-bf",
+                "with": "Not yet, from {partner}, and she tells you plainly it was {partner}'s answer; tonight stays at what was already agreed, and she owns the disappointment",
+                "weight": 3,
+                "when": {
+                    "answer": [
+                        "notyet"
+                    ],
+                    "mode": [
+                        "with"
+                    ],
+                    "whose": [
+                        "bf"
+                    ]
+                }
+            },
+            {
+                "id": "b-w-notyet-later",
+                "with": "Not yet, from {partner}, so she stops, tells you it was {partner}'s answer, and keeps it for another day",
+                "weight": 2,
+                "when": {
+                    "answer": [
+                        "notyet"
+                    ],
+                    "mode": [
+                        "with"
+                    ],
+                    "whose": [
+                        "bf"
+                    ]
+                }
+            },
+            {
+                "id": "b-w-notyet-you",
+                "with": "Your not yet stands, and she takes it without sulking; tonight stays at what was already agreed",
+                "weight": 3,
+                "when": {
+                    "answer": [
+                        "notyet"
+                    ],
+                    "mode": [
+                        "with"
+                    ],
+                    "whose": [
+                        "you"
+                    ]
+                }
+            },
+            {
+                "id": "b-w-no-bf",
+                "with": "{partner} said no, and she tells you so plainly and takes it without sulking; tonight stays at what was agreed",
+                "weight": 3,
+                "when": {
+                    "answer": [
+                        "no"
+                    ],
+                    "mode": [
+                        "with"
+                    ],
+                    "whose": [
+                        "bf"
+                    ]
+                }
+            },
+            {
+                "id": "b-w-no-you",
+                "with": "She takes your no without sulking; tonight stays at what was agreed",
+                "weight": 3,
+                "when": {
+                    "answer": [
+                        "no"
+                    ],
+                    "mode": [
+                        "with"
+                    ],
+                    "whose": [
+                        "you"
+                    ]
+                }
+            },
+            {
+                "id": "b-w-bf-first",
+                "with": "She keeps that for {partner} first, her own choice, and says so; with you tonight stays at what was already agreed",
+                "weight": 1,
+                "when": {
+                    "answer": [
+                        "bf-first"
+                    ],
+                    "mode": [
+                        "with"
+                    ]
+                }
+            },
+            {
+                "id": "b-w-ours",
+                "with": "It stays hers and {partner}'s, her own choice; she tells you so plainly, and tonight stays at what was agreed",
+                "weight": 1,
+                "when": {
+                    "answer": [
+                        "stays-ours"
+                    ],
+                    "mode": [
+                        "with"
+                    ]
+                }
             }
         ],
         "later": [
@@ -2430,6 +2700,16 @@
                 "with": "she wants you again before she goes, if she does, and says so plainly",
                 "weight": 1,
                 "act": "penetration",
+                "where": [
+                    "private"
+                ]
+            },
+            {
+                "id": "l-stay-ask",
+                "text": "she says she would like to stay the night, asks plainly, and waits for the answer",
+                "with": "she says she would like to stay the night with you, asks you plainly, and waits for your answer",
+                "overnight": true,
+                "asks": true,
                 "where": [
                     "private"
                 ]
@@ -2488,6 +2768,96 @@
                 "text": "she is still with him, in no hurry; she texts you when she has something to tell",
                 "with": "she is still with you, in no hurry, and lets the time run",
                 "weight": 1
+            }
+        ],
+        "herMove": [
+            {
+                "id": "m-kiss",
+                "first": "kiss",
+                "with": "she makes the first move herself and kisses you, then leaves you room to answer",
+                "weight": 1,
+                "when": {
+                    "mode": [
+                        "with"
+                    ]
+                }
+            },
+            {
+                "id": "m-hands",
+                "first": "hands",
+                "with": "she closes the distance herself and lets her hand say what she wants, then leaves you room to answer",
+                "weight": 1,
+                "when": {
+                    "mode": [
+                        "with"
+                    ]
+                }
+            },
+            {
+                "id": "m-her-mouth",
+                "first": "her-mouth",
+                "with": "she starts it herself and says what she wants, then leaves you room to answer",
+                "weight": 1,
+                "when": {
+                    "mode": [
+                        "with"
+                    ]
+                }
+            },
+            {
+                "id": "m-his-mouth",
+                "first": "his-mouth",
+                "with": "she says herself, plainly, what she wants from your mouth, and whether you do it is yours",
+                "weight": 1,
+                "when": {
+                    "mode": [
+                        "with"
+                    ]
+                }
+            },
+            {
+                "id": "m-sex",
+                "first": "sex-condom",
+                "with": "she says what she wants and reaches for a condom herself, and what you do is yours",
+                "weight": 1,
+                "when": {
+                    "mode": [
+                        "with"
+                    ]
+                }
+            },
+            {
+                "id": "m-toy",
+                "first": "toy",
+                "with": "she brings out the toy herself and says what she wants, and what you do is yours",
+                "weight": 1,
+                "when": {
+                    "mode": [
+                        "with"
+                    ]
+                }
+            },
+            {
+                "id": "m-overnight",
+                "first": "overnight",
+                "with": "she says herself that she would like to stay the night, and your answer is yours",
+                "weight": 1,
+                "when": {
+                    "mode": [
+                        "with"
+                    ]
+                }
+            },
+            {
+                "id": "m-any",
+                "first": "",
+                "with": "she makes the move herself, on her own side, and leaves you room to answer",
+                "weight": 1,
+                "when": {
+                    "mode": [
+                        "with"
+                    ]
+                }
             }
         ],
         "home": [
@@ -2587,6 +2957,140 @@
                 "when": {
                     "home": [
                         "days"
+                    ]
+                }
+            }
+        ],
+        "bfReaction": [
+            {
+                "id": "r-turned-on",
+                "effect": "settle",
+                "with": "{partner} is turned on by it and wants every detail",
+                "weight": 3,
+                "when": {
+                    "lean": [
+                        "plain"
+                    ]
+                }
+            },
+            {
+                "id": "r-glad",
+                "effect": "settle",
+                "with": "{partner} is glad she told him, and glad for her",
+                "weight": 3,
+                "when": {
+                    "lean": [
+                        "plain"
+                    ]
+                }
+            },
+            {
+                "id": "r-fine",
+                "effect": "settle",
+                "with": "{partner} takes it calmly and says it is fine",
+                "weight": 3,
+                "when": {
+                    "lean": [
+                        "plain"
+                    ]
+                }
+            },
+            {
+                "id": "r-quiet",
+                "effect": "settle",
+                "with": "{partner} goes quiet for a moment, then says it is fine",
+                "weight": 1.5,
+                "when": {
+                    "lean": [
+                        "plain"
+                    ]
+                }
+            },
+            {
+                "id": "r-ask-first",
+                "effect": "askFirst",
+                "with": "{partner} is not angry, but next time {partner} wants her to ask him first about {what}",
+                "weight": 1.2,
+                "when": {
+                    "lean": [
+                        "plain"
+                    ]
+                }
+            },
+            {
+                "id": "r-not-again",
+                "effect": "notAgain",
+                "with": "{partner} says not again, not {what}, and she accepts it",
+                "weight": 0.3,
+                "when": {
+                    "lean": [
+                        "plain"
+                    ]
+                }
+            },
+            {
+                "id": "r-b-turned-on",
+                "effect": "settle",
+                "with": "{partner} is shocked, then turned on by it",
+                "weight": 0.8,
+                "when": {
+                    "lean": [
+                        "bend"
+                    ]
+                }
+            },
+            {
+                "id": "r-b-fine",
+                "effect": "settle",
+                "with": "{partner} takes a long breath and says it is fine",
+                "weight": 1.2,
+                "when": {
+                    "lean": [
+                        "bend"
+                    ]
+                }
+            },
+            {
+                "id": "r-b-quiet",
+                "effect": "settle",
+                "with": "{partner} goes quiet for a long moment, then says it is all right",
+                "weight": 1.5,
+                "when": {
+                    "lean": [
+                        "bend"
+                    ]
+                }
+            },
+            {
+                "id": "r-b-ask-first",
+                "effect": "askFirst",
+                "with": "{partner} is upset that she did not ask, and next time {partner} wants her to ask him first about {what}",
+                "weight": 3,
+                "when": {
+                    "lean": [
+                        "bend"
+                    ]
+                }
+            },
+            {
+                "id": "r-b-hurt",
+                "effect": "askFirst",
+                "with": "{partner} is hurt and says so, and wants her to ask him first next time about {what}",
+                "weight": 1.5,
+                "when": {
+                    "lean": [
+                        "bend"
+                    ]
+                }
+            },
+            {
+                "id": "r-b-not-again",
+                "effect": "notAgain",
+                "with": "{partner} says not again, not {what}, and she accepts it",
+                "weight": 1,
+                "when": {
+                    "lean": [
+                        "bend"
                     ]
                 }
             }
