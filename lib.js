@@ -8396,7 +8396,13 @@ export function parseWriterReply(reply, style) {
         const ends = part => long(part) || /\.\s*$/.test(part);
         const sentence = parts.findIndex((part, i) => long(part)
             || (capped(part) && (part.split(/\s+/).length > 3 || /\.\s*$/.test(part) || (opener.test(part) && parts.slice(i + 1, i + 4).some(ends)))));
-        text = parts.map((part, i) => (sentence >= 0 && i >= sentence ? part : capped(part) ? part.replace(/\.+$/, '').toLowerCase() : part.replace(/\.+$/, ''))).join(', ');
+        // The writer's notes to itself among the tags go: a question ("2girls? no — 1girl") or a verdict on a tag ("2girls
+        // 1boy is wrong"), which went to the image model as words, and whose "2girls" a step read as a second woman
+        // (Seoyeon's frames, 2026-12-12 and 2026-12-21); and a people count in words the count tags already give ("2 people")
+        const tagPart = (/** @type {number} */ i) => sentence < 0 || i < sentence;
+        const counted = parts.filter((part, i) => tagPart(i) && /^\d+\+?(?:girls?|boys?|others?)$/i.test(part)).reduce((n, part) => n + parseInt(part, 10), 0);
+        const note = (/** @type {string} */ part, /** @type {number} */ i) => tagPart(i) && (WRITER_NOTE.test(part) || (counted > 0 && peopleInWords(part) === counted));
+        text = parts.flatMap((part, i) => (note(part, i) ? [] : [sentence >= 0 && i >= sentence ? part : capped(part) ? part.replace(/\.+$/, '').toLowerCase() : part.replace(/\.+$/, '')])).join(', ');
     } else {
         text = text.replace(/\s*\n\s*/g, ' ');
     }
@@ -8478,6 +8484,20 @@ export function endWithSentence(prompt, sentence, marker) {
     }
     const closing = describeInSentence(marker);
     return [...tags, ...(closing ? [closing] : [])].join(', ');
+}
+
+/** A writer's note among its tags, not a tag: a question to itself ("2girls? no — 1girl", "hair down?"; a "!?" or a lone "?"
+ * is a tag), or a verdict on a tag ("2girls 1boy is wrong"); as readFraming takes an unsure outfit tag for none */
+const WRITER_NOTE = /[\p{L}\p{N}]\?|\b(?:is|are|was|were)\s+(?:not\s+)?(?:wrong|incorrect|correct|right|a mistake|an error)\b/iu;
+
+/**
+ * How many people a piece of the writer's tags counts in words ("2 people", "two persons"); 0 when it's no such count.
+ * @param {string} part
+ * @returns {number}
+ */
+function peopleInWords(part) {
+    const match = /^(?:(\d+)|(one|two|three|four|five|six))\s+(?:people|persons)$/i.exec(String(part ?? '').trim());
+    return !match ? 0 : match[1] ? Number(match[1]) : ['one', 'two', 'three', 'four', 'five', 'six'].indexOf(match[2].toLowerCase()) + 1;
 }
 
 /** A service's own note in place of the reply: the model ran out of room thinking, or the reply was cut */
