@@ -1133,10 +1133,15 @@ function conditionNamesHim(card) {
 }
 /**
  * A no of his from an earlier night than tonight (never the night he said it, also not after a new meeting the same evening):
- * by the story's clock, the day it was said; where no clock was ever read, by the meeting
+ * by the story's clock, the day it was said; where no usable clock was read, a later meeting that began a long stretch of
+ * replies after his no (a meeting begun within the same stretch is the same night; when unsure, it is)
  */
-const earlierNight = (no, plan) => (Number.isInteger(no?.day) && Number.isInteger(plan?.clockDay) ? no.day < plan.clockDay
-    : Number.isInteger(no?.meeting) && Number.isInteger(plan?.n) && no.meeting < plan.n);
+const NIGHT_GAP = 40;
+const earlierNight = (no, plan) => {
+    if (Number.isInteger(no?.day) && Number.isInteger(plan?.clockDay)) return no.day < plan.clockDay;
+    const start = Number.isInteger(plan?.startAt) ? plan.startAt : plan?.started;
+    return Number.isInteger(no?.meeting) && Number.isInteger(plan?.n) && no.meeting < plan.n && Number.isInteger(no?.at) && Number.isInteger(start) && start - no.at >= NIGHT_GAP;
+};
 /** The story's day, where its clock has been read (else null) */
 const clockDayOf = (clock) => (obj(clock) && clock.from !== 'start' && Number.isInteger(clock.day) ? clock.day : null);
 /**
@@ -1145,7 +1150,7 @@ const clockDayOf = (clock) => (obj(clock) && clock.from !== 'start' && Number.is
  * him finishing inside only when agreed or behind an asking beat about exactly that; on a card with a condition of
  * her own, only when you raised it.
  */
-export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, midScene = false, place = null, her = null, leeway = false, meetingN = null, rerolledFirst = false, clockDay = null }) {
+export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, midScene = false, place = null, her = null, leeway = false, meetingN = null, rerolledFirst = false, clockDay = null, startAt = null }) {
     const mode = card.bull ? 'with' : 'away';
     const L = arc.ledger;
     const key = manKey(man);
@@ -1259,7 +1264,7 @@ export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, m
     if (plan.bareStanding && card.bare === 'ask' && card.bareCondition) plan.bareCondition = card.bareCondition;
     // a Bull card's meeting planned with its leeway: how far tonight goes follows how much she likes you, and each step she
     // decides herself (told after) or asks first (insertAsks)
-    if (leeway && card.bull) Object.assign(plan, { leeway: true, liking: man?.liking ?? null, firstWithYou: first || rerolledFirst === true, own: {}, ...(Number.isInteger(meetingN) ? { n: meetingN } : {}), ...(Number.isInteger(clockDay) ? { clockDay } : {}) });
+    if (leeway && card.bull) Object.assign(plan, { leeway: true, liking: man?.liking ?? null, firstWithYou: first || rerolledFirst === true, own: {}, ...(Number.isInteger(meetingN) ? { n: meetingN } : {}), ...(Number.isInteger(clockDay) ? { clockDay } : {}), ...(Number.isInteger(startAt) ? { startAt } : {}) });
     return insertAsks(deck, plan, arc, { rng, bull: card.bull, memory, midScene, place, card, paceUp: pins.firstNight ? 9 : 0, key });
 }
 /**
@@ -3415,7 +3420,7 @@ function startMeeting(deck, card, state, { rng, messageId, midScene, recent = []
     const firstNight = n === 0 && greetingStage(card, state.greeting).firstNight;
     const pins0 = firstNight ? { ...state.pins, how: state.pins?.how ?? 'all', firstNight: true } : state.pins;
     const leeway = card.bull && rolls?.meetings?.[n]?.leeway === 1 && leewayOn(deck);
-    state.plan = buildPlan(deck, card, state.arc, { rng: planRng, man: state.man, memory: state.memory, pins: pins0, midScene, place: state.place, her: herValuesOk(rolls?.meetings?.[n]?.her) ? rolls.meetings[n].her : null, leeway, meetingN: n, rerolledFirst: state.rerollFirst === true, clockDay: clockDayOf(state.clock) });
+    state.plan = buildPlan(deck, card, state.arc, { rng: planRng, man: state.man, memory: state.memory, pins: pins0, midScene, place: state.place, her: herValuesOk(rolls?.meetings?.[n]?.her) ? rolls.meetings[n].her : null, leeway, meetingN: n, rerolledFirst: state.rerollFirst === true, clockDay: clockDayOf(state.clock), startAt: Number.isInteger(messageId) ? messageId : null });
     delete state.rerollFirst;
     if (rolls?.meetings?.[n]?.moment === 1) state.plan.moment = true;
     if (state.plan.leeway) {
@@ -3538,7 +3543,7 @@ function applyPins(deck, card, state, rng) {
         // your no stays with him in her history until a clear yes)
         delete state.arc.no;
         const done = p.beats.slice(0, p.at);
-        const fresh = buildPlan(deck, card, state.arc, { rng, man: state.man, memory: state.memory, pins: { how: pins.how }, midScene: true, place: state.place, her: herValuesOk(p.her) ? p.her : null, leeway: !!p.leeway, meetingN: p.leeway ? p.n : null, clockDay: p.leeway ? (p.clockDay ?? null) : null });
+        const fresh = buildPlan(deck, card, state.arc, { rng, man: state.man, memory: state.memory, pins: { how: pins.how }, midScene: true, place: state.place, her: herValuesOk(p.her) ? p.her : null, leeway: !!p.leeway, meetingN: p.leeway ? p.n : null, clockDay: p.leeway ? (p.clockDay ?? null) : null, startAt: p.leeway ? (p.startAt ?? p.started ?? null) : null });
         state.plan = { ...fresh, beats: [...done, ...fresh.beats.filter(b => b.kind !== 'arrive')], at: done.length, firstMeeting: p.firstMeeting, started: p.started, seen: p.seen ?? [], tellAfter: p.tellAfter ?? [] };
         if (p.moment) Object.assign(state.plan, { moment: true, closer: p.closer ?? 0 }, p.followAfter ? { followAfter: p.followAfter } : {});
         // (a leeway night keeps its meeting, its first-with-you, whether she tells him tonight, and what she has yet to tell you)
