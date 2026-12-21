@@ -3856,7 +3856,6 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
         else state.pins = {};
         state.startFromSheet = null;
     } else applyPins(deck, card, state, rng);
-    if (state.rerollFirst !== undefined) delete state.rerollFirst;
     if (state.arc.bareRaised && askBare(deck, card, state, rng)) state.arc.bareRaised = false;
     // no meeting yet in this chat: the opening note (whatever the last sheet said of where she is); after one, its form
     // between meetings
@@ -4085,15 +4084,17 @@ export function turnBefore(deck, card, state, view, R, { recent = [], placeAt = 
         state.cmdDone.push(key);
         due.push(cmd);
     }
+    // (the night running when this turn began: a reroll is about it, also if a reply before the reroll just ended it)
+    const running0 = state.plan && !state.plan.over ? state.plan : null;
     const commands = () => {
         for (const cmd of due) {
             if (cmd.rerollhim && state.man) { const k = manKey(state.man); delete state.men[k]; state.man = null; }
             if (cmd.reroll || cmd.rerollhim) {
-                if (state.plan && !state.plan.over) {
-                    // (a Bull card's leeway: tonight planned anew is still the first meeting with you if it was)
-                    if (card.bull && state.plan.leeway && state.plan.firstWithYou) state.rerollFirst = true;
-                    state.plan = null;
-                }
+                // (a Bull card: tonight planned anew is still the first meeting with you if it was; a plan made before the leeway
+                // knows it as the chat's first meeting)
+                const p0 = state.plan && !state.plan.over ? state.plan : running0;
+                if (card.bull && p0 && (p0.leeway ? p0.firstWithYou === true : (p0.firstMeeting === true || p0.n === 0))) state.rerollFirst = true;
+                if (state.plan && !state.plan.over) state.plan = null;
                 state.pins = { ...state.pins, start: true };
             }
             if (cmd.end) state.pins = { ...state.pins, end: true };
