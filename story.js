@@ -2497,9 +2497,12 @@ export function composeNote(deck, card, state, { alt = false, noNow = false } = 
         let t = it(beat.item);
         if (beat.kind === 'finish') {
             if (lee && !plan.bare && plan.own?.['sex-bare'] === 'bare' && (BARE_RX.test(t) || INSIDE_RX.test(t))) t = '';
+            // (you finishing inside her as her own call: only once your own message went there, as going without; until then her
+            // finish asks for nothing of it)
+            if (lee && plan.own?.['finish-inside'] === 'bare' && plan.bareYou !== true && INSIDE_RX.test(t)) t = '';
             const lead = card.bull ? 'When it ends, what she asks for is' : (plan.turns > 0 ? 'If it comes to that, what she wants is' : 'If he comes in this reply, what she wants is');
             parts.push(t ? `${lead} ${t}.` : (card.bull ? 'When it ends, she says what she wants.' : 'If he comes, she says what she wants.'));
-            if (lee && plan.bare && t && INSIDE_RX.test(t) && plan.own?.['finish-inside'] === 'bare' && !shown(plan, 'finish-inside')) parts.push({ must: `Asking for that is her own call tonight, not cleared with ${v.partner}; whether it happens is yours.`, rank: 2 });
+            if (lee && plan.bare && t && INSIDE_RX.test(t) && plan.own?.['finish-inside'] === 'bare' && plan.bareYou === true && !shown(plan, 'finish-inside')) parts.push({ must: `Asking for that is her own call tonight, not cleared with ${v.partner}; whether it happens is yours.`, rank: 2 });
         } else if (beat.kind === 'twist') { if (t) parts.push(`In this reply something goes differently. ${cap(t)}.`); }
         else if (beat.kind === 'redirect') { if (t) parts.push(card.bull ? `She doesn't just go along tonight, by her own choice; ${t}.` : `She doesn't just go along tonight. ${cap(t)}.`); }
         else if (t) {
