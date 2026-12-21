@@ -2363,16 +2363,23 @@ function owedTelling(deck, card, state, { where = 'home', messageId = null, max 
     return { lines, commit, restrict, reaction: r.id, ks };
 }
 /**
- * A Bull card: her condition's first part whole, never cut mid-phrase (at a comma if it is long; else pointing to her rules,
- * where all of it is)
+ * A Bull card: her condition's first clause whole, never cut mid-phrase: up to its first semicolon outside brackets;
+ * a clause too long for a note points to her rules, where all of it is
  */
 function condWhole(cond) {
-    const c = clean(String(cond ?? '').split(';')[0]);
+    const COND_WORDS = 28;
+    const s = String(cond ?? '');
+    let depth = 0;
+    let end = s.length;
+    for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        if (ch === '(') depth++;
+        else if (ch === ')') depth = Math.max(0, depth - 1);
+        else if (ch === ';' && depth === 0) { end = i; break; }
+    }
+    const c = clean(s.slice(0, end)).replace(/[,.\s]+$/, '');
     const w = c.split(/\s+/).filter(Boolean);
-    if (w.length <= 16) return c;
-    const head = w.slice(0, 16).join(' ');
-    const at = head.lastIndexOf(',');
-    return at > 0 && head.slice(0, at).split(/\s+/).length >= 6 ? head.slice(0, at) : 'as her rules say it';
+    return w.length && w.length <= COND_WORDS && (c.match(/\(/g) ?? []).length === (c.match(/\)/g) ?? []).length ? c : 'as her rules say it';
 }
 const condFor = (card, cond) => (card?.bull ? condWhole(cond) : condShort(cond));
 /** Her condition for the note, in her words, at most about twelve of them (all of it is in her Rules block) */
