@@ -1875,7 +1875,11 @@ const HOLD_CAP = 3;
  * to its end as one that went no further, said as her own choice
  */
 function windDown(plan, messageId) {
-    for (let i = plan.beats.length - 1; i >= plan.at; i--) if (!['after', 'branch', 'later'].includes(plan.beats[i].kind)) plan.beats.splice(i, 1);
+    // (later moments that would still bring something, staying the night or another round, go with the rest)
+    for (let i = plan.beats.length - 1; i >= plan.at; i--) {
+        const b = plan.beats[i];
+        if (!['after', 'branch', 'later'].includes(b.kind) || (b.kind === 'later' && crossesOf(b, plan.bare).length)) plan.beats.splice(i, 1);
+    }
     if (obj(plan.own)) for (const k of Object.keys(plan.own)) if (!shown(plan, k)) delete plan.own[k];
     plan.capped ??= 'tonight';
     plan.capBy ??= 'pace';
@@ -2881,7 +2885,7 @@ function askLines(deck, card, state, beat, v) {
         const how = state.plan?.own?.overnight;
         const mode = how === 'own' ? ` Staying would be her own call; she doesn't ask ${v.partner} first, and she tells ${v.partner} after.`
             : how === 'behind' ? ` Staying would go behind ${v.partner}'s no, and she knows it; she tells ${v.partner} after.` : '';
-        if ((beat.turns ?? 0) >= 1) return ['She has asked you whether she may stay the night.', { must: `Only a clear yes in your own words lets her stay; after any other answer she takes it without sulking and gets ready to go home tonight.${mode}` }];
+        if ((beat.turns ?? 0) >= 1) return ['She has asked you whether she may stay the night.', { must: `Only your own clear yes lets her stay; after any other answer of yours she takes your answer without sulking and gets ready to go home tonight.${mode}` }];
         return ['She says she would like to stay the night with you, asks you plainly, and waits for your answer.', { must: `Only your own clear yes lets her stay; after anything else she takes your answer and goes home tonight.${mode}` }];
     }
     if (beat.toUser && beat.yourNo) {
