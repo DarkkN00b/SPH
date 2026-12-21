@@ -5050,11 +5050,17 @@ const COUNT_TAG = /^(?:(?:\d+\+?\s*(?:girls?|boys?|others?)\s*)+|solo|no humans)
  */
 const FRINGE = /^(?:(?:blunt|swept|side-swept|parted|asymmetrical|crossed|choppy|curtained|wispy|uneven|braided|arched|diagonal|short|long)\s+)?bangs$|^(?:hair between eyes|(?:long |short )?sidelocks|forehead|hair over (?:one|both) eyes?|hair over eyes|hair intakes|curtained hair|hair slicked back|slicked-back hair|hair pulled back|hime cut)$/i;
 
+/** An eye colour tag (not closed or half-closed eyes, which are how they're held) */
+const EYE_COLOUR = /^(?:(?:light|dark)\s+)?(?:black|brown|blue|green|grey|gray|red|pink|purple|yellow|orange|aqua|hazel|amber|golden|silver)\s+eyes$/i;
+
+/** A shot that takes in two people whole and small: their small marks and eye colour drift from one to the other (seenMarks) */
+const WIDE_TWO = /^(?:wide shot|very wide shot|full body)$/i;
+
 /** Looks a base prompt settles for its character; the writer's own tags of these kinds are dropped when everyone in the picture has one */
 const LOOK_KINDS = [
     /^(?:(?:light|dark)\s+)?(?:black|brown|blonde|blond|red|orange|pink|purple|blue|green|white|grey|gray|silver|aqua)\s+hair$/i,
     /^(?:short|medium|long|very long|absurdly long)\s+hair$/i,
-    /^(?:(?:light|dark)\s+)?(?:black|brown|blue|green|grey|gray|red|pink|purple|yellow|orange|aqua|hazel|amber|golden|silver)\s+eyes$/i,
+    EYE_COLOUR,
     /^(?:flat chest|(?:small|medium|large|huge|gigantic)\s+breasts)$/i,
     // (the base prompt's fringe over a stray one of the writer's)
     FRINGE,
@@ -5467,7 +5473,8 @@ export function partsInView({ tags = [], outfit = [], framing = '', reads = fals
  * the part is hidden, it's out, wherever it came from (unless someone else in it has the same tag where it shows); where
  * it doesn't know, it stays as it was. Nothing goes in that their base prompt doesn't have, and a tag that can't be
  * placed stays as it was. The picture's own tags speak for the one woman in it only: with two women, or none, only
- * framing and clothes decide.
+ * framing and clothes decide. A man and a woman both whole in a wide shot (wide shot, full body): a mark of one is out
+ * unless the other's same part is known to be covered, a tattoo excepted, and his eye colour where it isn't hers.
  * @param {string} prompt
  * @param {{ name: string, looks: string, undressed?: string, outfit?: string, framing?: Framing, gender?: string }[]} people
  *   Everyone with a base prompt in the picture: their looks, undressed looks, what they wear in it, how much of them is in
@@ -5486,23 +5493,49 @@ export function seenMarks(prompt, people, { women = 0 } = {}) {
     const counts = tags.filter(tag => COUNT_TAG.test(tag)).join(' ');
     const girls = [...counts.matchAll(/(\d+)\+?\s*girls?\b/gi)].reduce((n, match) => n + Number(match[1]), 0);
     const oneWoman = herself.length === 1 && girls <= 1 && !lower.includes('multiple girls') && women < 2 ? herself[0] : null;
-    /** @type {{ tag: string, person: typeof people[number], part: BodyPart, shown: boolean | null, why: string }[]} */
-    const marks = [];
-    for (const person of drawn) {
-        // (their outfit as it stands in the picture: a bare act took her jeans off; their own view puts little of it in)
+    // (their outfit as it stands in the picture: a bare act took her jeans off; their own view puts little of it in)
+    const seenOf = new Map(drawn.map((person) => {
         const outfit = splitTags(withoutUnseenPieces(lowerTags(person.outfit ?? '')));
         const inPrompt = outfit.filter(tag => lower.includes(tag));
         const worn = ['', 'body'].includes(person.framing ?? '') && inPrompt.length ? inPrompt : outfit;
-        const seen = partsInView({ tags, outfit: worn, framing: person.framing ?? '', reads: person === oneWoman, alone: drawn.length === 1 && !/\d\+?\s*(?:boys?|others?)\b/i.test(counts) });
+        return [person, partsInView({ tags, outfit: worn, framing: person.framing ?? '', reads: person === oneWoman, alone: drawn.length === 1 && !/\d\+?\s*(?:boys?|others?)\b/i.test(counts) })];
+    }));
+    // A man and a woman, both in it whole, in a wide shot: a small mark of one was drawn on the other too, her black nails on
+    // his fingers and toes in 6 frames of 6 (Seoyeon's, 2026-12-21), where it's a dot on her anyway. Out, unless the other's
+    // same part is known to be covered (her navel piercing with his shirt on); a tattoo stays, which is no dot
+    const whole = drawn.filter(person => (person.framing ?? '') === '');
+    const wide = whole.length === 2 && whole.some(person => person.gender === 'male') && whole.some(person => person.gender === 'female')
+        && lower.some(tag => WIDE_TWO.test(tag));
+    /** @type {{ tag: string, person: typeof people[number], part: BodyPart, shown: boolean | null, why: string, other?: string }[]} */
+    const marks = [];
+    for (const person of drawn) {
+        const seen = seenOf.get(person) ?? {};
+        const other = wide && whole.includes(person) ? whole.find(them => them !== person) : null;
         for (const tag of [...splitTags(person.looks), ...splitTags(person.undressed ?? '')]) {
             const part = markPart(tag);
             if (part && !marks.some(mark => mark.person === person && mark.tag === tag.toLowerCase())) {
-                marks.push({ tag: tag.toLowerCase(), person, part, shown: seen[part]?.shown ?? null, why: seen[part]?.why ?? '' });
+                const onOther = !!other && !/\btattoo/i.test(tag) && seenOf.get(other)?.[part]?.shown !== false;
+                marks.push(onOther ? { tag: tag.toLowerCase(), person, part, shown: false, why: '', other: String(other?.name ?? '') }
+                    : { tag: tag.toLowerCase(), person, part, shown: seen[part]?.shown ?? null, why: seen[part]?.why ?? '' });
             }
         }
     }
     const kept = [...tags];
     const why = [];
+    // ...and his eye colour, where it isn't hers: John's green went on her brown eyes in 2 of the 6 frames, and in 2 of 2 redraws of
+    // the stored prompt (none in 2 of 2 without it)
+    if (wide) {
+        const man = whole.find(person => person.gender === 'male');
+        const woman = whole.find(person => person.gender === 'female');
+        const eyesOf = (/** @type {typeof people[number] | undefined} */ person) => splitTags(person?.looks ?? '').map(tag => tag.toLowerCase()).filter(tag => EYE_COLOUR.test(tag));
+        const hers = eyesOf(woman);
+        for (const tag of hers.length ? eyesOf(man).filter(own => !hers.includes(own)) : []) {
+            if (kept.some(other => other.toLowerCase() === tag)) {
+                kept.splice(0, kept.length, ...kept.filter(other => other.toLowerCase() !== tag));
+                why.push(`${tag}: out, ${man?.name}'s eyes in a wide shot of two (his colour goes on hers)`);
+            }
+        }
+    }
     for (const tag of [...new Set(marks.map(mark => mark.tag))]) {
         const own = marks.filter(mark => mark.tag === tag);
         const at = kept.findIndex(other => other.toLowerCase() === tag);
@@ -5523,7 +5556,9 @@ export function seenMarks(prompt, people, { women = 0 } = {}) {
                     kept.splice(i, 1);
                 }
             }
-            why.push(`${tag}: out, ${own[0].person.name}'s ${own[0].part} out of view (${own[0].why})`);
+            const small = own.find(mark => mark.other !== undefined);
+            why.push(small ? `${tag}: out, ${small.person.name}'s ${small.part} in a wide shot of two (drawn on ${small.other || 'the other'} too)`
+                : `${tag}: out, ${own[0].person.name}'s ${own[0].part} out of view (${own[0].why})`);
         }
     }
     return why.length ? { prompt: [...kept, ...rest].join(', '), why } : { prompt: String(prompt ?? ''), why: [] };
