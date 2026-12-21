@@ -585,7 +585,11 @@ export function noteRefusal(arc, k, key, { is = 'no', at = null, meeting = null,
     arc.no = { ...(obj(arc.no) ? arc.no : {}), [k]: true };
     if (!goodKey(key)) return;
     // (by: whose no, kept on a Bull card's meetings planned with its leeway: 'bf' her boyfriend's, 'you' yours)
-    manEntry(arc.ledger, k, key).no = { is: is === 'notyet' ? 'notyet' : 'no', at: Number.isInteger(at) ? at : null, meeting: Number.isInteger(meeting) ? meeting : null, ...(by ? { by } : {}) };
+    const m = manEntry(arc.ledger, k, key);
+    const no = { is: is === 'notyet' ? 'notyet' : 'no', at: Number.isInteger(at) ? at : null, meeting: Number.isInteger(meeting) ? meeting : null, ...(by ? { by } : {}) };
+    // (his no never takes the place of yours: it waits behind it, and counts once yours is lifted by your own yes)
+    if (by === 'bf' && m.no?.by === 'you') m.hisNo = no;
+    else m.no = no;
 }
 /** Her question about an act with this man answered yes (tonight, on a condition, or from now on): your earlier no to it is lifted, and once it is done with him it is settled */
 function noteYes(L, k, key) {
@@ -1199,9 +1203,11 @@ export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, m
     let fin = pick(finishes.filter(o => how === 'all' ? (bareOk || plain(o)) : plain(o)), rng);
     const wantsBare = how === 'all' && !!fin && (BARE_RX.test(fin) || INSIDE_RX.test(fin));
     // allowed with him and raised by you: tonight is without, whatever finish she wants
-    const bare = how === 'all' && bareFree && (wantsBare || raised || (leeway && card.bull && met));
+    // (a Bull card's leeway night: never past your own no to going without)
+    const yourNoBare = leeway && card.bull && withMan(L, 'sex-bare', key)?.no?.by === 'you';
+    const bare = how === 'all' && bareFree && !yourNoBare && (wantsBare || raised || (leeway && card.bull && met));
     let bareAsk = false;
-    if (how === 'all' && !bare && !bareClosed && (raised || wantsBare)) bareAsk = true;
+    if (how === 'all' && !bare && !bareClosed && !yourNoBare && (raised || wantsBare)) bareAsk = true;
     if (bareAsk) beats.push({ kind: 'bare', item: { id: 'bare', text: '' }, min: 1, tag: null });
     if (!bare && !bareAsk && fin && !plain(fin)) fin = pick(finishes.filter(plain), rng);
     if (how === 'all') {
@@ -1975,7 +1981,8 @@ function askStep(deck, plan, arc, beat, { outcome, messageId, rng, bull, clock =
         noteYes(arc.ledger, beat.first, plan.manKey ?? null);
         arc.yes[beat.first] = answer;
         if (answer === 'only-if') arc.conditions = [...(arc.conditions ?? []), { first: beat.first, condition: bull ? '' : (outcome?.answer?.condition ?? '') }];
-        if (beat.first === 'sex-bare' && answer === 'yes') { plan.bare = true; plan.bareCondition = beat.condition ?? ''; }
+        // (his yes never goes past your own no to going without: the night stays with a condom)
+        if (beat.first === 'sex-bare' && answer === 'yes' && !(bull && withMan(arc.ledger, 'sex-bare', plan.manKey ?? null)?.no?.by === 'you')) { plan.bare = true; plan.bareCondition = beat.condition ?? ''; }
         beat.done = messageId;
         plan.at = plan.beats.indexOf(beat) + 1;
         plan.turns = 0;
@@ -2150,6 +2157,9 @@ function askBare(deck, card, state, rng) {
     const key = manKey(state.man);
     const need = askNeed(state.arc, 'sex-bare', key, { card });
     if (!p || p.over || p.bare || need === 'closed') return false;
+    // (a Bull card: your own no to going without stands, from tonight or an earlier night: she asks nobody about it, and the
+    // night stays with a condom; only your own yes, or your own message going there, lifts it)
+    if (card.bull && withMan(L, 'sex-bare', key)?.no?.by === 'you') return false;
     if (!['all', 'capped'].includes(p.how) || p.beats.some((b, i) => i >= p.at && b.kind === 'ask' && b.first === 'sex-bare')) return false;
     if (!p.beats.some((b, i) => i >= p.at && ['act', 'position', 'finish'].includes(b.kind))) return false;
     const met = card.bare === 'agreed-if' && metCondition(L, key);
