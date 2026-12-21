@@ -2788,8 +2788,9 @@ function askLines(deck, card, state, beat, v) {
     const who = clean(fill(item(deck, 'whoFirst', beat.who)?.[card.bull ? 'with' : 'text'], { ...v, what }));
     const cond = beat.first === 'sex-bare' && beat.condition && !beat.toUser ? `Her own condition for it holds, ${condFor(card, beat.condition)}; without it, no.` : '';
     if (beat.toUser && beat.yourNo) {
-        // your own no from before: she asks you, plainly, once; only your own clear yes lifts it
-        const w = leeWhat(beat.first);
+        // your own no from before: she asks you, plainly, once; only your own clear yes lifts it (the step by its plain name, as
+        // the panel has it: "your no to a kiss", never "your no to kissing you")
+        const w = (PANEL_WORDS.items[beat.first] ?? leeWhat(beat.first)).replace(/\bhim\b/g, 'you').replace(/\bhis\b/g, 'your');
         if (beat.turns >= 1 && beat.asked !== false) return [`She has asked you whether ${w} is a yes from you now, after your no last time.`, { must: 'Only a clear yes in your own words counts; anything else and tonight it does not happen.' }, { keep: 'Then she waits.' }];
         return [`Last time it was your no to ${w}; before it again she asks you plainly, once, in her own words, whether it is a yes from you now.`, { keep: 'Only your own clear yes counts; after anything else, tonight it does not happen.' }, { keep: 'Then she waits.' }];
     }
