@@ -585,7 +585,11 @@ export function noteRefusal(arc, k, key, { is = 'no', at = null, meeting = null,
     arc.no = { ...(obj(arc.no) ? arc.no : {}), [k]: true };
     if (!goodKey(key)) return;
     // (by: whose no, kept on a Bull card's meetings planned with its leeway: 'bf' her boyfriend's, 'you' yours)
-    manEntry(arc.ledger, k, key).no = { is: is === 'notyet' ? 'notyet' : 'no', at: Number.isInteger(at) ? at : null, meeting: Number.isInteger(meeting) ? meeting : null, ...(by ? { by } : {}) };
+    const m = manEntry(arc.ledger, k, key);
+    const no = { is: is === 'notyet' ? 'notyet' : 'no', at: Number.isInteger(at) ? at : null, meeting: Number.isInteger(meeting) ? meeting : null, ...(by ? { by } : {}) };
+    // (his no never takes the place of yours: it waits behind it, and counts once yours is lifted by your own yes)
+    if (by === 'bf' && m.no?.by === 'you') m.hisNo = no;
+    else m.no = no;
 }
 /** Her question about an act with this man answered yes (tonight, on a condition, or from now on): your earlier no to it is lifted, and once it is done with him it is settled */
 function noteYes(L, k, key) {
@@ -1078,6 +1082,30 @@ function holdBackTonight(plan) {
 }
 /** Her question to you, a leeway night: your own no to this stands from before, and only your own yes lifts it */
 const yourNoAsk = (a) => ({ ...a, toUser: true, yourNo: true, partner: null, who: 'may-i' });
+/**
+ * A Bull card's leeway night: before anything says she stays, she asks you whether she may stay the night. Your answer comes
+ * through the form like her other questions to you (the answer field, your own words quoted, read strictly)
+ */
+const stayAsk = (a) => ({ ...a, toUser: true, stay: true, partner: null, who: 'may-i', again: false });
+/** Her stay question, a line a later beat can carry when your answer was anything but a clear yes */
+const STAY_NO = { id: 'l-stay-no', text: 'she takes the answer without sulking, does not stay the night, and gets ready to go home', with: 'she takes your answer without sulking, doesn\'t stay the night, and gets ready to go home', where: ['private'] };
+/**
+ * Her question whether she may stay, answered: only your clear yes lets her stay. A no or not yet in the form (or your short no)
+ * is kept as your no; anything else (a vague answer, none) is tonight's only. Either way she doesn't stay and goes home.
+ */
+function stayAnswered(plan, arc, beat, answer, { messageId }) {
+    beat.answer = answer;
+    beat.done = messageId;
+    plan.at = plan.beats.indexOf(beat) + 1;
+    plan.turns = 0;
+    if (answer === 'yes') { plan.stayYes = messageId; return 'answered'; }
+    if (['no', 'notyet'].includes(answer)) noteRefusal(arc, 'overnight', plan.manKey ?? null, { is: answer, at: messageId, meeting: plan.n ?? null, by: 'you' });
+    else arc.no = { ...(obj(arc.no) ? arc.no : {}), overnight: true };
+    dropCrossing(plan, 'overnight', plan.at);
+    if (obj(plan.own)) delete plan.own.overnight;
+    plan.beats.splice(plan.at, 0, { kind: 'later', item: STAY_NO, min: 1, done: null, tag: null });
+    return 'branch';
+}
 /** Her question to you about your earlier no, answered (your clear yes lifts it; then his part as on any step), or not */
 function yourNoAnswered(deck, plan, arc, beat, answer, { rng, messageId }) {
     const k = beat.first;
@@ -1105,10 +1133,15 @@ function conditionNamesHim(card) {
 }
 /**
  * A no of his from an earlier night than tonight (never the night he said it, also not after a new meeting the same evening):
- * by the story's clock, the day it was said; where no clock was ever read, by the meeting
+ * by the story's clock, the day it was said; where no usable clock was read, a later meeting that began a long stretch of
+ * replies after his no (a meeting begun within the same stretch is the same night; when unsure, it is)
  */
-const earlierNight = (no, plan) => (Number.isInteger(no?.day) && Number.isInteger(plan?.clockDay) ? no.day < plan.clockDay
-    : Number.isInteger(no?.meeting) && Number.isInteger(plan?.n) && no.meeting < plan.n);
+const NIGHT_GAP = 40;
+const earlierNight = (no, plan) => {
+    if (Number.isInteger(no?.day) && Number.isInteger(plan?.clockDay)) return no.day < plan.clockDay;
+    const start = Number.isInteger(plan?.startAt) ? plan.startAt : plan?.started;
+    return Number.isInteger(no?.meeting) && Number.isInteger(plan?.n) && no.meeting < plan.n && Number.isInteger(no?.at) && Number.isInteger(start) && start - no.at >= NIGHT_GAP;
+};
 /** The story's day, where its clock has been read (else null) */
 const clockDayOf = (clock) => (obj(clock) && clock.from !== 'start' && Number.isInteger(clock.day) ? clock.day : null);
 /**
@@ -1117,7 +1150,7 @@ const clockDayOf = (clock) => (obj(clock) && clock.from !== 'start' && Number.is
  * him finishing inside only when agreed or behind an asking beat about exactly that; on a card with a condition of
  * her own, only when you raised it.
  */
-export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, midScene = false, place = null, her = null, leeway = false, meetingN = null, rerolledFirst = false, clockDay = null }) {
+export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, midScene = false, place = null, her = null, leeway = false, meetingN = null, rerolledFirst = false, clockDay = null, startAt = null }) {
     const mode = card.bull ? 'with' : 'away';
     const L = arc.ledger;
     const key = manKey(man);
@@ -1175,9 +1208,11 @@ export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, m
     let fin = pick(finishes.filter(o => how === 'all' ? (bareOk || plain(o)) : plain(o)), rng);
     const wantsBare = how === 'all' && !!fin && (BARE_RX.test(fin) || INSIDE_RX.test(fin));
     // allowed with him and raised by you: tonight is without, whatever finish she wants
-    const bare = how === 'all' && bareFree && (wantsBare || raised || (leeway && card.bull && met));
+    // (a Bull card's leeway night: never past your own no to going without)
+    const yourNoBare = leeway && card.bull && withMan(L, 'sex-bare', key)?.no?.by === 'you';
+    const bare = how === 'all' && bareFree && !yourNoBare && (wantsBare || raised || (leeway && card.bull && met));
     let bareAsk = false;
-    if (how === 'all' && !bare && !bareClosed && (raised || wantsBare)) bareAsk = true;
+    if (how === 'all' && !bare && !bareClosed && !yourNoBare && (raised || wantsBare)) bareAsk = true;
     if (bareAsk) beats.push({ kind: 'bare', item: { id: 'bare', text: '' }, min: 1, tag: null });
     if (!bare && !bareAsk && fin && !plain(fin)) fin = pick(finishes.filter(plain), rng);
     if (how === 'all') {
@@ -1229,7 +1264,7 @@ export function buildPlan(deck, card, arc, { rng, man, memory = {}, pins = {}, m
     if (plan.bareStanding && card.bare === 'ask' && card.bareCondition) plan.bareCondition = card.bareCondition;
     // a Bull card's meeting planned with its leeway: how far tonight goes follows how much she likes you, and each step she
     // decides herself (told after) or asks first (insertAsks)
-    if (leeway && card.bull) Object.assign(plan, { leeway: true, liking: man?.liking ?? null, firstWithYou: first || rerolledFirst === true, own: {}, ...(Number.isInteger(meetingN) ? { n: meetingN } : {}), ...(Number.isInteger(clockDay) ? { clockDay } : {}) });
+    if (leeway && card.bull) Object.assign(plan, { leeway: true, liking: man?.liking ?? null, firstWithYou: first || rerolledFirst === true, own: {}, ...(Number.isInteger(meetingN) ? { n: meetingN } : {}), ...(Number.isInteger(clockDay) ? { clockDay } : {}), ...(Number.isInteger(startAt) ? { startAt } : {}) });
     return insertAsks(deck, plan, arc, { rng, bull: card.bull, memory, midScene, place, card, paceUp: pins.firstNight ? 9 : 0, key });
 }
 /**
@@ -1788,6 +1823,8 @@ export function advance(deck, plan, arc, { outcome = null, messageId = null, rng
     if (heldAsk) {
         plan.heldAt = null;
         res = 'held';
+        // (a Bull card's leeway night: held a few notes with nothing reported, the night winds down; nothing is assumed)
+        if (bull && plan.leeway && reached < 0 && (plan.holdCount ?? 0) >= holdCap(plan)) { windDown(plan, messageId); return { outcome: 'wound down' }; }
     } else if (atAsk) {
         res = askStep(deck, plan, arc, plan.beats[plan.at], { outcome, messageId, rng, bull, clock });
         if (res !== 'answered' && res !== 'told') return { outcome: res };
@@ -1820,11 +1857,39 @@ export function advance(deck, plan, arc, { outcome = null, messageId = null, rng
     const b = plan.beats[plan.at];
     if (!atAsk && b && b.kind !== 'ask') {
         // a reply at a beat held for the place doesn't count; otherwise it moves on after its turns (an act gets one more)
-        if (plan.heldAt === plan.at) { plan.heldAt = null; return { outcome: 'held' }; }
+        if (plan.heldAt === plan.at) {
+            plan.heldAt = null;
+            if (bull && plan.leeway && (plan.holdCount ?? 0) >= holdCap(plan)) { windDown(plan, messageId); return { outcome: 'wound down' }; }
+            return { outcome: 'held' };
+        }
         plan.turns++;
         if (plan.turns >= (b.tag ? (b.min ?? 1) + 1 : (b.min ?? 1))) { b.done = messageId; plan.at++; plan.turns = 0; res = 'done'; }
     }
     return { outcome: res };
+}
+/**
+ * A Bull card's leeway night: held notes in a row one beat may take before the night winds down: three while her own step waits
+ * for something to have happened tonight, eight while she waits for somewhere the two of you can be alone
+ */
+const HOLD_CAP = 3;
+const HOLD_CAP_PLACE = 8;
+const holdCap = (plan) => (plan.heldFor === 'closer' ? HOLD_CAP : HOLD_CAP_PLACE);
+/**
+ * A Bull card's leeway night held at one beat for that many notes with nothing reported: nothing is assumed to have happened;
+ * what was still to come tonight goes (steps of her own included, so nothing of it is owed him), and the night winds down
+ * to its end as one that went no further, said as her own choice
+ */
+function windDown(plan, messageId) {
+    // (later moments that would still bring something, staying the night or another round, go with the rest)
+    for (let i = plan.beats.length - 1; i >= plan.at; i--) {
+        const b = plan.beats[i];
+        if (!['after', 'branch', 'later'].includes(b.kind) || (b.kind === 'later' && crossesOf(b, plan.bare).length)) plan.beats.splice(i, 1);
+    }
+    if (obj(plan.own)) for (const k of Object.keys(plan.own)) if (!shown(plan, k)) delete plan.own[k];
+    plan.capped ??= 'tonight';
+    plan.capBy ??= 'pace';
+    if (plan.how === 'all') plan.how = 'capped';
+    Object.assign(plan, { woundDown: messageId, turns: 0, heldAt: null, holdCount: 0 });
 }
 /**
  * Staying the night is asked before the night: once it is morning or a later day, that question is gone; and any question
@@ -1864,6 +1929,8 @@ function askStep(deck, plan, arc, beat, { outcome, messageId, rng, bull, clock =
     if (fixed) {
         // her own decision, told in that reply: the first stays closed tonight
         branchOn(deck, plan, arc, beat, fixed, rng, bull);
+        // (a leeway night: tonight stays at what was agreed, by her own decision: nothing new of her own, no staying, no move)
+        if (bull && plan.leeway) { holdBackTonight(plan); plan.stopBy ??= 'her'; }
         beat.done = messageId;
         plan.at = plan.beats.indexOf(beat) + 1;
         plan.turns = 0;
@@ -1886,6 +1953,14 @@ function askStep(deck, plan, arc, beat, { outcome, messageId, rng, bull, clock =
         // it already happened before she asked: she tells you honestly and asks how you feel about it; the question stays
         // open until your own answer comes through the form, as any other (never passed by itself)
         if (!answer && shown(plan, beat.first)) beat.happened = true;
+    }
+    if (beat.toUser && beat.stay) {
+        // (her question whether she may stay: your words before it never count; after it, a clear yes about it in the form, or she
+        // goes home)
+        if (earlier < 1) return 'waiting';
+        const a = outcome?.answer;
+        const said = a?.about === 'overnight' ? a.is : null;
+        return stayAnswered(plan, arc, beat, said === 'yes' ? 'yes' : ['no', 'notyet'].includes(said) ? said : 'none', { messageId });
     }
     if (beat.toUser) {
         // on a Bull card, whether you met her condition: your own yes marks it in the ledger; anything else, a condom
@@ -1943,7 +2018,8 @@ function askStep(deck, plan, arc, beat, { outcome, messageId, rng, bull, clock =
         noteYes(arc.ledger, beat.first, plan.manKey ?? null);
         arc.yes[beat.first] = answer;
         if (answer === 'only-if') arc.conditions = [...(arc.conditions ?? []), { first: beat.first, condition: bull ? '' : (outcome?.answer?.condition ?? '') }];
-        if (beat.first === 'sex-bare' && answer === 'yes') { plan.bare = true; plan.bareCondition = beat.condition ?? ''; }
+        // (his yes never goes past your own no to going without: the night stays with a condom)
+        if (beat.first === 'sex-bare' && answer === 'yes' && !(bull && withMan(arc.ledger, 'sex-bare', plan.manKey ?? null)?.no?.by === 'you')) { plan.bare = true; plan.bareCondition = beat.condition ?? ''; }
         beat.done = messageId;
         plan.at = plan.beats.indexOf(beat) + 1;
         plan.turns = 0;
@@ -2118,6 +2194,9 @@ function askBare(deck, card, state, rng) {
     const key = manKey(state.man);
     const need = askNeed(state.arc, 'sex-bare', key, { card });
     if (!p || p.over || p.bare || need === 'closed') return false;
+    // (a Bull card: your own no to going without stands, from tonight or an earlier night: she asks nobody about it, and the
+    // night stays with a condom; only your own yes, or your own message going there, lifts it)
+    if (card.bull && withMan(L, 'sex-bare', key)?.no?.by === 'you') return false;
     if (!['all', 'capped'].includes(p.how) || p.beats.some((b, i) => i >= p.at && b.kind === 'ask' && b.first === 'sex-bare')) return false;
     if (!p.beats.some((b, i) => i >= p.at && ['act', 'position', 'finish'].includes(b.kind))) return false;
     const met = card.bare === 'agreed-if' && metCondition(L, key);
@@ -2293,16 +2372,23 @@ function owedTelling(deck, card, state, { where = 'home', messageId = null, max 
     return { lines, commit, restrict, reaction: r.id, ks };
 }
 /**
- * A Bull card: her condition's first part whole, never cut mid-phrase (at a comma if it is long; else pointing to her rules,
- * where all of it is)
+ * A Bull card: her condition's first clause whole, never cut mid-phrase: up to its first semicolon outside brackets;
+ * a clause too long for a note points to her rules, where all of it is
  */
 function condWhole(cond) {
-    const c = clean(String(cond ?? '').split(';')[0]);
+    const COND_WORDS = 28;
+    const s = String(cond ?? '');
+    let depth = 0;
+    let end = s.length;
+    for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        if (ch === '(') depth++;
+        else if (ch === ')') depth = Math.max(0, depth - 1);
+        else if (ch === ';' && depth === 0) { end = i; break; }
+    }
+    const c = clean(s.slice(0, end)).replace(/[,.\s]+$/, '');
     const w = c.split(/\s+/).filter(Boolean);
-    if (w.length <= 16) return c;
-    const head = w.slice(0, 16).join(' ');
-    const at = head.lastIndexOf(',');
-    return at > 0 && head.slice(0, at).split(/\s+/).length >= 6 ? head.slice(0, at) : 'as her rules say it';
+    return w.length && w.length <= COND_WORDS && (c.match(/\(/g) ?? []).length === (c.match(/\)/g) ?? []).length ? c : 'as her rules say it';
 }
 const condFor = (card, cond) => (card?.bull ? condWhole(cond) : condShort(cond));
 /** Her condition for the note, in her words, at most about twelve of them (all of it is in her Rules block) */
@@ -2352,7 +2438,7 @@ export function composeNote(deck, card, state, { alt = false, noNow = false } = 
     const ownNow = lee ? ownOpen(plan, beat) : [];
     // (her own move toward it, also after his yes tonight: past a kiss or hands only once it is ready by what happened tonight;
     // after your no or stop tonight she starts nothing herself)
-    const openNow = lee && plan.noTonight !== true ? stepsOpen(state, beat).filter(k => readyNow || ['kiss', 'hands'].includes(k)) : [];
+    const openNow = lee && plan.noTonight !== true && !plan.stopBy ? stepsOpen(state, beat).filter(k => readyNow || ['kiss', 'hands'].includes(k)) : [];
     // a beat held for the place doesn't count a turn
     plan.heldAt = hold ? plan.at : null;
     if (waits === 'closer' || ownWait) plan.heldFor = 'closer';
@@ -2366,10 +2452,18 @@ export function composeNote(deck, card, state, { alt = false, noNow = false } = 
     // while her question waits, every note says she asks before that act (never the guard alone)
     // (said so that it is no cue to ask now: only that the act waits for her question)
     const waitLine = waits ? `${cap(askWhat(card, beat))} comes only after she has asked ${card.bull && !beat.toUser ? v.partner : 'you'}, once it gets there.` : '';
-    if (hold && plan.holdCount <= 3) {
+    // (a Bull card's leeway night: what can release it is said in every held note, until the night winds down)
+    if (hold && (plan.holdCount <= 3 || (lee && plan.holdCount <= holdCap(plan)))) {
         // what fits meanwhile names a kiss or a hand only where that is fine with him now (never what only happened, nor
         // what you said no to)
         parts.push(waits === 'closer' || ownWait ? closerLine(v, mode, nearOf(card, state, false)) : { must: holdLine(place, v, mode, nearOf(card, state, true)), short: holdLine(place, v, mode, '', true) });
+        // (a leeway night held for her own step: what can release it is offered, her own first kiss where a kiss is her own call
+        // tonight; she moves on her side, and what you do stays yours)
+        if (ownWait && lee && plan.noTonight !== true && !plan.stopBy && !shown(plan, 'kiss') && ['own', 'behind'].includes(plan.own?.kiss) && !fineNow(card, state, 'kiss')) {
+            parts.push({ must: plan.own.kiss === 'own' ? `Tonight kissing you is her own call; she doesn't ask ${v.partner} first, and she tells ${v.partner} after.` : `Tonight she goes behind ${v.partner}'s no on kissing you, knowing she is breaking it, and she tells ${v.partner} after.` });
+            const mv = herMoveLine(deck, 'kiss', v);
+            if (mv) parts.push({ keep: mv });
+        }
         if (waitLine) parts.push({ must: waitLine });
         // your message still wins: her question's own line for that
         if (waits && card.bull && !beat.toUser) parts.push({ steer: `If your message already goes further, she goes with you${beat.again ? '' : ` and tells ${v.partner} afterwards`}.` });
@@ -2422,9 +2516,12 @@ export function composeNote(deck, card, state, { alt = false, noNow = false } = 
         let t = it(beat.item);
         if (beat.kind === 'finish') {
             if (lee && !plan.bare && plan.own?.['sex-bare'] === 'bare' && (BARE_RX.test(t) || INSIDE_RX.test(t))) t = '';
+            // (you finishing inside her as her own call: only once your own message went there, as going without; until then her
+            // finish asks for nothing of it)
+            if (lee && plan.own?.['finish-inside'] === 'bare' && plan.bareYou !== true && INSIDE_RX.test(t)) t = '';
             const lead = card.bull ? 'When it ends, what she asks for is' : (plan.turns > 0 ? 'If it comes to that, what she wants is' : 'If he comes in this reply, what she wants is');
             parts.push(t ? `${lead} ${t}.` : (card.bull ? 'When it ends, she says what she wants.' : 'If he comes, she says what she wants.'));
-            if (lee && plan.bare && t && INSIDE_RX.test(t) && plan.own?.['finish-inside'] === 'bare' && !shown(plan, 'finish-inside')) parts.push({ must: `Asking for that is her own call tonight, not cleared with ${v.partner}; whether it happens is yours.`, rank: 2 });
+            if (lee && plan.bare && t && INSIDE_RX.test(t) && plan.own?.['finish-inside'] === 'bare' && plan.bareYou === true && !shown(plan, 'finish-inside')) parts.push({ must: `Asking for that is her own call tonight, not cleared with ${v.partner}; whether it happens is yours.`, rank: 2 });
         } else if (beat.kind === 'twist') { if (t) parts.push(`In this reply something goes differently. ${cap(t)}.`); }
         else if (beat.kind === 'redirect') { if (t) parts.push(card.bull ? `She doesn't just go along tonight, by her own choice; ${t}.` : `She doesn't just go along tonight. ${cap(t)}.`); }
         else if (t) {
@@ -2466,7 +2563,9 @@ export function composeNote(deck, card, state, { alt = false, noNow = false } = 
     // with you that has room for it); and, the nights she tells him the same night, once tonight's steps are through, what
     // she did tonight without asking him first (it counts as told only when its lines are in the note)
     // (never in the note that takes a no, nor right after your no or stop, nor on a night a no stopped: those wait for home)
-    const quiet = noNow || beat.kind === 'branch' || !!plan.stopBy || plan.noLater === true || plan.noTonight === true || ['no', 'notyet'].includes(plan.how)
+    // (once she doesn't want to give him details yet, nothing of tonight is told him the same night)
+    if (lee && beat.kind === 'after' && beat.item?.id === 'am-no-details') plan.noDetails = true;
+    const quiet = noNow || beat.kind === 'branch' || !!plan.stopBy || plan.noLater === true || plan.noTonight === true || plan.noDetails === true || ['no', 'notyet'].includes(plan.how)
         || (beat.kind === 'after' && beat.item?.id === 'am-no-details');
     const carryNow = lee && !quiet ? owedTelling(deck, card, state, { where: 'arrive', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null }) : null;
     if (carryNow) parts.splice(1, 0, { must: carryNow.lines.tell, rank: 3, carry: true }, ...(carryNow.lines.you ? [{ keep: carryNow.lines.you, owedYou: true }] : []));
@@ -2787,6 +2886,14 @@ function askLines(deck, card, state, beat, v) {
     const nerves = clean(beat.nerves?.text) || 'nervous but sure';
     const who = clean(fill(item(deck, 'whoFirst', beat.who)?.[card.bull ? 'with' : 'text'], { ...v, what }));
     const cond = beat.first === 'sex-bare' && beat.condition && !beat.toUser ? `Her own condition for it holds, ${condFor(card, beat.condition)}; without it, no.` : '';
+    if (beat.toUser && beat.stay) {
+        // (a Bull card's leeway night) whether she may stay: only your clear yes; she says how it stands with him
+        const how = state.plan?.own?.overnight;
+        const mode = how === 'own' ? ` Staying would be her own call; she doesn't ask ${v.partner} first, and she tells ${v.partner} after.`
+            : how === 'behind' ? ` Staying would go behind ${v.partner}'s no, and she knows it; she tells ${v.partner} after.` : '';
+        if ((beat.turns ?? 0) >= 1) return ['She has asked you whether she may stay the night.', { must: `Only your own clear yes lets her stay; after any other answer of yours she takes your answer without sulking and gets ready to go home tonight.${mode}` }];
+        return ['She says she would like to stay the night with you, asks you plainly, and waits for your answer.', { must: `Only your own clear yes lets her stay; after anything else she takes your answer and goes home tonight.${mode}` }];
+    }
     if (beat.toUser && beat.yourNo) {
         // your own no from before: she asks you, plainly, once; only your own clear yes lifts it (the step by its plain name, as
         // the panel has it: "your no to a kiss", never "your no to kissing you")
@@ -3028,7 +3135,11 @@ function extendLater(deck, card, state, rng) {
     const stayOk = askNeed(state.arc, 'overnight', key, { card }) === null;
     const ask = ['first', 'again'].includes(askNeed(state.arc, 'overnight', key, { card }));
     const morning = state.clock?.part === 'morning';
-    if (!branch && stayOk) add(...(morning ? [] : ['l-sleep']), 'l-wake', 'l-breakfast');
+    // (a Bull card's leeway night: before she sleeps there, she asks you; only your clear yes lets her stay)
+    if (!branch && stayOk && card.bull && p.leeway && !morning) {
+        p.beats.push(stayAsk(makeAsk(deck, L, 'overnight', { rng, bull: true, memory: state.memory, place: state.place, card, key, again: false, leeway: true })));
+        add('l-sleep', 'l-wake', 'l-breakfast');
+    } else if (!branch && stayOk) add(...(morning ? [] : ['l-sleep']), 'l-wake', 'l-breakfast');
     else if (!branch && !morning && ask && (state.lastActs ?? []).length) {
         // the story is still in the middle of it: the question waits for a quieter reply
         p.laterStarted = false;
@@ -3041,8 +3152,10 @@ function extendLater(deck, card, state, rng) {
         if (own) p.own = { ...(obj(p.own) ? p.own : {}), overnight: how };
         else p.beats.push(how === 'askYou' ? yourNoAsk(a) : a);
         p.firsts.push('overnight');
-        // (her own call: before anything says she stays, she asks you plainly and waits for your answer; your no is read there)
-        add(...(own ? ['l-stay-ask'] : []), 'l-sleep', 'l-wake', 'l-breakfast');
+        // (a Bull card's leeway night, whether it is her own call or she asked him: before anything says she stays, she asks
+        // you plainly and waits for your answer, read from the form; after your no from before, her question about it is that)
+        if (card.bull && p.leeway && how !== 'askYou') p.beats.push(stayAsk(a));
+        add('l-sleep', 'l-wake', 'l-breakfast');
     } else if (!morning) add('l-not-staying');
     add('l-goodbye', 'l-way-home');
     return true;
@@ -3223,7 +3336,7 @@ function runOnNote(card, state, alt = false, deck = null) {
     const note = (tell) => `[For this reply only: The reply carries on from your message; ${ask}.${tell} ${GUARD[card.bull ? 'with' : 'away'][k]} ${CLOSE[k]}]`;
     // (her telling only where it fits under a hundred words, with or without what she tells you, three steps, two or one; else it
     // waits, at home at the latest)
-    for (const max of lee && p.tellNight && deck && !stopped && p.noTonight !== true ? [3, 2, 1] : []) {
+    for (const max of lee && p.tellNight && deck && !stopped && p.noTonight !== true && p.noDetails !== true ? [3, 2, 1] : []) {
         const owed = owedTelling(deck, card, state, { where: 'night', messageId: Number.isInteger(state.appliedReply) ? state.appliedReply : null, max });
         if (!owed) break;
         const full = [` ${owed.lines.tell}${owed.lines.you ? ` ${owed.lines.you}` : ''}`, ` ${owed.lines.tell}`].find(x => words(note(x)) <= 94);
@@ -3331,7 +3444,7 @@ function startMeeting(deck, card, state, { rng, messageId, midScene, recent = []
     const firstNight = n === 0 && greetingStage(card, state.greeting).firstNight;
     const pins0 = firstNight ? { ...state.pins, how: state.pins?.how ?? 'all', firstNight: true } : state.pins;
     const leeway = card.bull && rolls?.meetings?.[n]?.leeway === 1 && leewayOn(deck);
-    state.plan = buildPlan(deck, card, state.arc, { rng: planRng, man: state.man, memory: state.memory, pins: pins0, midScene, place: state.place, her: herValuesOk(rolls?.meetings?.[n]?.her) ? rolls.meetings[n].her : null, leeway, meetingN: n, rerolledFirst: state.rerollFirst === true, clockDay: clockDayOf(state.clock) });
+    state.plan = buildPlan(deck, card, state.arc, { rng: planRng, man: state.man, memory: state.memory, pins: pins0, midScene, place: state.place, her: herValuesOk(rolls?.meetings?.[n]?.her) ? rolls.meetings[n].her : null, leeway, meetingN: n, rerolledFirst: state.rerollFirst === true, clockDay: clockDayOf(state.clock), startAt: Number.isInteger(messageId) ? messageId : null });
     delete state.rerollFirst;
     if (rolls?.meetings?.[n]?.moment === 1) state.plan.moment = true;
     if (state.plan.leeway) {
@@ -3454,7 +3567,7 @@ function applyPins(deck, card, state, rng) {
         // your no stays with him in her history until a clear yes)
         delete state.arc.no;
         const done = p.beats.slice(0, p.at);
-        const fresh = buildPlan(deck, card, state.arc, { rng, man: state.man, memory: state.memory, pins: { how: pins.how }, midScene: true, place: state.place, her: herValuesOk(p.her) ? p.her : null, leeway: !!p.leeway, meetingN: p.leeway ? p.n : null, clockDay: p.leeway ? (p.clockDay ?? null) : null });
+        const fresh = buildPlan(deck, card, state.arc, { rng, man: state.man, memory: state.memory, pins: { how: pins.how }, midScene: true, place: state.place, her: herValuesOk(p.her) ? p.her : null, leeway: !!p.leeway, meetingN: p.leeway ? p.n : null, clockDay: p.leeway ? (p.clockDay ?? null) : null, startAt: p.leeway ? (p.startAt ?? p.started ?? null) : null });
         state.plan = { ...fresh, beats: [...done, ...fresh.beats.filter(b => b.kind !== 'arrive')], at: done.length, firstMeeting: p.firstMeeting, started: p.started, seen: p.seen ?? [], tellAfter: p.tellAfter ?? [] };
         if (p.moment) Object.assign(state.plan, { moment: true, closer: p.closer ?? 0 }, p.followAfter ? { followAfter: p.followAfter } : {});
         // (a leeway night keeps its meeting, its first-with-you, whether she tells him tonight, and what she has yet to tell you)
@@ -3587,7 +3700,7 @@ function takeMeetingReply(deck, card, state, plan, outcome, { id = null, rng = M
         plan.bareYou = true;
         state.arc.bareRaised = true;
         const mb = withMan(state.arc.ledger, 'sex-bare', key);
-        if (mb?.no?.by === 'you') delete mb.no;
+        if (mb?.no?.by === 'you') { delete mb.no; if (obj(mb.hisNo)) { mb.no = mb.hisNo; delete mb.hisNo; } }
     }
     if (outcome?.where) state.sheetWhere = outcome.where;
     // your words that seem to say "from now on" (or to take it back): her question about it comes next, naming him
@@ -3675,8 +3788,10 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
     repairState(deck, card, state, rng);
     state.sheetWhere = '';
     for (const p of (Array.isArray(pending) ? pending : []).slice(-20)) applyReply(deck, card, state, p, rng, messageId);
-    // (your reroll: applied once the replies before it are in)
-    if (typeof afterPending === 'function') afterPending();
+    // (your reroll: applied once the replies before it are in; your short no or stop in the same turn is your no to the night that
+    // was running, taken first, and the night planned anew then does not start this turn)
+    const noFirst = typeof afterPending === 'function' && !!refusal(user, { normal: !card.bull }) && !!state.plan && !state.plan.over;
+    if (typeof afterPending === 'function' && !noFirst) afterPending();
     const seen = readPlace({ user, sheetPlace: state.sheetWhere || sheetPlace, picturePlace, replies: replies ?? [lastReply], greeting, bull: card.bull });
     if (seen.known || !state.place) state.place = seen;
     // the Scene sheet names where she is now in words the reader cannot classify ("the cabin"): the place kept from older
@@ -3690,13 +3805,16 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
     // your pins, from your message and your commands, as one
     const P = state.pins ?? {};
     const no = refusal(user, { normal: !card.bull });
-    const live = state.plan && !state.plan.over ? state.plan : null;
+    let live = state.plan && !state.plan.over ? state.plan : null;
     if (no && live) {
         const b = live.beats[live.at];
         const kind = no === 'notyet' ? 'notyet' : 'no';
         if (b?.kind === 'ask' && b.follow && (b.turns ?? 0) >= 1) {
             // a no to her question about from now on: kept; tonight goes on as it was
             settleFollow(live, state.arc, b, kind, messageId, { bull: card.bull });
+        } else if (b?.kind === 'ask' && b.stay && (b.turns ?? 0) >= 1) {
+            // (her question whether she may stay: your short no, read as a second net to the form)
+            stayAnswered(live, state.arc, b, kind, { messageId });
         } else if (b?.kind === 'ask' && (b.turns ?? 0) >= 1) {
             b.answer = kind;
             noteRefusal(state.arc, b.first, live.manKey ?? null, { is: kind, at: messageId, meeting: live.n ?? null, by: card.bull && live.leeway ? 'you' : null });
@@ -3732,6 +3850,7 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
         // starts nothing new of her own tonight)
         if (card.bull && live.leeway) { live.noTonight = true; holdBackTonight(live); }
     }
+    if (noFirst) { afterPending(); live = null; }
     if (live && !live.over && (P.end || leftYou(card, user))) { endMeeting(state, 'your message'); state.endedByYou = true; }
     if (live && !live.over && live.at >= live.beats.length) extendLater(deck, card, state, rng);
     // a meeting starts from the Scene sheet (she is with, or on her way to, a man of hers; on a Bull card with you), or your
@@ -3764,7 +3883,6 @@ export function beforeReply({ deck, card, state, user = '', lastReply = '', rng,
         else state.pins = {};
         state.startFromSheet = null;
     } else applyPins(deck, card, state, rng);
-    if (state.rerollFirst !== undefined) delete state.rerollFirst;
     if (state.arc.bareRaised && askBare(deck, card, state, rng)) state.arc.bareRaised = false;
     // no meeting yet in this chat: the opening note (whatever the last sheet said of where she is); after one, its form
     // between meetings
@@ -3993,15 +4111,17 @@ export function turnBefore(deck, card, state, view, R, { recent = [], placeAt = 
         state.cmdDone.push(key);
         due.push(cmd);
     }
+    // (the night running when this turn began: a reroll is about it, also if a reply before the reroll just ended it)
+    const running0 = state.plan && !state.plan.over ? state.plan : null;
     const commands = () => {
         for (const cmd of due) {
             if (cmd.rerollhim && state.man) { const k = manKey(state.man); delete state.men[k]; state.man = null; }
             if (cmd.reroll || cmd.rerollhim) {
-                if (state.plan && !state.plan.over) {
-                    // (a Bull card's leeway: tonight planned anew is still the first meeting with you if it was)
-                    if (card.bull && state.plan.leeway && state.plan.firstWithYou) state.rerollFirst = true;
-                    state.plan = null;
-                }
+                // (a Bull card: tonight planned anew is still the first meeting with you if it was; a plan made before the leeway
+                // knows it as the chat's first meeting)
+                const p0 = state.plan && !state.plan.over ? state.plan : running0;
+                if (card.bull && p0 && (p0.leeway ? p0.firstWithYou === true : (p0.firstMeeting === true || p0.n === 0))) state.rerollFirst = true;
+                if (state.plan && !state.plan.over) state.plan = null;
                 state.pins = { ...state.pins, start: true };
             }
             if (cmd.end) state.pins = { ...state.pins, end: true };
