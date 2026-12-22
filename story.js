@@ -890,7 +890,7 @@ export function applyHerForm(deck, card, state, said, { force = false, at = 0 } 
     const old = JSON.parse(before);
     return HER_SLOTS.filter(s => changed.has(s) || JSON.stringify(old[s]) !== JSON.stringify(after[s]));
 }
-/** The longest form answer that is read at all, in characters (the request allows 400 tokens) */
+/** The longest form answer that is read at all, in characters (the request allows 4000 tokens: a model that always thinks first needs the room) */
 export const HER_FORM_MAX = 8000;
 /** The form's request: her card (and the chat's Kinks and desire sheet, as text), every trait with its listed choices */
 export function herFormRequest(deck, { name = 'her', card = '', kinks = '' } = {}) {
@@ -907,7 +907,7 @@ export function herFormRequest(deck, { name = 'her', card = '', kinks = '' } = {
         lines.join('\n\n'),
         `"notForHer" may not repeat one of "favourites", and "avoidsPosition" may not repeat one of "positions". Use only the ids listed. Reply with exactly these ${HER_TRAITS.length} keys and nothing else: ${HER_TRAITS.map(t => t.key).join(', ')}. Start with { and end with }.`,
     ].filter(Boolean).join('\n\n');
-    return { systemPrompt, prompt, maxTokens: 400 };
+    return { systemPrompt, prompt, maxTokens: 4000 };
 }
 /**
  * Her card's form as the model returned it, checked strictly: one JSON object and nothing else (a code fence around it is
