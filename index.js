@@ -109,6 +109,9 @@ import {
     fixOverEdgeView,
     asFrame,
     isVideoStill,
+    isReplayedFootage,
+    withMatchingBottom,
+    looseCondoms,
     addSexHeat,
     sexFace,
     sexGaze,
@@ -1032,12 +1035,12 @@ function getPhotoMoment(marker, message, messageId) {
  *   who holds the camera and how (see readCamera), '' when it didn't say; place: where it is, as tags; trouble: why
  *   it gave no usable prompt, '' when it did (returned, not kept aside: two pictures made at once overwrote each other's)
  */
-async function writePrompt(marker, message, style, bases = [], place = '', lastShot = '', moment = undefined) {
+async function writePrompt(marker, message, style, bases = [], place = '', lastShot = '', moment = undefined, footage = false) {
     let trouble = '';
     const scene = await getScene(marker, message, moment);
     const request = buildWriterRequest({
         marker, photographer: scene.characterName, sheets: scene.sheets, tracker: scene.tracker, trackerWhen: scene.trackerWhen,
-        recent: scene.recent, sentWith: scene.sentWith, doing: String(marker.doing ?? ''), style, bases, place, lastShot, narrator: scene.narrator,
+        recent: scene.recent, sentWith: scene.sentWith, doing: String(marker.doing ?? ''), style, bases, place, lastShot, narrator: scene.narrator, footage,
     });
     try {
         /** @param {string} text */
@@ -1956,6 +1959,9 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     // clothes, the place and the light; and its hour, by the one reader of it (the stamp before the photo, am/pm too)
     const moment = getPhotoMoment(marker.kind === 'pov' ? null : marker, message, getContext().chat.indexOf(message));
     const notes = moment.when === 'after' ? [] : moment.tracker?.values ?? [];
+    // A still from footage watched now shows when it was filmed: its clothes and body as its description says, not as
+    // the scene notes, the message around it or the pictures before it have them now (see isReplayedFootage)
+    const footage = isReplayedFootage(marker, moment.before);
     const photoHour = getPhotoHour(moment.before, notes);
     // Where the latest picture before was, read once: the writer keeps it, and the room tells its story when it's the same
     const placeBefore = tagModel ? findLatestPlace(getContext().chat, getContext().chat.indexOf(message), { excludeKey: marker.key, sender: message?.is_user ? '' : String(message?.name ?? '') }) : '';
@@ -1967,7 +1973,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         const placeSoFar = placeBefore;
         // How the latest picture before was framed: this one is framed another way, or photos in a row look alike
         const shotSoFar = findLatestShot(chat, chat.indexOf(message), { excludeKey: marker.key, sender: message?.is_user ? '' : String(message?.name ?? '') });
-        const reply = await writePrompt(marker, message, style, bases, placeSoFar, shotSoFar, moment);
+        const reply = await writePrompt(marker, message, style, bases, placeSoFar, shotSoFar, moment, footage);
         body = reply.prompt;
         writerRating = reply.rating;
         writerTrouble = reply.trouble ?? '';
@@ -2000,12 +2006,15 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             place = fixTimeOfDay(place, photoHour, marker.description);
             body = /(?:^|, )night(?:,|$)/i.test(place) ? fixTimeOfDay(body, 0, marker.description) : fixTimeOfDay(body, photoHour >= 8 && photoHour < 17 ? photoHour : -1, marker.description);
         }
-        const said = [marker.description, moment.when === 'before' ? moment.before : ''].join('. ');
+        // (footage: only its description; "hoodie, no shorts" was what she wore watching it, and "panties off" in the
+        // notes was after it was filmed)
+        const said = footage ? String(marker.description ?? '') : [marker.description, moment.when === 'before' ? moment.before : ''].join('. ');
         for (const base of bases) {
             // (a piece the outfit line has lying somewhere, "black dress on floor around her feet", isn't worn)
             const outfit = tagModel ? withoutClothesLying(reply.outfits[base.name] || base.outfit || '') : reply.outfits[base.name] || base.outfit;
-            const worn = tagModel && outfit ? dropTakenOff(outfit, findClothingNote(notes, getNameVariants(base.name)), said) : outfit;
-            wearing[base.avatar] = body ? (tagModel ? fixBodysuit(worn, `${said}. ${base.outfit ?? ''}`) : worn) : '';
+            const worn = tagModel && outfit ? dropTakenOff(outfit, footage ? '' : findClothingNote(notes, getNameVariants(base.name)), said) : outfit;
+            // (a bra with nothing below it gets its panties: the model drew denim shorts under "dark red bra, lace bra")
+            wearing[base.avatar] = body ? (tagModel ? withMatchingBottom(fixBodysuit(worn, `${said}. ${footage ? '' : base.outfit ?? ''}`), body) : worn) : '';
             if (body && typeof reply.framing?.[base.name] === 'string') {
                 framing[base.avatar] = reply.framing[base.name];
             }
@@ -2212,7 +2221,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         const fullChat = getContext().chat ?? [];
         const inFrame = hers.filter(base => framing[base.avatar] !== 'hand');
         bodyOf = inFrame.length === 1 && marker.kind !== 'screenshot' ? inFrame[0].avatar : '';
-        const bodyState = bodyOf ? findBodyState(fullChat, fullChat.indexOf(message), { excludeKey: marker.key, who: bodyOf, name: String(inFrame[0].name ?? ''), description: marker.description }) : [];
+        const bodyState = bodyOf ? findBodyState(fullChat, fullChat.indexOf(message), { excludeKey: marker.key, who: bodyOf, name: String(inFrame[0].name ?? ''), description: marker.description, footage }) : [];
         // (her clothes from before lie on this floor only when the picture before was in this same room)
         const roomWord = text => (String(text ?? '').toLowerCase().match(/\b(?:bedroom|hotel room|hotel|living room|bathroom|kitchen|office|studio)\b/) ?? [''])[0];
         const sameRoom = !!roomWord(place) && roomWord(place) === roomWord(placeBefore);
@@ -2418,6 +2427,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
                 const on = sheathed ? addCondom(worn) : worn;
                 return { prompt: on, negative: condomGuards(on) };
             }],
+            // Used condoms lying on her or the bed: loose and knotted, not tied with ribbon bows onto a string round her waist
+            ['looseCondoms', prompt => looseCondoms(prompt)],
             // His cock beside her face, not in her mouth
             ['penisBesideFace', prompt => penisBesideFace(prompt, marker.description)],
             // His finish caught as it happens: his cock and the ejaculation in it, the condom off for it

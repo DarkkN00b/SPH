@@ -2342,6 +2342,37 @@ const ABSENT_LOOK = /^(?:no|without)\s+(?:visible\s+)?(?:piercings?|tattoos?|sca
 /** Something the writer says isn't shown ("no explicit nudity visible", "nothing explicit"), which the model draws anyway */
 const ABSENT_SHOWING = /^(?:no|not|nothing|without|zero|non)\b.*\b(?:nud(?:e|ity)|naked|explicit|nsfw|nipples?|genitals?|pussy|penis|private parts)\b|\bnothing explicit\b|\b(?:not|never) (?:shown|visible)\b/i;
 
+/** What covers her below the waist, or says nothing does */
+const LOWER_WORN = /\b(?:panties|panty|thong|g-string|briefs|underwear|lingerie|bikini|skirt|miniskirt|shorts|jeans|pants|trousers|leggings|tights|pantyhose|dress|sundress|gown|bodysuit|leotard|swimsuit|one-piece|kimono|yukata|robe|bathrobe|towel|sheet|blanket|bottomless|nude|naked|pussy|vulva|bloomers|buruma|hakama|jumpsuit|overalls|sweatpants|joggers|boxers|apron|nightgown|nightie|chemise|babydoll|teddy|sarong|loincloth|fundoshi|diaper)\b/i;
+/** An act that has her bare below */
+const BARE_BELOW_ACT = /^(?:sex|vaginal|anal|penetration|imminent penetration|cunnilingus|fingering|female masturbation|creampie|cum in pussy|pussy juice|spread pussy|sex from behind|doggystyle|missionary|cowgirl position|reverse cowgirl position|girl on top|mating press|prone bone|69|sixty-nine)$/i;
+/** A bra's shape words, which panties don't share (a strapless bra has no strapless panties) */
+const BRA_SHAPE = /\b(?:push-up|push up|strapless|sports|front-hook|front-clasp|underwire|padded|nursing|t-shirt|wireless|unhooked|unclasped|pulled down|lifted|open|cupless|half-cup|balconette|plunge|bra)\b/gi;
+
+/**
+ * A bra with nothing worn below it gets panties that match it: the outfit line's "dark red bra, lace bra" for her
+ * "wine-red lace set" left her bottom half to the model, which drew denim shorts (Tsubame's chat, 2026-12-25). Not a
+ * sports bra (leggings or shorts go with it, not panties), and not when anything says what's below: a skirt, nude,
+ * bottomless, her pussy in view; nor in sex, where the picture's own tags show her bare below (the outfit line kept
+ * "wine-red bra, bra lift" for sex in her bra).
+ * @param {string} outfit
+ * @param {string} [prompt] The picture's tags, for what they show of her below
+ * @returns {string}
+ */
+export function withMatchingBottom(outfit, prompt = '') {
+    const tags = splitTags(outfit);
+    const bras = tags.filter(tag => /\bbra$/i.test(tag) && !/^(?:no|without)\b/i.test(tag));
+    const shown = splitTags(prompt);
+    const below = (/** @type {string} */ tag) => !/^(?:no|without)\b/i.test(tag) && (LOWER_WORN.test(tag) || BARE_BELOW_ACT.test(tag));
+    // (of the picture's tags only what has her bare below: its jeans can be his)
+    const bareShown = (/** @type {string} */ tag) => BARE_BELOW_ACT.test(tag) || /^(?:pussy|vulva|bottomless|nude|naked|completely nude|no panties|pantyless)$/i.test(tag);
+    if (!bras.length || bras.some(tag => /\bsports bra\b/i.test(tag)) || tags.some(below) || shown.slice(0, Math.max(0, sentenceStart(shown)) || shown.length).some(bareShown)) {
+        return String(outfit ?? '');
+    }
+    const panties = [...new Set(bras.map(tag => tag.replace(BRA_SHAPE, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean).map(words => `${words} panties`))];
+    return [...tags, ...(panties.length ? panties : ['panties'])].join(', ');
+}
+
 /** A bodysuit that does cover the legs, as Danbooru means it */
 const CATSUIT = /\b(?:latex|leather|rubber|spandex|vinyl|pvc|full[- ]body|catsuit|plug ?suit|zip\w*|armou?r\w*|superhero\w*|sci-fi|stealth|diving|racing)\b/i;
 /** What tells a bodysuit is worn as a top or as lingerie: what goes over it, its poppers, its fabric */
@@ -3162,7 +3193,50 @@ export function condomGuards(prompt) {
         return [];
     }
     const have = (/** @type {string} */ thing) => facts.tags.some(tag => tag.includes(thing));
-    return ['pink condom', 'colored condom', ...(have('wrapper') ? [] : ['condom wrapper']), ...(have('packet') ? [] : ['condom packet'])];
+    // A used one lying on her or the bed, not on him: tied off, it came out as condoms knotted with coloured ribbon bows
+    // onto a string round her waist (a condom belt), and more of them than asked, ten pictures in Tsubame's chat (2026-12-25)
+    const lying = facts.tags.some(tag => /\bcondoms?\b/i.test(tag) && !/\b(?:wrappers?|packets?|box(?:es)?)\b/i.test(tag)
+        && !/^(?:(?:used )?condom on penis|transparent condom|condom in mouth|condom on tongue|pink condom|colored condom)$/i.test(tag));
+    const bows = facts.tags.some(tag => /\b(?:bows?|ribbons?)\b/i.test(tag));
+    return ['pink condom', 'colored condom', ...(have('wrapper') ? [] : ['condom wrapper']), ...(have('packet') ? [] : ['condom packet']),
+        ...(lying && !have('condom belt') ? ['condom belt'] : []), ...(lying && !bows ? ['ribbon', 'bow'] : [])];
+}
+
+/** A used condom's tag for one lying on her or the bed, as the writer writes it, or its own words for where and how many */
+const CONDOM_LYING_TAG = /^(?:used condom on (?:body|stomach|belly|breasts?|chest|bed|sheets?|pillow)|used condoms|multiple condoms|tied condoms?|knotted condoms?|condoms? on (?:bed|sheets?|pillow|stomach|belly|body|her \w+)|(?:\w+ )?(?:used |tied |tied-off |knotted )?condoms? (?:on|lined|in a row|beside|next to)\b.*|(?:two|three|four|five|six|\d+) (?:used |tied |tied-off |knotted )?condoms?\b.*)$/i;
+
+/**
+ * Used condoms lying on her or on the bed, drawn loose and knotted: tagged with their own tags (used condom on body,
+ * multiple condoms, condoms on her stomach) and said "tied-off", they came out knotted with coloured ribbon bows onto a
+ * string round her waist, and more of them than asked. Only "used condom" as their tag and "knotted used condoms lying
+ * loose" in the sentence drew them apart, without bows, as many as asked: eight pictures of eight, two scenes on two seeds
+ * (Tsubame's chat, 2026-12-25; the negative alone changed nothing, nor did "knotted" alone, one of two). One he wears, or one held or in her mouth, stays as it is.
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function looseCondoms(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const sentence = start < 0 ? [] : all.slice(start);
+    // (not his, nor one in her mouth or hand)
+    const lyingTag = (/** @type {string} */ tag) => CONDOM_LYING_TAG.test(tag) && !/\b(?:penis|cock|dick|tongue|mouth|lips|hand|fingers)\b/i.test(tag);
+    const lyingTags = tags.filter(lyingTag);
+    const said = sentence.join(', ');
+    const tiedSaid = /\b(?:tied[- ]off|tied|knotted)\s+(?:used\s+)?condoms?\b/i.test(said);
+    if (!lyingTags.length && !tiedSaid) {
+        return String(prompt ?? '');
+    }
+    // (with a fresh one on him, "used condoms": "condom on penis" with "used condom" calls the Used Condom LoRA, which
+    // makes his a used one and brought the bows back, one seed of two; with the plural, none of four)
+    const freshOnHim = tags.some(tag => /^condom on penis$/i.test(tag)) && !tags.some(tag => /^used condom on penis$/i.test(tag));
+    const kept = tags.filter(tag => !lyingTag(tag) && !(freshOnHim && /^used condoms?$/i.test(tag)));
+    if (!kept.some(tag => /^used condoms?$/i.test(tag))) {
+        kept.push(freshOnHim ? 'used condoms' : 'used condom');
+    }
+    // ("three tied condoms resting on her stomach": knotted, lying loose, wherever they lie)
+    const loose = sentence.map(part => part.replace(/\b(?:tied[- ]off|tied|knotted)\s+(?:used\s+)?(condoms?)\b(?:\s+(?:lying|resting|sitting|lined up))?(?:\s+loose)?/gi, 'knotted used $1 lying loose'));
+    return [...kept, ...loose].join(', ');
 }
 
 /** Sex in the picture, by the act: it gets sweat, wetness and movement */
@@ -4575,17 +4649,25 @@ function storyBetween(chat, from, to) {
  * the part it's on (her face turned away) neither shows it nor takes it away.
  * @param {any[]} chat
  * @param {number} messageId The message the picture is for
- * @param {{ excludeKey?: string, who?: string, name?: string, description?: string }} [options] excludeKey: the
- *   picture's key; who: her key (avatar); name: her name, for pictures saved without bodyOf
+ * A still from footage watched now (isReplayedFootage) takes only from the stills before it in its own message, as
+ * the video runs: the pictures before that message are after it was filmed (his cum from the afternoon's end was on
+ * the video's opening shot, Tsubame's chat, 2026-12-25).
+ * @param {{ excludeKey?: string, who?: string, name?: string, description?: string, footage?: boolean }} [options] excludeKey: the
+ *   picture's key; who: her key (avatar); name: her name, for pictures saved without bodyOf; footage: see above
  * @returns {{ tag: string, area: string, kind: string }[]}
  */
-export function findBodyState(chat, messageId, { excludeKey = '', who = '', name = '', description = '' } = {}) {
+export function findBodyState(chat, messageId, { excludeKey = '', who = '', name = '', description = '', footage = false } = {}) {
     const longest = Math.max(...Object.values(CARRY_FOR));
     /** @type {{ index: number, key: string, tags: string[], still: string, shows: Record<string, boolean> }[]} */
     const hers = [];
     let cut = false;
     for (const { index, key, photo, message } of picturesBefore(chat, messageId, excludeKey)) {
         if (Number(messageId) - index > longest) {
+            cut = true;
+            break;
+        }
+        // (and what a still before it carried in from outside it is from after the filming too: gone, as from too far back)
+        if (footage && index !== Number(messageId)) {
             cut = true;
             break;
         }
@@ -8064,7 +8146,13 @@ const TRACKER_HEADINGS = {
     latest: 'Scene notes (latest):',
     before: 'Scene notes (from before the latest message: what it says up to the photo happened after them, and wins where they differ):',
     after: 'Scene notes (from the end of the latest message, after the photo was sent: where they differ from the messages up to the photo, the messages win):',
+    footage: 'Scene notes (of now, later than the footage the photo is a still from: they tell who the people are, not what they wore, where they were or what was on them then):',
 };
+
+/** What a still from footage watched now is, for the writer (see isReplayedFootage) */
+const FOOTAGE_RULE = 'Footage: this is a still from a video filmed earlier and watched now. Draw it as it was when it was filmed: '
+    + 'the clothes, the place, the pose and what is on their bodies as the description says, nothing from what they wear or what is on them now. '
+    + 'A set or lingerie the description names is all of it (a bra and its panties).';
 
 /** What a narrator's still is, for the writer: no one takes it, so no one is left out as the one holding a camera */
 const STILL_RULE = 'Scene still: a wide view of the scene right now, as if from a corner of the place, taking in everyone the description names, whole, '
@@ -8100,7 +8188,7 @@ const STILL_RULE = 'Scene still: a wide view of the scene right now, as if from 
  *   narrator: the card is a story's narrator (see isNarrator in index.js): a frame is a still of the scene, sent or taken by no one
  * @returns {{ systemPrompt: string, prompt: string }}
  */
-export function buildWriterRequest({ marker, photographer, sheets = [], tracker = '', trackerWhen = 'latest', recent = '', sentWith = '', doing = '', style, bases = [], place = '', lastShot = '', narrator = false }) {
+export function buildWriterRequest({ marker, photographer, sheets = [], tracker = '', trackerWhen = 'latest', recent = '', sentWith = '', doing = '', style, bases = [], place = '', lastShot = '', narrator = false, footage = false }) {
     const format = STYLE_PRESETS[style]?.format ?? 'tags';
     // A POV isn't sent to anyone: it's what the user sees right now
     const pov = marker.kind === 'pov';
@@ -8325,11 +8413,12 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
     if (bases.length) {
         // Looks that only show undressed would read as nudity, so the writer doesn't see them
         const looks = base => (format === 'natural' ? base.prompt : withoutUndressedLooks(base.prompt));
-        const describe = base => `## ${base.name}\n${looks(base)}${base.outfit ? `\nOutfit so far: ${base.outfit}` : ''}`;
+        // (not on footage watched now: what they wear now isn't what they wore when it was filmed)
+        const describe = base => `## ${base.name}\n${looks(base)}${base.outfit && !footage ? `\nOutfit so far: ${base.outfit}` : ''}`;
         sections.push(`Base prompts:\n\n${bases.map(describe).join('\n\n')}`);
     }
     if (tracker) {
-        sections.push(`${TRACKER_HEADINGS[trackerWhen] ?? TRACKER_HEADINGS.latest}\n${tracker}`);
+        sections.push(`${footage ? TRACKER_HEADINGS.footage : TRACKER_HEADINGS[trackerWhen] ?? TRACKER_HEADINGS.latest}\n${tracker}`);
     }
     if (recent) {
         sections.push(pov
@@ -8343,7 +8432,7 @@ export function buildWriterRequest({ marker, photographer, sheets = [], tracker 
     sections.push(pov
         ? `The view:\nSeen by: ${photographer}, through their own eyes\n${doing ? `Doing: ${doing}\n` : ''}Seeing: ${marker.description}${placeSoFar}`
         : still ? `The still:\nKind: Scene still\nDescription: ${marker.description}${placeSoFar}`
-        : `The photo:\nKind: ${kindLabel}\n${marker.kind === 'photo' || marker.kind === 'frame' ? 'Sent' : 'Taken'} by: ${photographer}\nDescription: ${marker.description}${placeSoFar}`);
+        : `The photo:\nKind: ${kindLabel}\n${marker.kind === 'photo' || marker.kind === 'frame' ? 'Sent' : 'Taken'} by: ${photographer}\nDescription: ${marker.description}${placeSoFar}${footage ? `\n${FOOTAGE_RULE}` : ''}`);
     const replyLines = [pov || still ? '' : 'Why: …', pov || still ? '' : 'Camera: …', rated ? 'Rating: …' : '', ...bases.map(base => `Outfit ${base.name}: …`), rated ? 'Place: …' : '', 'Prompt: …', format === 'hybrid' ? 'Sentence: …' : ''].filter(Boolean);
     return { systemPrompt, prompt: `${sections.join('\n\n')}\n\nReply with these lines:\n${replyLines.join('\n')}` };
 }
@@ -8979,6 +9068,23 @@ export function asFrame(marker) {
 
 /** A close shot: a frame is a far one, so a close still from a video stays a photo */
 const CLOSE_STILL = /\b(?:close-?up|close crop|closer crop|tight crop|tight shot|cropped|close on|extreme close|macro|just (?:her|his) face|face only)\b/i;
+
+/** Footage being watched now: play pressed, a screen, the video gone through */
+const PLAYBACK_SAID = /\b(?:hit|hits|hitting|press(?:es|ed|ing)?|tap(?:s|ped|ping)?|click(?:s|ed|ing)?) play\b|[▶⏵⏯]\uFE0F?\s*\**\s*(?:\d{1,2}:\d{2}|part\b|chapter\b|ch\.\s*\d|#?\d+\b)|\b(?:the )?(?:me|her|him|she|he|us|you) (?:on|in) (?:the )?(?:screen|video|clip|recording|footage)\b|\bthe screen (?:went|goes|cut|cuts|faded|fades)\b|\b(?:watch(?:es|ed|ing)?|rewatch(?:es|ed|ing)?|replay(?:s|ed|ing)?|play(?:s|ed|ing)? back|scrub(?:s|bed|bing)?|skip(?:s|ped|ping)?|skim(?:s|med|ming)?|look(?:s|ed|ing)? through|go(?:es|ing)? through|went through)\b[^.!?\n]{0,25}\b(?:video|clip|recording|footage|tape|vid|rough cut|raw cut|edit)\b|\bthe (?:video|clip|recording|footage) (?:starts|started|plays|played|cuts|cut|ends|ended|rolls|rolled)\b|\b(?:rough|raw) (?:cut|file|footage)\b|\b(?:rewind(?:s|ing)?|rewound|scrub(?:s|bed|bing)? through|skim(?:s|med|ming)? (?:it|through)|fast[- ]forward(?:s|ed|ing)?)\b/i;
+
+/**
+ * Whether a photo or frame is a still from footage recorded earlier and watched now: Tsubame playing John the video
+ * of her afternoon at his place (2026-12-25). Its clothes, body and place are those of when it was filmed, as its
+ * description says: not what the scene notes have on her now (her lace set came out as nude, and with denim shorts),
+ * nor what the pictures before it left on her (his cum from the end of the afternoon on the opening shot). Known by
+ * the message up to it: play pressed, a screen, the video gone through. A selfie, a screenshot or your own view is now.
+ * @param {{ kind: string, description: string }} marker
+ * @param {string} [before] The message up to the picture
+ * @returns {boolean}
+ */
+export function isReplayedFootage(marker, before = '') {
+    return (marker?.kind === 'photo' || marker?.kind === 'frame') && PLAYBACK_SAID.test(`${String(before ?? '')}\n${String(marker.description ?? '')}`);
+}
 
 /**
  * Whether a photo is described as a still from a video ("video frame — …"): whoever sends it can be in it,
