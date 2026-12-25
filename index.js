@@ -111,7 +111,7 @@ import {
     isVideoStill,
     isReplayedFootage,
     withMatchingBottom,
-    twintailsKept,
+    looseCondoms,
     addSexHeat,
     sexFace,
     sexGaze,
@@ -2409,8 +2409,6 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             ['sexGaze', prompt => sexGaze(prompt, { posing: ['selfie', 'mirror', 'pov'].includes(cameraMode) || marker.kind === 'pov', description: marker.description })],
             // Rough sex that looks it: hard and deep, her body jolting, her face strained
             ['roughSex', prompt => roughSex(prompt, marker.description)],
-            // Her twintails kept two where he pulls her hair: "hair pull" made one ponytail of them
-            ['twintailsKept', prompt => ({ prompt, negative: twintailsKept(prompt) })],
             // (its LoRAs draw men brown and condoms green)
             ['roughSexSkin', prompt => roughSexSkin(prompt)],
             ['sexFace', prompt => sexFace(prompt, { posing: ['selfie', 'mirror', 'pov'].includes(cameraMode) || marker.kind === 'pov', description: marker.description })],
@@ -2429,6 +2427,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
                 const on = sheathed ? addCondom(worn) : worn;
                 return { prompt: on, negative: condomGuards(on) };
             }],
+            // Used condoms lying on her or the bed: loose and knotted, not tied with ribbon bows onto a string round her waist
+            ['looseCondoms', prompt => looseCondoms(prompt)],
             // His cock beside her face, not in her mouth
             ['penisBesideFace', prompt => penisBesideFace(prompt, marker.description)],
             // His finish caught as it happens: his cock and the ejaculation in it, the condom off for it

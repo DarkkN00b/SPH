@@ -3202,6 +3202,43 @@ export function condomGuards(prompt) {
         ...(lying && !have('condom belt') ? ['condom belt'] : []), ...(lying && !bows ? ['ribbon', 'bow'] : [])];
 }
 
+/** A used condom's tag for one lying on her or the bed, as the writer writes it, or its own words for where and how many */
+const CONDOM_LYING_TAG = /^(?:used condom on (?:body|stomach|belly|breasts?|chest|bed|sheets?|pillow)|used condoms|multiple condoms|tied condoms?|knotted condoms?|condoms? on (?:bed|sheets?|pillow|stomach|belly|body|her \w+)|(?:\w+ )?(?:used |tied |tied-off |knotted )?condoms? (?:on|lined|in a row|beside|next to)\b.*|(?:two|three|four|five|six|\d+) (?:used |tied |tied-off |knotted )?condoms?\b.*)$/i;
+
+/**
+ * Used condoms lying on her or on the bed, drawn loose and knotted: tagged with their own tags (used condom on body,
+ * multiple condoms, condoms on her stomach) and said "tied-off", they came out knotted with coloured ribbon bows onto a
+ * string round her waist, and more of them than asked. Only "used condom" as their tag and "knotted used condoms lying
+ * loose" in the sentence drew them apart, without bows, as many as asked: eight pictures of eight, two scenes on two seeds
+ * (Tsubame's chat, 2026-12-25; the negative alone changed nothing, nor did "knotted" alone, one of two). One he wears, or one held or in her mouth, stays as it is.
+ * @param {string} prompt
+ * @returns {string}
+ */
+export function looseCondoms(prompt) {
+    const all = splitTags(prompt);
+    const start = sentenceStart(all);
+    const tags = start < 0 ? all : all.slice(0, start);
+    const sentence = start < 0 ? [] : all.slice(start);
+    // (not his, nor one in her mouth or hand)
+    const lyingTag = (/** @type {string} */ tag) => CONDOM_LYING_TAG.test(tag) && !/\b(?:penis|cock|dick|tongue|mouth|lips|hand|fingers)\b/i.test(tag);
+    const lyingTags = tags.filter(lyingTag);
+    const said = sentence.join(', ');
+    const tiedSaid = /\b(?:tied[- ]off|tied|knotted)\s+(?:used\s+)?condoms?\b/i.test(said);
+    if (!lyingTags.length && !tiedSaid) {
+        return String(prompt ?? '');
+    }
+    // (with a fresh one on him, "used condoms": "condom on penis" with "used condom" calls the Used Condom LoRA, which
+    // makes his a used one and brought the bows back, one seed of two; with the plural, none of four)
+    const freshOnHim = tags.some(tag => /^condom on penis$/i.test(tag)) && !tags.some(tag => /^used condom on penis$/i.test(tag));
+    const kept = tags.filter(tag => !lyingTag(tag) && !(freshOnHim && /^used condoms?$/i.test(tag)));
+    if (!kept.some(tag => /^used condoms?$/i.test(tag))) {
+        kept.push(freshOnHim ? 'used condoms' : 'used condom');
+    }
+    // ("three tied condoms resting on her stomach": knotted, lying loose, wherever they lie)
+    const loose = sentence.map(part => part.replace(/\b(?:tied[- ]off|tied|knotted)\s+(?:used\s+)?(condoms?)\b(?:\s+(?:lying|resting|sitting|lined up))?(?:\s+loose)?/gi, 'knotted used $1 lying loose'));
+    return [...kept, ...loose].join(', ');
+}
+
 /** Sex in the picture, by the act: it gets sweat, wetness and movement */
 const HEAT_ACT = /^(?:sex|vaginal|anal|sex from behind|doggystyle|missionary|cowgirl position|reverse cowgirl position|girl on top|mating press|prone bone|standing sex|spooning|suspended congress|piledriver \(sex\)|leg lock|full nelson|amazon position|lotus position)$/i;
 /** Poses that are also how a couple cuddles or sleeps: sex only with sex in the picture (clothed spooning got sweat and a condom) */
@@ -3407,27 +3444,6 @@ function roughSaid(text) {
     return String(text ?? '').split(/[.;!?]+|,\s*/).some(part => ROUGH_SAID.test(part) && !SOFTLY.test(part));
 }
 
-/** Her hair in two tails */
-const TWINTAILS_TAG = /^(?:twintails|low twintails|short twintails|long twintails|twin braids|twin drills|pigtails)$/i;
-/** One tail in each of his fists */
-const EACH_FIST_SAID = /\b(?:a|one) (?:twin)?tail (?:wrapped |wound |twisted |gripped |held )?in each (?:of his )?(?:fist|hand)s?\b|\b(?:each|both) (?:of )?(?:his )?(?:fists|hands) (?:wrapped |wound |twisted )?(?:in|around) (?:her|both) (?:twin)?tails\b|\b(?:twin)?tails? in (?:each|both) (?:of his )?(?:fists|hands)\b|\bone in each (?:fist|hand)\b|\b(?:by|holding|gripping|grabbing) (?:both )?her twintails\b|\btwintails as handles\b/i;
-/** Both tails in one fist */
-const BOTH_IN_ONE_SAID = /\bboth (?:of )?her (?:twin)?tails\b[^.;]{0,30}\b(?:one|a single) (?:fist|hand)\b|\b(?:twin)?tails\b[^.;]{0,20}\btogether in (?:one|his) (?:fist|hand)\b/i;
-
-/**
- * Her twintails kept two in a picture where he pulls her hair: "hair pull" made one ponytail of them, three of three in
- * Tsubame's chat (2026-12-25). The negative only, for any picture with both.
- * @param {string} prompt
- * @returns {string[]}
- */
-export function twintailsKept(prompt) {
-    const all = splitTags(prompt);
-    const start = sentenceStart(all);
-    const tags = start < 0 ? all : all.slice(0, start);
-    const pulled = tags.some(tag => /^(?:hair pull|hair pulling|grabbing another's hair|holding another's hair|hand in another's hair)$/i.test(tag));
-    return pulled && tags.some(tag => TWINTAILS_TAG.test(tag)) && !tags.some(tag => /\bponytail\b/i.test(tag)) ? ['ponytail', 'single ponytail'] : [];
-}
-
 /**
  * Rough sex that looks it: the writer's "pinned" with her laughing into the pillow came out as a gentle lie-down (the
  * user's call, 2026-12-17). Taken hard and deep, her body jolting with each thrust, her fingers twisting in the sheets
@@ -3468,27 +3484,14 @@ export function roughSex(prompt, description = '') {
     }
     // (his hand in her hair is one of his two: with both on her hips too, a third hand appeared in her hair)
     const hairPull = tags.some(tag => /^(?:hair pull|hair pulling|grabbing another's hair|ponytail pull|ponytail pulled|hand in another's hair)$/i.test(tag));
-    // Her twintails, held as the description says: one in each of his fists (no hand left for her hip), or both in one.
-    // "One fist wrapped in her hair" made one ponytail of them in his fist, three of three in Tsubame's chat (2026-12-25)
-    const twintails = hairPull && tags.some(tag => TWINTAILS_TAG.test(tag));
-    // (the description's words, else the writer's sentence: "one of her twintails wrapped in each of his fists")
-    const told = `${String(description ?? '')}. ${sentence.join(', ')}`;
-    // ("holding both her twintails in one fist" is one fist: asked first)
-    const oneFist = twintails && BOTH_IN_ONE_SAID.test(told);
-    const eachFist = twintails && !oneFist && EACH_FIST_SAID.test(told);
-    const add = [...(herFaceShown(kept, facts) ? [] : ['rough sex']), 'deep penetration', ...(lying && !held ? ['sheet grab'] : []),
-        ...(behind && !lying && !held && !eachFist ? [hairPull ? "hand on another's hip" : "hands on another's hips"] : []),
+    const add = [...(herFaceShown(kept, facts) ? [] : ['rough sex']), 'deep penetration', ...(lying && !held ? ['sheet grab'] : []), ...(behind && !lying && !held ? [hairPull ? "hand on another's hip" : "hands on another's hips"] : []),
         ...(dark ? [] : ['very sweaty']), 'motion lines'];
     // (no "ass ripple" and its view's trigger any more: the Thrust Ripple LoRA they called is retired, 2026-12-18)
     // (in his own view the fist in her hair is on his arm, reaching up from the bottom of the frame, not from a corner)
     // (her face to the camera: the fist "near her head" covered it, Sofia's photo; at the back of her head it shows)
     const faceShows = tags.some(tag => /^(?:face turned toward viewer|looking at viewer|looking back|head turned toward viewer)$/i.test(tag));
-    const inHair = eachFist ? 'one of her two twintails wound around each of his fists, pulling her head back by them'
-        : oneFist ? 'his fist gripping both of her twintails together near her head, pulling it back, the two tails still apart below his fist'
-            : twintails ? 'his fist wrapped around one of her twintails near her head, pulling it back, her other twintail hanging loose' : '';
-    const grip = hairPull ? (inHair ? `${pov ? `, his arm${eachFist ? 's' : ''} reaching up from the bottom of the frame` : ''}, ${inHair}${eachFist ? '' : ', his other hand gripping her hip'}`
-        : pov ?`, his arm reaching up from the bottom of the frame to his fist wrapped in her hair ${faceShows ? 'at the back of her head, pulling it back so her face turns toward the camera' : 'near her head, pulling it back'}, his other hand gripping her hip`
-            : ', one fist wrapped in her hair near her head pulling it back, his other hand gripping her hip')
+    const grip = hairPull ? (pov ? `, his arm reaching up from the bottom of the frame to his fist wrapped in her hair ${faceShows ? 'at the back of her head, pulling it back so her face turns toward the camera' : 'near her head, pulling it back'}, his other hand gripping her hip`
+        : ', one fist wrapped in her hair near her head pulling it back, his other hand gripping her hip')
         // (his hand on her wrists is one of his two: not both on her hips as well)
         : held ? '' : lying ? ', her fingers twisting in the sheets' : behind ? ', his hands gripping her hips' : '';
     // (him lying on her seen from the side came out as a headless torso across her: his body said where it is)
