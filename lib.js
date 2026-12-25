@@ -2364,7 +2364,9 @@ export function withMatchingBottom(outfit, prompt = '') {
     const bras = tags.filter(tag => /\bbra$/i.test(tag) && !/^(?:no|without)\b/i.test(tag));
     const shown = splitTags(prompt);
     const below = (/** @type {string} */ tag) => !/^(?:no|without)\b/i.test(tag) && (LOWER_WORN.test(tag) || BARE_BELOW_ACT.test(tag));
-    if (!bras.length || bras.some(tag => /\bsports bra\b/i.test(tag)) || tags.some(below) || shown.slice(0, Math.max(0, sentenceStart(shown)) || shown.length).some(below)) {
+    // (of the picture's tags only what has her bare below: its jeans can be his)
+    const bareShown = (/** @type {string} */ tag) => BARE_BELOW_ACT.test(tag) || /^(?:pussy|vulva|bottomless|nude|naked|completely nude|no panties|pantyless)$/i.test(tag);
+    if (!bras.length || bras.some(tag => /\bsports bra\b/i.test(tag)) || tags.some(below) || shown.slice(0, Math.max(0, sentenceStart(shown)) || shown.length).some(bareShown)) {
         return String(outfit ?? '');
     }
     const panties = [...new Set(bras.map(tag => tag.replace(BRA_SHAPE, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean).map(words => `${words} panties`))];
@@ -3471,8 +3473,9 @@ export function roughSex(prompt, description = '') {
     const twintails = hairPull && tags.some(tag => TWINTAILS_TAG.test(tag));
     // (the description's words, else the writer's sentence: "one of her twintails wrapped in each of his fists")
     const told = `${String(description ?? '')}. ${sentence.join(', ')}`;
-    const eachFist = twintails && EACH_FIST_SAID.test(told);
-    const oneFist = twintails && !eachFist && BOTH_IN_ONE_SAID.test(told);
+    // ("holding both her twintails in one fist" is one fist: asked first)
+    const oneFist = twintails && BOTH_IN_ONE_SAID.test(told);
+    const eachFist = twintails && !oneFist && EACH_FIST_SAID.test(told);
     const add = [...(herFaceShown(kept, facts) ? [] : ['rough sex']), 'deep penetration', ...(lying && !held ? ['sheet grab'] : []),
         ...(behind && !lying && !held && !eachFist ? [hairPull ? "hand on another's hip" : "hands on another's hips"] : []),
         ...(dark ? [] : ['very sweaty']), 'motion lines'];
@@ -4660,7 +4663,9 @@ export function findBodyState(chat, messageId, { excludeKey = '', who = '', name
             cut = true;
             break;
         }
+        // (and what a still before it carried in from outside it is from after the filming too: gone, as from too far back)
         if (footage && index !== Number(messageId)) {
+            cut = true;
             break;
         }
         if (typeof photo?.prompt !== 'string' || photo.kind === 'screenshot') {
