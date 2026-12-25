@@ -3199,7 +3199,29 @@ export function condomGuards(prompt) {
         && !/^(?:(?:used )?condom on penis|transparent condom|condom in mouth|condom on tongue|pink condom|colored condom)$/i.test(tag));
     const bows = facts.tags.some(tag => /\b(?:bows?|ribbons?)\b/i.test(tag));
     return ['pink condom', 'colored condom', ...(have('wrapper') ? [] : ['condom wrapper']), ...(have('packet') ? [] : ['condom packet']),
-        ...(lying && !have('condom belt') ? ['condom belt'] : []), ...(lying && !bows ? ['ribbon', 'bow'] : [])];
+        ...(lying && !have('condom belt') ? ['condom belt'] : []), ...(lying && !bows ? ['ribbon', 'bow'] : []),
+        // (the colour they came out in, lying there: teal, green, orange; their names here and "clear" in the sentence, see looseCondoms)
+        ...(lying ? ['blue condom', 'green condom', 'teal condom', 'orange condom', 'yellow condom'].filter(colour => !have(colour)) : [])];
+}
+
+/** Used condoms put on her body by a description: next to their word, or beside what lies across her belly */
+const CONDOMS_ON_HER = /\bcondoms?\b[^.;]{0,40}?\b(?:on|across|along|over) (?:her|my) (stomach|belly|tummy|abdomen|chest|breasts|body)\b|\b(?:on|across|along|over) (?:her|my) (stomach|belly|tummy|abdomen)\b[^.;]{0,40}?\bcondoms?\b/i;
+/** ...or somewhere else by their word: on the bed, the nightstand */
+const CONDOMS_ELSEWHERE = /\bcondoms?\b[^.;]{0,30}?\b(?:on|in|beside|next to) (?:the |a )?(?:bed|sheets?|pillow|nightstand|bedside table|floor|table|desk|dresser|bin|trash)\b/i;
+
+/**
+ * Where a description puts used condoms on her: stomach, chest, breasts or body; '' when it doesn't, or puts them elsewhere.
+ * @param {string} description
+ * @returns {string}
+ */
+function condomsOnHer(description) {
+    const text = String(description ?? '');
+    const found = CONDOMS_ON_HER.exec(text);
+    if (!found || CONDOMS_ELSEWHERE.test(text)) {
+        return '';
+    }
+    const part = (found[1] ?? found[2]).toLowerCase();
+    return /^(?:belly|tummy|abdomen)$/.test(part) ? 'stomach' : part;
 }
 
 /** A used condom's tag for one lying on her or the bed, as the writer writes it, or its own words for where and how many */
@@ -3211,10 +3233,13 @@ const CONDOM_LYING_TAG = /^(?:used condom on (?:body|stomach|belly|breasts?|ches
  * string round her waist, and more of them than asked. Only "used condom" as their tag and "knotted used condoms lying
  * loose" in the sentence drew them apart, without bows, as many as asked: eight pictures of eight, two scenes on two seeds
  * (Tsubame's chat, 2026-12-25; the negative alone changed nothing, nor did "knotted" alone, one of two). One he wears, or one held or in her mouth, stays as it is.
+ * Where they lie comes along: a sentence that says none gets the description's (on her stomach), or "beside three
+ * tied-off condoms" with his cum across her belly drew four of them on the sheet beside her (Tsubame's video, 2026-12-25).
  * @param {string} prompt
+ * @param {string} [description] the picture's description, for where they lie
  * @returns {string}
  */
-export function looseCondoms(prompt) {
+export function looseCondoms(prompt, description = '') {
     const all = splitTags(prompt);
     const start = sentenceStart(all);
     const tags = start < 0 ? all : all.slice(0, start);
@@ -3235,8 +3260,13 @@ export function looseCondoms(prompt) {
         kept.push(freshOnHim ? 'used condoms' : 'used condom');
     }
     // ("three tied condoms resting on her stomach": knotted, lying loose, wherever they lie)
-    const loose = sentence.map(part => part.replace(/\b(?:tied[- ]off|tied|knotted)\s+(?:used\s+)?(condoms?)\b(?:\s+(?:lying|resting|sitting|lined up))?(?:\s+loose)?/gi, 'knotted used $1 lying loose'));
-    return [...kept, ...loose].join(', ');
+    // (clear: a knotted condom came out teal, green or orange in 6 of 8 without it, and bow-shaped once; with it and the colours
+    // in the negative, nearly colourless and no bow, 2 of 2, Tsubame's video, 2026-12-25)
+    const loose = sentence.map(part => part.replace(/\b(?:clear\s+)?(?:tied[- ]off|tied|knotted)\s+(?:used\s+)?(condoms?)\b(?:\s+(?:lying|resting|sitting|lined up))?(?:\s+loose)?/gi, 'clear knotted used $1 lying loose'));
+    // (where they lie, by the description, when the sentence says nowhere)
+    const on = condomsOnHer(description);
+    const placed = on ? loose.map(part => part.replace(/\b(clear knotted used condoms? lying loose)\b(?!\s+(?:on|across|along|over|in|beside|next to|by|around)\b)/i, `$1 on her ${on}`)) : loose;
+    return [...kept, ...placed].join(', ');
 }
 
 /** Sex in the picture, by the act: it gets sweat, wetness and movement */
@@ -3435,6 +3465,11 @@ const ROUGH_ORAL_SAID = /\b(?:face-?fuck\w*|throat-?fuck\w*|(?:fucks?|fucking|fu
 /** Her wrists held: her fingers can't twist in the sheets */
 const WRISTS_HELD = /^(?:holding another's wrists?|wrist grab|grabbing another's wrists?|hand on another's wrists?|arms held above head|wrists held above head|pinned wrists|bound wrists|tied up|arms behind back)$/i;
 
+/** Both his hands in her hair, as a description says it: a twintail in each fist, both fists in her hair */
+const BOTH_FISTS_SAID = /\b(?:a|one) (?:twin)?tail (?:wrapped |wound |twisted |gripped |held )?in each (?:of his )?(?:fist|hand)s?\b|\b(?:each|both) (?:of )?(?:his )?(?:fists|hands) (?:wrapped |wound |twisted |tangled |buried |knotted )?(?:in|around) (?:her|both) (?:hair|(?:twin)?tails|pigtails)\b|\b(?:twin)?tails? in (?:each|both) (?:of his )?(?:fists|hands)\b|\bone in each (?:fist|hand)\b|\btwintails as handles\b/i;
+/** Both her tails in one fist: one hand, not two */
+const ONE_FIST_SAID = /\bboth (?:of )?her (?:twin)?tails\b[^.;]{0,30}\b(?:one|a single) (?:fist|hand)\b|\b(?:twin)?tails\b[^.;]{0,20}\btogether in (?:one|his) (?:fist|hand)\b/i;
+
 /**
  * Rough words in a description, part by part of it, each unless softened there.
  * @param {string} text
@@ -3484,13 +3519,23 @@ export function roughSex(prompt, description = '') {
     }
     // (his hand in her hair is one of his two: with both on her hips too, a third hand appeared in her hair)
     const hairPull = tags.some(tag => /^(?:hair pull|hair pulling|grabbing another's hair|ponytail pull|ponytail pulled|hand in another's hair)$/i.test(tag));
-    const add = [...(herFaceShown(kept, facts) ? [] : ['rough sex']), 'deep penetration', ...(lying && !held ? ['sheet grab'] : []), ...(behind && !lying && !held ? [hairPull ? "hand on another's hip" : "hands on another's hips"] : []),
+    // Both his fists in her hair, as the description has it: no hand on her hip as well. "One fist in her hair, his other
+    // hand gripping her hip" beside the writer's "one of her twintails in each fist" made a twisted body with a third leg
+    // under her (Tsubame's video, 2026-12-25)
+    const told = String(description ?? '');
+    const bothFists = hairPull && behind && !pov && BOTH_FISTS_SAID.test(told) && !ONE_FIST_SAID.test(told);
+    const tails = tags.some(tag => /^(?:twintails|pigtails|twin braids)$/i.test(tag));
+    if (bothFists) {
+        kept.splice(0, kept.length, ...kept.filter(tag => !/^(?:hands? on another's hips?|holding with both hands)$/i.test(tag)));
+    }
+    const add = [...(herFaceShown(kept, facts) ? [] : ['rough sex']), 'deep penetration', ...(lying && !held ? ['sheet grab'] : []), ...(behind && !lying && !held && !bothFists ? [hairPull ? "hand on another's hip" : "hands on another's hips"] : []),
         ...(dark ? [] : ['very sweaty']), 'motion lines'];
     // (no "ass ripple" and its view's trigger any more: the Thrust Ripple LoRA they called is retired, 2026-12-18)
     // (in his own view the fist in her hair is on his arm, reaching up from the bottom of the frame, not from a corner)
     // (her face to the camera: the fist "near her head" covered it, Sofia's photo; at the back of her head it shows)
     const faceShows = tags.some(tag => /^(?:face turned toward viewer|looking at viewer|looking back|head turned toward viewer)$/i.test(tag));
-    const grip = hairPull ? (pov ? `, his arm reaching up from the bottom of the frame to his fist wrapped in her hair ${faceShows ? 'at the back of her head, pulling it back so her face turns toward the camera' : 'near her head, pulling it back'}, his other hand gripping her hip`
+    const grip = bothFists ? `, both his fists wrapped in her ${tails ? 'twintails, one in each' : 'hair'}, pulling her head back`
+        : hairPull ? (pov ? `, his arm reaching up from the bottom of the frame to his fist wrapped in her hair ${faceShows ? 'at the back of her head, pulling it back so her face turns toward the camera' : 'near her head, pulling it back'}, his other hand gripping her hip`
         : ', one fist wrapped in her hair near her head pulling it back, his other hand gripping her hip')
         // (his hand on her wrists is one of his two: not both on her hips as well)
         : held ? '' : lying ? ', her fingers twisting in the sheets' : behind ? ', his hands gripping her hips' : '';
@@ -5144,6 +5189,9 @@ const FRINGE = /^(?:(?:blunt|swept|side-swept|parted|asymmetrical|crossed|choppy
 /** An eye colour tag (not closed or half-closed eyes, which are how they're held) */
 const EYE_COLOUR = /^(?:(?:light|dark)\s+)?(?:black|brown|blue|green|grey|gray|red|pink|purple|yellow|orange|aqua|hazel|amber|golden|silver)\s+eyes$/i;
 
+/** His face kept out of a picture: no eye colour of his is said */
+const HIS_FACE_HIDDEN = /^(?:head out of frame|faceless male|male face out of frame|silhouette|shadow|from behind|back view|face turned away|out of frame)$/i;
+
 /** A shot that takes in two people whole and small: their small marks and eye colour drift from one to the other (seenMarks) */
 const WIDE_TWO = /^(?:wide shot|very wide shot|full body)$/i;
 
@@ -5597,15 +5645,19 @@ export function seenMarks(prompt, people, { women = 0 } = {}) {
     const whole = drawn.filter(person => (person.framing ?? '') === '');
     const wide = whole.length === 2 && whole.some(person => person.gender === 'male') && whole.some(person => person.gender === 'female')
         && lower.some(tag => WIDE_TWO.test(tag));
+    // ...and closer, with his face in it, her earrings: they went on Youta's ear in 2 of 5 pictures with them tagged, 0 of 4
+    // without (Tsubame's video, 2026-12-25)
+    const faceToFace = !wide && whole.length === 2 && whole.some(person => person.gender === 'male') && whole.some(person => person.gender === 'female')
+        && !lower.some(tag => HIS_FACE_HIDDEN.test(tag));
     /** @type {{ tag: string, person: typeof people[number], part: BodyPart, shown: boolean | null, why: string, other?: string }[]} */
     const marks = [];
     for (const person of drawn) {
         const seen = seenOf.get(person) ?? {};
-        const other = wide && whole.includes(person) ? whole.find(them => them !== person) : null;
+        const other = (wide || faceToFace) && whole.includes(person) ? whole.find(them => them !== person) : null;
         for (const tag of [...splitTags(person.looks), ...splitTags(person.undressed ?? '')]) {
             const part = markPart(tag);
             if (part && !marks.some(mark => mark.person === person && mark.tag === tag.toLowerCase())) {
-                const onOther = !!other && !/\btattoo/i.test(tag) && seenOf.get(other)?.[part]?.shown !== false;
+                const onOther = !!other && !/\btattoo/i.test(tag) && (wide || part === 'ears') && seenOf.get(other)?.[part]?.shown !== false;
                 marks.push(onOther ? { tag: tag.toLowerCase(), person, part, shown: false, why: '', other: String(other?.name ?? '') }
                     : { tag: tag.toLowerCase(), person, part, shown: seen[part]?.shown ?? null, why: seen[part]?.why ?? '' });
             }
@@ -5613,18 +5665,32 @@ export function seenMarks(prompt, people, { women = 0 } = {}) {
     }
     const kept = [...tags];
     const why = [];
+    const eyesOf = (/** @type {typeof people[number] | undefined} */ person) => splitTags(person?.looks ?? '').map(tag => tag.toLowerCase()).filter(tag => EYE_COLOUR.test(tag));
     // ...and his eye colour, where it isn't hers: John's green went on her brown eyes in 2 of the 6 frames, and in 2 of 2 redraws of
     // the stored prompt (none in 2 of 2 without it)
     if (wide) {
         const man = whole.find(person => person.gender === 'male');
         const woman = whole.find(person => person.gender === 'female');
-        const eyesOf = (/** @type {typeof people[number] | undefined} */ person) => splitTags(person?.looks ?? '').map(tag => tag.toLowerCase()).filter(tag => EYE_COLOUR.test(tag));
         const hers = eyesOf(woman);
         for (const tag of hers.length ? eyesOf(man).filter(own => !hers.includes(own)) : []) {
             if (kept.some(other => other.toLowerCase() === tag)) {
                 kept.splice(0, kept.length, ...kept.filter(other => other.toLowerCase() !== tag));
                 why.push(`${tag}: out, ${man?.name}'s eyes in a wide shot of two (his colour goes on hers)`);
             }
+        }
+    }
+    // A dark-haired man with no eye colour of his own, in it whole beside her, closer than a wide shot: her light eyes went on
+    // him, Youta's blue in 2 of 2 redraws of the stored prompt (Tsubame's video, 2026-12-25). His own said with his skin,
+    // "his eyes dark brown", gave him dark eyes and kept hers blue, 2 of 2. In words only: a tag of his colour drifts to her
+    let said = rest.join(', ');
+    const pair = whole.length === 2 && !wide ? { man: whole.find(person => person.gender === 'male'), woman: whole.find(person => person.gender === 'female') } : null;
+    if (pair?.man && pair.woman && rest.length && !lower.some(tag => HIS_FACE_HIDDEN.test(tag)) && !/\bhis (?:own )?eyes\b/i.test(said)) {
+        const hers = eyesOf(pair.woman);
+        const darkHaired = splitTags(pair.man.looks).some(tag => /^(?:black|dark brown|brown|dark) hair$/i.test(tag));
+        if (!eyesOf(pair.man).length && darkHaired && hers.length && !hers.some(tag => /\b(?:brown|black|dark|hazel|amber)\b/.test(tag))) {
+            const withSkin = said.replace(/(darker than her [\w -]*?skin)(?=[.,])/i, '$1, his eyes dark brown');
+            said = withSkin !== said ? withSkin : `${said.replace(/\s*$/, '')} His eyes are dark brown.`;
+            why.push(`his eyes dark brown: ${pair.man.name} has no colour of his own, her ${hers[0]} would go on him`);
         }
     }
     for (const tag of [...new Set(marks.map(mark => mark.tag))]) {
@@ -5648,11 +5714,11 @@ export function seenMarks(prompt, people, { women = 0 } = {}) {
                 }
             }
             const small = own.find(mark => mark.other !== undefined);
-            why.push(small ? `${tag}: out, ${small.person.name}'s ${small.part} in a wide shot of two (drawn on ${small.other || 'the other'} too)`
+            why.push(small ? `${tag}: out, ${small.person.name}'s ${small.part} ${wide ? 'in a wide shot of two' : 'with both faces in it'} (drawn on ${small.other || 'the other'} too)`
                 : `${tag}: out, ${own[0].person.name}'s ${own[0].part} out of view (${own[0].why})`);
         }
     }
-    return why.length ? { prompt: [...kept, ...rest].join(', '), why } : { prompt: String(prompt ?? ''), why: [] };
+    return why.length ? { prompt: [...kept, ...(said ? [said] : [])].join(', '), why } : { prompt: String(prompt ?? ''), why: [] };
 }
 
 /**
@@ -8146,12 +8212,14 @@ const TRACKER_HEADINGS = {
     latest: 'Scene notes (latest):',
     before: 'Scene notes (from before the latest message: what it says up to the photo happened after them, and wins where they differ):',
     after: 'Scene notes (from the end of the latest message, after the photo was sent: where they differ from the messages up to the photo, the messages win):',
-    footage: 'Scene notes (of now, later than the footage the photo is a still from: they tell who the people are, not what they wore, where they were or what was on them then):',
+    footage: 'Scene notes (of now, later than the footage the photo is a still from: they tell who the people are, not what they wore, where they were, the time of day or what was on them then):',
 };
 
 /** What a still from footage watched now is, for the writer (see isReplayedFootage) */
 const FOOTAGE_RULE = 'Footage: this is a still from a video filmed earlier and watched now. Draw it as it was when it was filmed: '
     + 'the clothes, the place, the pose and what is on their bodies as the description says, nothing from what they wear or what is on them now. '
+    + 'Its light is that of the hour it was filmed, as the description or the story before says (an afternoon in a hotel room is daylight), '
+    + 'never the hour it is watched. '
     + 'A set or lingerie the description names is all of it (a bra and its panties).';
 
 /** What a narrator's still is, for the writer: no one takes it, so no one is left out as the one holding a camera */

@@ -1962,7 +1962,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     // A still from footage watched now shows when it was filmed: its clothes and body as its description says, not as
     // the scene notes, the message around it or the pictures before it have them now (see isReplayedFootage)
     const footage = isReplayedFootage(marker, moment.before);
-    const photoHour = getPhotoHour(moment.before, notes);
+    // (footage: not the hour it's watched; its opening still was drawn lamp-lit at night among four in daylight, 2026-12-25)
+    const photoHour = footage ? -1 : getPhotoHour(moment.before, notes);
     // Where the latest picture before was, read once: the writer keeps it, and the room tells its story when it's the same
     const placeBefore = tagModel ? findLatestPlace(getContext().chat, getContext().chat.indexOf(message), { excludeKey: marker.key, sender: message?.is_user ? '' : String(message?.name ?? '') }) : '';
     if (settings.promptWriter) {
@@ -2428,7 +2429,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
                 return { prompt: on, negative: condomGuards(on) };
             }],
             // Used condoms lying on her or the bed: loose and knotted, not tied with ribbon bows onto a string round her waist
-            ['looseCondoms', prompt => looseCondoms(prompt)],
+            ['looseCondoms', prompt => looseCondoms(prompt, marker.description)],
             // His cock beside her face, not in her mouth
             ['penisBesideFace', prompt => penisBesideFace(prompt, marker.description)],
             // His finish caught as it happens: his cock and the ejaculation in it, the condom off for it
