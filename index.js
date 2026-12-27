@@ -164,6 +164,7 @@ import {
     reconcileNegative,
     withoutAskedFor,
     condomState,
+    narratorPhotoSender,
     cardLoras,
     fixHerRide,
     handsAtWork,
@@ -943,14 +944,18 @@ function formatSceneTracker(found) {
  * @param {ReturnType<typeof getPhotoMoment>} [known] The photo's moment, when it was read already
  * @returns {Promise<{ characterName: string, sheets: { name: string, text: string }[], tracker: string,
  *   trackerWhen: 'latest' | 'before' | 'after', recent: string, sentWith: string, narrator: boolean }>} characterName: who takes the photo,
- *   or whose eyes a POV is; narrator: the card is a story's narrator (see isNarrator)
+ *   or whose eyes a POV is (a woman of a narrator's story who texts her own selfie or photo, see narratorSender);
+ *   narrator: the card is a story's narrator and the picture is its still (see isNarrator)
  */
 async function getScene(marker, message, known = undefined) {
     const context = getContext();
     const pov = marker?.kind === 'pov';
     const character = findCharacter(message)?.character;
     const userName = context.name1;
-    const characterName = pov ? userName : message.name || context.name2;
+    const narrator = isNarrator(character);
+    // (a woman of a narrator's story texting her own selfie or photo: it's hers, a phone photo, not a still of the scene)
+    const sentBy = narrator && !pov ? narratorSender(marker, message) : '';
+    const characterName = pov ? userName : sentBy || message.name || context.name2;
     const messageId = context.chat.indexOf(message);
     const substitute = (text) => context.substituteParams(String(text ?? ''));
 
@@ -960,14 +965,13 @@ async function getScene(marker, message, known = undefined) {
     const tracker = formatSceneTracker(trackerFound);
     const present = trackerFound ? getTrackerNames(trackerFound.values) : [];
 
-    const narrator = isNarrator(character);
     const sheets = [];
     if (character?.description) {
         const label = narrator ? `${character.name} (the story's narrator and world, not a person: never in the picture)` : pov ? character.name : `${characterName} (sends the photo)`;
         sheets.push({ name: label, text: clip(substitute(character.description), LIMITS.card) });
     }
     const description = marker?.description ?? '';
-    const lore = findLoreEntries(await getLoreEntries(character), { description, names: present.filter(name => name !== characterName) });
+    const lore = findLoreEntries(await getLoreEntries(character), { description, names: present.filter(name => name !== (sentBy ? message.name : characterName)) });
     for (const entry of lore) {
         sheets.push({ name: entry.title, text: clip(substitute(entry.content), LIMITS.lore) });
     }
@@ -987,7 +991,7 @@ async function getScene(marker, message, known = undefined) {
     // What they write right after it isn't in the photo, but often says why they send it
     const sentWith = textSentWith(moment.after, LIMITS.sentWith);
 
-    return { characterName, sheets, tracker, trackerWhen: moment.when, recent, sentWith, narrator };
+    return { characterName, sheets, tracker, trackerWhen: moment.when, recent, sentWith, narrator: narrator && !sentBy };
 }
 
 /**
@@ -1641,6 +1645,7 @@ async function getPictureBases(marker, message, style, onStage) {
     /** @type {BaseSubject[]} */
     const madeUp = [];
     if (looksSheet) {
+        const selfieBy = marker.kind === 'selfie' ? narratorSender(marker, message) : '';
         const known = new Set([...people, ...(unnamedSender ? [unnamedSender] : []), ...(persona ? [persona] : []), ...cast]
             .map(subject => subject.name)
             .concat(getChatCharacters().map(character => character.name), String(context.name1 ?? ''))
@@ -1648,7 +1653,7 @@ async function getPictureBases(marker, message, style, onStage) {
         const names = [...getTrackerNames(chatLooks), ...getTrackerNames(moment.tracker?.values ?? [])];
         for (const name of names) {
             const variants = getNameVariants(name);
-            if (variants.some(variant => known.has(variant.toLowerCase())) || !named(name)) {
+            if (variants.some(variant => known.has(variant.toLowerCase())) || (!named(name) && !sameSender(name, selfieBy))) {
                 continue;
             }
             variants.forEach(variant => known.add(variant.toLowerCase()));
@@ -1807,9 +1812,41 @@ function storyBefore(marker, message, count) {
 }
 
 /**
+ * Who sends a selfie or photo in a narrator's message: a woman of the story who texts it to you (see
+ * narratorPhotoSender); '' for a still of the scene, a POV, or a card that isn't a narrator.
+ * @param {import('./lib.js').Marker | null} marker
+ * @param {any} message
+ * @returns {string}
+ */
+function narratorSender(marker, message) {
+    if (!marker || marker.kind === 'pov' || !message || message.is_user) {
+        return '';
+    }
+    const character = findCharacter(message)?.character;
+    if (!isNarrator(character)) {
+        return '';
+    }
+    const context = getContext();
+    const chat = context.chat ?? [];
+    const at = chat.indexOf(message);
+    const { before } = splitAtMarker(String(message.mes ?? ''), marker.key);
+    const recent = [...chat.slice(Math.max(0, at - 3), Math.max(0, at)).map(item => String(item?.mes ?? '')), before].join('\n');
+    return narratorPhotoSender(marker, before, { exclude: [character?.name, message.name, context.name1], recent });
+}
+
+/** Whether a name is the sender's (any of its variants: "Klára" for "Klára Nováková") */
+function sameSender(name, sender) {
+    if (!name || !sender) {
+        return false;
+    }
+    const theirs = new Set(getNameVariants(String(sender)).map(variant => variant.toLowerCase()));
+    return getNameVariants(String(name)).some(variant => theirs.has(variant.toLowerCase()));
+}
+
+/**
  * Whether he wears a condom in this picture: the last word on it in the recent messages (this one up to the
- * picture, and the six before), else her card's rules for a lover ("protection, always"); with you alone in it,
- * only the messages count.
+ * picture, and the six before; bare said without the word counts), else tonight's plan in the story, else her card's
+ * rules for a lover ("protection, always"); with you alone in it, only the messages and the plan count.
  * @param {import('./lib.js').Marker} marker
  * @param {any} message
  * @param {any} character
@@ -1821,7 +1858,19 @@ async function wearsCondom(marker, message, character, bases) {
     const rules = character ? (await getLoreEntries(character)).filter(entry => /\brules?\b/i.test(String(entry?.comment ?? ''))).map(entry => String(entry?.content ?? '')).join('\n') : '';
     const men = bases.filter(base => !String(base.avatar).startsWith(PERSONA_KEY));
     const withUserOnly = bases.some(base => String(base.avatar).startsWith(PERSONA_KEY)) && men.length <= 1;
-    return condomState(story, { rules, withUserOnly }) === true;
+    // (tonight's plan in the story, when it's on and this is the newest message: bare or a condom on its sex beats, for
+    // the man it's about, you or the other man; the words in the story still come first, and her rules only after it.
+    // Bare sex that never said "condom" drew one from "protection, always", the user's "the condom is still on")
+    let hint = null;
+    try {
+        hint = (getContext().chat ?? []).at(-1) === message ? storyPictureHint() : null;
+    } catch (error) {
+        console.debug(LOG_PREFIX, 'story hint', error);
+    }
+    // (the man in it is you with her alone, or in your own view)
+    const yours = withUserOnly || marker.kind === 'pov';
+    const planned = hint?.condom && hint.man && !!hint.man.persona === yours ? hint.condom === 'condom' : null;
+    return condomState(story, { rules, withUserOnly, planned }) === true;
 }
 
 /**
@@ -1880,6 +1929,8 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     marker = asFrame(marker);
     const settings = getSettings();
     const character = findCharacter(message)?.character;
+    // (a woman of a narrator's story who texts her own selfie or photo: she sends it, not the narrator)
+    const sentBy = narratorSender(marker, message);
     const style = chooseStyle(settings.characterStyles[character?.avatar ?? ''] || '', settings.promptStyle);
     const preset = STYLE_PRESETS[style];
     const styleTags = getStyleTags(style, settings.styleOverrides);
@@ -1988,7 +2039,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         if (body && unnamedSender) {
             const held = readCamera(camera, {
                 kind: marker.kind, description: marker.description, prompt: body,
-                photographer: String(message?.name || character?.name || ''),
+                photographer: sentBy || String(message?.name || character?.name || ''),
                 people: [...bases.map(base => ({ name: base.name, framing: framing[base.avatar] })), { name: unnamedSender.name, framing: undefined }],
             });
             const holding = held.mode === 'pov' && held.holder === unnamedSender.name ? await unnamedSender.base() : null;
@@ -2022,7 +2073,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
             // A frame, or any still from a video: no one is out of it as the one filming, the sender least of all
             // ...and her own selfie, or a photo that names her, never leaves her out either
             if ((marker.kind === 'frame' || marker.kind === 'selfie' || isVideoStill(marker) || showsCharacter(marker, String(character?.name ?? '')))
-                && !speaksAsSender(marker.description) && framing[base.avatar] === 'out' && base.avatar === character?.avatar) {
+                && !speaksAsSender(marker.description) && framing[base.avatar] === 'out' && (base.avatar === character?.avatar || sameSender(base.name, sentBy))) {
                 framing[base.avatar] = '';
             }
             // ...nor does what the user sees through their own eyes leave out anyone it names: its "my" is the user's
@@ -2041,7 +2092,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
     // body below the face in sex, or in the sender's own view of themself)
     const held = readCamera(camera, {
         kind: marker.kind, description: marker.description, prompt: body,
-        photographer: String(message?.name || character?.name || ''),
+        photographer: sentBy || String(message?.name || character?.name || ''),
         people: bases.map(base => ({ name: base.name, framing: framing[base.avatar] })),
     });
     let cameraMode = held.mode;
@@ -2063,7 +2114,7 @@ async function preparePicture(marker, message, { promptOverride = '', onStage = 
         cameraMode = framing[holder.avatar] === 'out' ? 'other' : 'pov';
     } else if (!holder && !pillow && held.self && cameraMode === 'pov') {
         // The sender's own view, though the writer leaves them out of it altogether: a plain photo
-        const photographer = String(message?.name || character?.name || '');
+        const photographer = sentBy || String(message?.name || character?.name || '');
         const out = Object.entries(writerFraming).some(([name, shown]) => shown === 'out' && getNameVariants(photographer).some(variant => mentionsName(name, variant)));
         if (out) {
             cameraMode = 'other';
@@ -6764,7 +6815,7 @@ async function storyAfterReply(messageId) {
         console.error(LOG_PREFIX, 'Story', error);
     }
 }
-/** What a picture step can read later (no picture step reads it in this version) */
+/** What a picture step can read (wearsCondom reads its condom) */
 function storyPictureHint() {
     if (!storyOn() || !storyDeck) return null;
     const state = getContext().chatMetadata?.[story().STORY_KEY];

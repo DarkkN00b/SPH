@@ -3094,30 +3094,47 @@ const NOT_FORGOTTEN = /\b(?:don'?t|do not|never|didn'?t|did not|won'?t|wouldn'?t
 /** What the next sentences do with it, as "it" or "one": "Without a condom? No way. She hands him one and he puts it on." */
 const PUT_IT_ON = /\b(?:puts?|putting|rolls?|rolled|rolling|slips?|slipped|slipping|slides?|slid|sliding|pulls?|pulled|pulling|smooths?|smoothed|tugs?|tugged)\s+(?:it|one)\s+(?:on|onto|down)\b|\b(?:hands?|handed|handing|gives?|gave|giving|passes|passed|tosses|tossed)\s+(?:him|you|me)\s+one\b|\b(?:tears?|tore|tearing|rips?|ripped|ripping)\s+(?:it|one)\s+open\b/i;
 const TAKE_IT_OFF = /\b(?:took|takes|take|taking|pulled|pulls|pull|pulling|peeled|peels|peeling|tugged|tugs|rolled|rolls|slid|slides|slipped|slips)\s+it\s+off\b(?!\s+(?:the|a|an|her|his|my|their|of)\b)/i;
+/**
+ * Sex said bare without the word condom: "bareback", "fucks her raw", "takes you bare", "his bare cock slides into her",
+ * "nothing between us", "skin on skin" with him in her. It's the last word on it like a condom sentence ("I want to feel
+ * you" alone says nothing). Not her bare back, breasts or skin, and not "raw" as in a raw file or raw voice
+ */
+const BARE_SAID = new RegExp([
+    String.raw`\bbareback(?:ing)?\b|\braw[- ]?dog\w*`,
+    String.raw`\b(?:fuck(?:s|ed|ing)?|tak(?:e|es|ing)|took|rid(?:e|es|ing)|rode|feel(?:s|ing)?|felt|(?:is|was|be|being|go(?:es|ing)?|went|slid(?:es|ing)?|push(?:es|ed|ing)?|sinks?|sank|sinking|thrust(?:s|ing)?)\s+(?:in|into|inside))\s+(?:her|me|him|you|them)\s+(?:completely\s+|totally\s+|all\s+)?(?:bare|raw)(?![\w-])`,
+    String.raw`\b(?:bare|naked|unwrapped|unsheathed)\s+(?:cock|dick|shaft|length|penis)\b[^.!?\n]{0,60}\b(?:inside|into|in\s+(?:her|me|you)|entered|enters|fills?|filling|thrust\w*)\b`,
+    String.raw`\b(?:inside|into|in)\s+(?:her|me|you)\s+(?:completely\s+)?bare(?![\w-])|\b(?:onto|into|inside)\s+(?:him|you|his\s+(?:cock|dick)|your\s+(?:cock|dick))\s+(?:completely\s+)?bare(?![\w-])|\bnothing between (?:us|them|you two|the two of (?:us|you|them))\b|\bskin (?:on|to|against) skin\b[^.!?\n]{0,60}\b(?:inside|cock|fuck\w*|thrust\w*)\b`,
+    String.raw`\bwithout (?:anything|protection)\b[^.!?\n]{0,40}\b(?:inside|into|in (?:her|me|you)|fuck\w*|cock)\b|\bunprotected\b`,
+].join('|'), 'i');
 
 /**
  * Whether he wears a condom in a sex picture: the story's last word on it (the recent messages up to the picture)
  * first, then her card's rules ("protection, always") for a lover; with {{user}} alone only the story counts.
  * "Don't forget the condom" and "she never forgets one" put one on him, and the sentences right after the last word on
  * it can still put it on or take it off as "it" or "one".
+ * Sex said bare without the word ("fucks her raw", "nothing between us") is a last word on it too, and when the story
+ * says nothing, the Story engine's plan for tonight's sex (planned: true a condom, false bare) counts before her rules.
  * @param {string} story The recent messages up to the picture
- * @param {{ rules?: string, withUserOnly?: boolean }} [options]
+ * @param {{ rules?: string, withUserOnly?: boolean, planned?: boolean | null }} [options]
  * @returns {boolean | null} null when nothing says
  */
-export function condomState(story, { rules = '', withUserOnly = false } = {}) {
+export function condomState(story, { rules = '', withUserOnly = false, planned = null } = {}) {
     const sentences = String(story ?? '').replace(NOT_FORGOTTEN, 'remembers').split(/(?<=[.!?\n])\s+|\n+/);
     let at = -1;
     sentences.forEach((part, index) => {
-        if (CONDOM_WORD.test(part)) {
+        if (CONDOM_WORD.test(part) || BARE_SAID.test(part)) {
             at = index;
         }
     });
     if (at >= 0) {
-        let on = !NO_CONDOM.test(sentences[at]);
+        let on = !NO_CONDOM.test(sentences[at]) && !BARE_SAID.test(sentences[at]);
         for (const next of sentences.slice(at + 1, at + 3)) {
             on = PUT_IT_ON.test(next) ? true : TAKE_IT_OFF.test(next) ? false : on;
         }
         return on;
+    }
+    if (planned === true || planned === false) {
+        return planned;
     }
     return !withUserOnly && CONDOM_RULE.test(String(rules ?? '')) ? true : null;
 }
@@ -6713,14 +6730,20 @@ const MOUTH_SAID = /\bsuck(?:s|ed|ing)?\s+(?:him|you|it|on\s+(?:him|it|you)|(?:h
 const WET_SAID = /\b(?:wet|slick|slippery|glistening|glossy|shiny|shining|lubed)\s+(?:[\w-]+\s+){0,2}?(?:cock|dick|penis|shaft)\b|\b(?:cock|dick|penis|shaft)\b[^.;,]{0,20}\b(?:wet|slick|glistening|shining|glossy)\b/i;
 /** A condom going on him, in words: from there on it's that condom's surface */
 const CONDOM_ON_SAID = /\b(?:roll(?:s|ed|ing)?|puts?|putting|slip(?:s|ped|ping)?|slid(?:e|es|ing)?|smooth(?:s|ed|ing)?)\s+(?:(?:a|the|another|one|it)\s+)?(?:(?:fresh|new|clean)\s+)?(?:(?:condom|one)\s+)?(?:on|onto|down)\b|\b(?:fresh|new|clean)\s+(?:condom|one)\b/gi;
-/** His cock's wet layer, said early (after the first sentence: the test put it there), bare or in a condom, by what it's wet with */
+/**
+ * His bare cock wet, said early (after the first sentence: the test put it there), by what it's wet with. Said as his own
+ * skin, wet: "a visible layer of clear glossy slick, a thick wet film over the whole shaft" and `lube` drew a glassy coat
+ * over him, a clear condom in bare sex (Tash, the user's "the condom is still on", 2026-12-27); "his bare cock is veined,
+ * skin-coloured flesh, glistening wet" drew wet skin on both seeds of four real scenes (two in her, two in her mouth).
+ * (Her spit with thin strings: "frothy white streaks and bubbles" drew blobs of soap foam on two of four test seeds.)
+ */
 const WET_LAYER = {
-    juices: 'His cock is coated in a visible layer of clear glossy slick, a thick wet film over the whole shaft with creamy white streaks of her juices on it, strings of it stretching off and drops dripping down.',
-    // (her spit as a glossy layer and thin strings: "frothy white streaks and bubbles" drew blobs of soap foam on two of
-    // four test seeds, the user's "weird")
-    spit: 'His cock is coated in a visible layer of her glossy spit, a thick wet film over the whole shaft, a few thin strings of saliva stretching off it and drops dripping down.',
-    slick: 'His cock is coated in a visible layer of clear glossy slick, a thick wet film over the whole shaft, strings of it stretching off and drops dripping down.',
+    juices: 'His bare cock is veined, skin-coloured flesh, glistening wet with her juices, creamy white streaks of them on the shaft, strings stretching off and drops dripping down.',
+    spit: 'His bare cock is veined, skin-coloured flesh, glistening wet with her spit, a few thin strings of saliva stretching off it and drops dripping down.',
+    slick: 'His bare cock is veined, skin-coloured flesh, glistening wet with clear slick, strings of it stretching off and drops dripping down.',
 };
+/** Said already: one of these layers, or "glistens wet where it shows" */
+const LAYER_SAID = /\bvisible layer of\b|\bhis skin showing through it\b|\bglistens wet where it shows\b|\bbare cock is veined, skin-coloured flesh\b/i;
 /** ...the condom's surface instead, said clear ("transparent condom" isn't a tag the model learned; the words are read) */
 const CONDOM_LAYER = {
     juices: 'The condom on his cock is clear latex coated in a visible layer of clear glossy slick, a thick wet film over it with creamy white streaks of her juices, drops dripping down.',
@@ -6734,7 +6757,8 @@ const CONDOM_LAYER = {
  * "cock is dry! Make it general rule… except for before sex"); the one rule on it, after the condom steps, with one
  * sentence and its tags. "saliva on penis" and "glistens wet with her spit" alone still drew it matte (Paula, Tash), and
  * shine wasn't enough ("not slick yet"): `lube` and a visible layer of it said early (a clear wet film over the shaft,
- * white streaks, strings, drops) drew the coat on all four test seeds, no bottle. Wet with what it's been in: her
+ * white streaks, strings, drops) drew the coat on all four test seeds, no bottle; bare, that coat read as a clear condom,
+ * so bare it's his wet skin, said so, and `lube` only on a condom. Wet with what it's been in: her
  * juices in her pussy, lube's slick in her ass, her spit in her mouth; by this picture's act first, then what it shows
  * was just before (after sex, pulling out, cum in her mouth), then this picture's words, and only then the story before
  * it; said wet with nothing said of what, a clear slick. Her hand, breasts or feet alone aren't her juices (a handjob
@@ -6754,7 +6778,8 @@ export function wetCock(prompt, description = '', story = '') {
     const facts = sceneFacts(prompt, description);
     const has = (/** @type {RegExp} */ pattern) => facts.tags.some(tag => pattern.test(tag));
     const shown = has(COCK_SHOWN) || (facts.intercourse && /\b(?:cock|penis|dick|shaft|condom)\b/i.test(`${facts.sentence} ${description ?? ''}`));
-    if (!shown || rest.some(piece => /\bvisible layer of\b|\bhis skin showing through it\b|\bglistens wet where it shows\b/i.test(piece))) {
+    // (the sentences as one: the bare layer has a comma in it)
+    if (!shown || LAYER_SAID.test(rest.join(', '))) {
         return { prompt: String(prompt ?? ''), negative: [] };
     }
     // All the way down in her mouth, no shaft shows to be wet: its layer and "saliva on penis" asked for it in view beside
@@ -6782,14 +6807,19 @@ export function wetCock(prompt, description = '', story = '') {
     const kept = tags.filter(tag => !/^(?:pussy juice on penis|saliva on penis)$/i.test(tag) || tag.toLowerCase() === own);
     // Inside her from behind, little of his shaft shows and her back and bottom fill the picture: the layer's white
     // streaks, strings and drops, and lube, were poured over her back and bottom instead, like cum (nine pictures of
-    // ten, 2026-12-17; without the sentence none of six, without lube none of two from the side). There it only glistens
+    // ten, 2026-12-17; without the sentence none of six, without lube none of two from the side). There it only glistens.
+    // Bare, no `lube` either: with it his wet skin drew glassier, like a clear condom (2026-12-27)
     const fromBehind = facts.intercourse && !!wet && has(/^(?:from behind|sex from behind|doggystyle|bent over|prone bone|all fours|on all fours|top-down bottom-up|reverse cowgirl position|reverse cowgirl)$/);
-    const add = [own, ...(wet && !fromBehind ? ['lube'] : [])].filter(tag => tag && !kept.some(have => have.toLowerCase() === tag));
+    const add = [own, ...(wet && !fromBehind && facts.condom ? ['lube'] : [])].filter(tag => tag && !kept.some(have => have.toLowerCase() === tag));
     const line = fromBehind ? `${facts.condom ? 'The condom on his cock' : 'His shaft'} glistens wet where it shows.` : facts.condom ? CONDOM_LAYER[wet || 'dry'] : WET_LAYER[wet];
     const end = rest.findIndex(piece => /\.\s*$/.test(piece));
     const sentences = end < 0 ? [...rest, line] : [...rest.slice(0, end + 1), line, ...rest.slice(end + 1)];
     const bottle = /\bbottles?\b/i.test(all.join(' '));
-    return { prompt: [...kept, ...add, ...sentences].join(', '), negative: [...(wet && !bottle && !fromBehind ? ['bottle'] : []), ...(fromBehind && !facts.tags.some(tag => /^cum\b/.test(tag)) ? ['cum on back', 'cum on ass'] : [])] };
+    // (bare and wet, a condom kept out where only the negative can: his wet shaft read as a clear one; not when one is
+    // named anywhere in it, lying there or taken off)
+    const noCondom = wet && !facts.condom && !/\bcondoms?\b/i.test(all.join(' '));
+    return { prompt: [...kept, ...add, ...sentences].join(', '), negative: [...(wet && !bottle && !fromBehind ? ['bottle'] : []), ...(fromBehind && !facts.tags.some(tag => /^cum\b/.test(tag)) ? ['cum on back', 'cum on ass'] : []),
+        ...(noCondom ? ['condom'] : [])] };
 }
 
 /** His cock said to be big: a size word before it ("his huge cock", "a thick, veiny shaft"), or well hung */
@@ -9244,6 +9274,51 @@ export function chooseModel({ characterModel = '', defaultModel = '', available 
  */
 export function isAboutCharacter(marker, characterName) {
     return marker.kind === 'selfie' || mentionsName(marker.description, characterName);
+}
+
+/** Words that start a text line or a description but are no one's name */
+const NOT_A_SENDER = /^(?:i|you|he|she|it|we|they|me|him|her|his|hers|my|your|our|their|the|a|an|this|that|these|those|here|there|text|texts|message|selfie|photo|picture|pic|frame|screenshot|video|note|narrator|mirror|close|closeup|close-up|shot|view|from|in|on|at|with|lying|sitting|standing|kneeling|just|still|now|later|then|new|unknown|everyone|someone|nobody)$/i;
+
+/**
+ * Who sends a selfie or photo inside a narrator's story: a woman in it texts it to you ("📱 Klára: [📷 Selfie: Klára
+ * in bed…]"), so it's her phone photo, not a still of the scene (a girl's texted selfie was drawn as a wide still of
+ * her room, no phone in it). The name on the marker's own line before it ("📱 Klára:", "**[Klára 21:04]**", "Klára:"),
+ * else the first name in its description ("Klára's mirror selfie") that the story before names mid-sentence or on a
+ * text line too. '' for a frame, for no one's, and for a name in exclude (the narrator card, you).
+ * @param {{ kind: string, description?: string }} marker
+ * @param {string} before Its message up to the marker
+ * @param {{ exclude?: string[], recent?: string }} [options] recent: the story before it
+ * @returns {string}
+ */
+export function narratorPhotoSender(marker, before, { exclude = [], recent = '' } = {}) {
+    if (!marker || (marker.kind !== 'selfie' && marker.kind !== 'photo')) {
+        return '';
+    }
+    const left = new Set(exclude.filter(Boolean).flatMap(name => getNameVariants(String(name))).map(name => name.toLowerCase()));
+    const fit = (/** @type {string | undefined} */ name) => {
+        const clean = String(name ?? '').replace(/[*_~]/g, '').replace(/['’]s$/u, '').trim();
+        const first = clean.split(/\s+/)[0] ?? '';
+        return /^\p{Lu}[\p{L}'’-]*$/u.test(first) && first.length > 1 && !NOT_A_SENDER.test(first)
+            && !left.has(clean.toLowerCase()) && !left.has(first.toLowerCase()) && clean.split(/\s+/).length <= 3 ? clean : '';
+    };
+    const line = String(before ?? '').split('\n').pop() ?? '';
+    const said = line.match(/^\s*(?:[>*_~]\s*)*📱\s*(?:[*_~]+\s*)?([\p{L}'’ -]{1,40}?)\s*(?:[*_~]+\s*)?(?:\(\s*\d{1,2}[:.]\d{2}\s*\))?\s*[:：]/u)
+        ?? line.match(/^\s*(?:[>*_~]\s*)*\[\s*([\p{L}'’ -]{1,40}?)\s+\d{1,2}[:.]\d{2}\s*\]/u)
+        ?? line.match(/^\s*(?:[>*_~]\s*)*([\p{Lu}][\p{L}'’ -]{0,40}?)\s*(?:[*_~]+\s*)?[:：]/u);
+    const named = fit(said?.[1]);
+    if (named) {
+        return named;
+    }
+    const story = String(recent ?? '');
+    for (const match of String(marker.description ?? '').matchAll(/(?<![\p{L}'’])(\p{Lu}[\p{Ll}'’-]+)/gu)) {
+        const name = fit(match[1]);
+        const word = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        // (a name, not a word that starts a sentence: mid-sentence in the story, or the name on a text line)
+        if (name && new RegExp(`(?:[\\p{Ll},;]\\s+|📱\\s*)${word}(?![\\p{L}])`, 'u').test(story)) {
+            return name;
+        }
+    }
+    return '';
 }
 
 /** Her body, after her name's possessive ("Gina's thighs"): she's in it */
